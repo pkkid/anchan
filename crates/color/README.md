@@ -8,6 +8,9 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
 | `convert` | `LinearRgb`, `Hsl`, `Hsv`, `Cmyk`, `Oklab` and `Oklch`: `From<Color>` and `to_color(alpha)` for each. |
 | `edit` | `Model`, its `Channel` ranges, and `ModelColor`: a color held as one model's own values. |
 | `gamut` | `map_oklch`: OKLCH to sRGB by lowering chroma, with an in-gamut flag. |
+| `names` | The embedded name list, `nearest` (closest name in OKLab) and `find` (by name). |
+| `tints` | `tints_and_shades`: N steps of OKLCH lightness through a color, lightest first. |
+| `harmony` | `Harmony` (complement, analogous, triadic, split) and its colors. |
 
 ## Rules
 
@@ -29,6 +32,18 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
   computed at compile time. The sRGB transfer curve uses the knee where its two pieces meet
   (0.0404482...) rather than the rounded 0.04045, so it is continuous both ways.
 - CMYK is the naive device formula, with no ICC profile.
+- Color names come from the "best of" list of `color-name-list` 14.86.0 (MIT, see
+  `ATTRIBUTION.md`): 5000 names with distinct colors in `data/color-names.csv` (100 KB),
+  parsed once on first use. `nearest` is a linear scan by squared OKLab distance, alpha
+  ignored, with ties going to the earlier entry.
+- Tints and shades keep the input color unchanged in the middle (`steps / 2` tints above it,
+  the rest as shades below) and space OKLCH lightness evenly toward white and toward black,
+  leaving white and black out. Hue and chroma are kept and each step is gamut mapped, so
+  only chroma drops near the ends. The Pick editor uses 11 steps.
+- Harmonies turn the hue on the OKLCH wheel and keep lightness and chroma, gamut mapping any
+  color that no longer fits. Offsets: complement 0/180, analogous 0/-30/+30, triadic
+  0/120/240, split 0/150/210. The first color is always the input, unchanged. A gray's
+  harmonies are all the same gray.
 
 Test it alone with `cargo test -p shade-color`. `SHADE_FULL_TESTS=1` runs the property tests
 with 1024 cases.
