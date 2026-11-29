@@ -12,3 +12,11 @@ mod screenshot;
 #[cfg(unix)]
 #[path = "platform-linux/pick_color.rs"]
 mod pick_color;
+
+#[cfg(unix)]
+#[path = "platform-linux/settings.rs"]
+mod settings;
+
+#[cfg(unix)]
+#[path = "platform-linux/file_chooser.rs"]
+mod file_chooser;

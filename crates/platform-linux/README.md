@@ -8,10 +8,12 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 | `portal` | Shared portal plumbing: the session bus connection, `block_on`, `Parent` window handles, `Failure` and its error codes, and the `PortalBackend` seam with `DesktopPortal`, the real one. |
 | `screenshot` | `PortalScreen` (`ScreenSource` on the Screenshot portal) and the capped read of the file it saves. |
 | `pick_color` | `PortalSampler` (`ColorSampler` on the PickColor portal). |
+| `settings` | `PortalAppearance` (`Appearance` on the Settings portal), cached and kept current by the change signal over a `SettingsBackend` seam, with `DesktopSettings`, the real one. |
+| `file_chooser` | `PortalFileChooser` (`FileChooser` on the FileChooser portal) over a `FileChooserBackend` seam, with `DesktopFileChooser`, the real one. |
 
-`shade_platform_linux::platform()` builds the Linux `Platform`: the portals and the X11
-clipboard, with `Fixture` services for what is not built yet (shortcuts, tray, notifier,
-appearance, file chooser, single instance). Building it touches no desktop; each service
+`shade_platform_linux::platform()` builds the Linux `Platform`: the portals (Screenshot,
+PickColor, Settings, FileChooser) and the X11 clipboard, with `Fixture` services for what is
+not built yet (shortcuts, tray, notifier, single instance). Building it touches no desktop; each service
 connects when first called.
 
 ## Portals
@@ -53,6 +55,45 @@ answer are tested with a fake portal and no bus (`tests/platform-linux/screensho
 
 GNOME shows its own crosshair. The answer is sRGB floats; values a hair outside `0..=1` are
 clamped, a NaN or infinity is `io`. The color is opaque.
+
+### Settings (appearance)
+
+`PortalAppearance` reads `color-scheme` and `accent-color` in `org.freedesktop.appearance`.
+The UI asks every frame, so the bus is only used once:
+
+- **First call.** Subscribes to `SettingChanged` (on a `shade-settings` thread), then reads
+  both keys. Every later call answers from the cache.
+- **Changes.** The signal updates the cache from its thread; the UI sees the new value on its
+  next call. A key the signal reports while the first read is under way keeps the signalled
+  value, which is the newer one.
+- **Scheme.** 1 is `Dark`, 2 is `Light`; 0, any other value or an unset key is
+  `NoPreference` (Adwaita then uses light).
+- **Accent.** sRGB floats as an opaque color. The portal says a value outside `0..=1` means
+  no accent (GNOME sends `(-1, -1, -1)`); that, a NaN and an unset key are `None`, which
+  leaves the UI on its token default.
+- **Errors.** The usual portal mapping (no portal is `unsupported`). A failed first call is
+  kept for `RETRY_AFTER` (10 s) so a desktop without the portal is not asked every frame;
+  a watch that started is not started again on a retry.
+
+### FileChooser
+
+GNOME shows its own dialog; Shade asks for one local file.
+
+- `open` sends `OpenFile` (one file, no folders); `save` sends `SaveFile` with the suggested
+  name as `current_name`. Open drops the suggested name.
+- The filters go as glob filters, the first one selected. A filter with no patterns, or a
+  suggested name that is empty or holds a `/`, is `bad_params` before the portal is asked.
+- An empty title becomes `Open File` or `Save File`. With a parent window the dialog is modal
+  to it.
+- The answer is a `file://` URI, decoded like a screenshot's. A dismissed dialog, or an
+  answer with no file, is `cancelled`; a URI that is not a local file is `io`.
+
+`tests/platform-linux/settings.rs` and `file_chooser.rs` test both with fake backends. Two
+tests also check that `platform()` serves these services: each runs a check in a child test
+process whose `DBUS_SESSION_BUS_ADDRESS` leads nowhere, where a real portal service answers
+`unsupported` (a fixture would answer). No dialog can open there. The child halves do nothing
+unless that dead address is set, so `--include-ignored` or a filtered run never reaches the
+live session.
 
 ## Clipboard
 

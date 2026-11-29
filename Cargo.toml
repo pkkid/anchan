@@ -24,6 +24,7 @@ shade-render = { path = "crates/render" }
 shade-ui-kit = { path = "crates/ui-kit" }
 ashpd = { version = "0.13", default-features = false }
 async-io = "2"
+futures-lite = { version = "2", default-features = false }
 base64 = "0.22"
 getrandom = "0.4"
 image-webp = "0.2"
