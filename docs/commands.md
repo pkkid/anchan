@@ -50,7 +50,10 @@ UI.
 
 `settings.get` without a key lists every setting. Each entry is
 `{ key, value, default, is_default, accepts }`, where `accepts` describes the type (`bool`,
-`choice` with `values`, `text` with `max`, `int` with `min`/`max`, `list` with `values`/`max`).
+`choice` with `values`, `text` with `max`, `int` with `min`/`max`, `list` with `values`/`max`,
+`color`, `point` with `min`/`max`). A `color` takes any text the color parser reads (so a
+palette color can be pasted) and is stored as uppercase hex, `#RRGGBB` or `#RRGGBBAA`. A `point`
+is `[x, y]` or `null`.
 `settings.set` and `settings.reset` return `{ key, value, previous }`, so a change is undone by
 setting `previous` again; settings have no undo stack of their own. `settings.reset` resets one
 key to its default and is not Destructive. An unknown key is `not_found`, a value of the wrong
@@ -80,9 +83,16 @@ changes fail with `io` until it is fixed.
 | `ruler.orientation` | horizontal \| vertical | horizontal |
 | `ruler.length` | int 16 to 16384 (px) | 600 |
 | `ruler.thickness` | int 16 to 256 (px) | 40 |
-| `ruler.preset` | paper \| ink \| highlighter \| glass | paper |
+| `ruler.preset` | paper \| ink \| highlighter \| glass: the preset last applied | paper |
+| `ruler.background` | color | #FFFFFF |
+| `ruler.foreground` | color: ticks and numbers | #000000 |
+| `ruler.opacity` | int 0 to 100 (% background opacity) | 85 |
+| `ruler.font_size` | int 6 to 48 (pt) | 11 |
+| `ruler.lock` | bool: position locked | false |
+| `ruler.readout` | bool: show the cursor readout | true |
+| `ruler.position` | point: `[x, y]` px, each -65536 to 65536, or null to let the desktop place it | null |
 
-More keys (per-tool styles, ruler colors and position) arrive with the features that use them.
+More keys (per-tool styles) arrive with the features that use them.
 
 ## snap
 
@@ -256,16 +266,45 @@ Behaviour:
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
-| `ruler.show` | Show ruler | `{ orientation?, length? }` | S | Wn | planned |
-| `ruler.hide` | Close ruler | `{}` | S | Wn | planned |
-| `ruler.rotate` | Rotate | `{}` | W | H | planned |
-| `ruler.orientation.set` | Orientation | `{ value: horizontal \| vertical }` | W | H | planned |
-| `ruler.length.set` | Length | `{ px }` | W | H | planned |
-| `ruler.style.set` | Appearance | `{ background?, foreground?, opacity?, thickness?, font? }` | W | H | planned |
-| `ruler.preset.apply` | Apply preset | `{ name: paper \| ink \| highlighter \| glass }` | W | H | planned |
-| `ruler.lock.set` | Lock position | `{ on }` | W | H | planned |
-| `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn | planned |
-| `ruler.readout.set` | Cursor readout | `{ on }` | W | H | planned |
+| `ruler.show` | Show ruler | `{ orientation?, length? }` | S | Wn | available |
+| `ruler.hide` | Close ruler | `{}` | S | Wn | available |
+| `ruler.rotate` | Rotate | `{}` | W | H | available |
+| `ruler.orientation.set` | Orientation | `{ value: horizontal \| vertical }` | W | H | available |
+| `ruler.length.set` | Length | `{ px, coalesce? }` | W | H | available |
+| `ruler.style.set` | Appearance | `{ background?, foreground?, opacity?, thickness?, font_size? }` | W | H | available |
+| `ruler.preset.apply` | Apply preset | `{ name: paper \| ink \| highlighter \| glass }` | W | H | available |
+| `ruler.lock.set` | Lock position | `{ on? }` | W | H | available |
+| `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn | available |
+| `ruler.readout.set` | Cursor readout | `{ on? }` | W | H | available |
+
+- The ruler's state is its `ruler.*` settings, so every change is saved to `shade.json` at once
+  and a new session reads the same ruler back. Like `settings.set`, the ruler commands have no
+  undo stack. `ruler.show` and the commands that change settings return `{ ruler, previous }`: `ruler` holds every ruler setting by its
+  short name (`orientation`, `length`, `thickness`, `preset`, `background`, `foreground`,
+  `opacity`, `font_size`, `lock`, `readout`, `position`), and `previous` holds the fields the
+  command set, with the values they had. Setting `previous` again restores them.
+- `ruler.show` saves the `orientation` and `length` given, then asks the UI to open or raise
+  the ruler (an `open_tool` window request), and returns `{ ruler, previous }`. `ruler.hide`
+  (Esc) asks it to close the ruler (`close_tool`) and ends any resize drag, and
+  `ruler.keep_on_top` asks it to show the compositor's window menu for it (`show_window_menu`),
+  where GNOME offers Always on Top. Both return `{ tool: "ruler" }`. These
+  three need the UI and answer `unsupported` headless, changing nothing.
+- `ruler.rotate` (R) swaps horizontal and vertical and keeps the length.
+- `ruler.length.set` calls sent with the same `coalesce` key in a row (one resize drag) are one
+  change: each is saved, and `previous` is the length from before the drag. Any other ruler
+  change ends the drag, and so does a length set some other way (`settings.set`, another
+  process) between two steps.
+- `ruler.rotate` and the flips read the current value from `shade.json` in the same save, so
+  they act on what another process saved meanwhile.
+- A command given nothing to change (`ruler.show {}`, `ruler.style.set {}`) saves nothing and
+  returns an empty `previous`, so it works even when `shade.json` cannot be written.
+- `ruler.style.set` changes only the fields given, all or none: a bad value is `bad_params` and
+  changes nothing. It does not change `ruler.preset`.
+- `ruler.preset.apply` sets every style field (background, foreground, opacity, thickness and
+  font size) and `ruler.preset`. Paper is a #FFFFFF background with #000000 ticks at 85%, Ink #1E1E1E with
+  #FFFFFF at 85%, Highlighter #F6D32D with #1E1E1E at 85%, and Glass #FFFFFF with #FFFFFF at
+  25%. All four are 40 px thick with 11 pt numbers. Paper matches the defaults.
+- `ruler.lock.set` (L) and `ruler.readout.set` without `on` flip the current value.
 
 ## Keys
 
@@ -287,3 +326,6 @@ Contexts: `global`, `snap`, `pick`, `ruler`, `palettes` (the palettes library ha
 | pick | Ctrl+Shift+Z | `pick.redo` | `{}` |
 | palettes | Ctrl+Z | `palette.undo` | `{}` |
 | palettes | Ctrl+Shift+Z | `palette.redo` | `{}` |
+| ruler | Escape | `ruler.hide` | `{}` |
+| ruler | R | `ruler.rotate` | `{}` |
+| ruler | L | `ruler.lock.set` | `{}` |

@@ -14,6 +14,7 @@ pub mod keymap;
 pub mod palettes;
 pub mod pick;
 pub mod registry;
+pub mod ruler;
 pub mod session;
 pub mod settings;
 pub mod spec;

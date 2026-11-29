@@ -12,3 +12,5 @@ mod palette;
 mod pick;
 #[path = "engine/platform.rs"]
 mod platform;
+#[path = "engine/ruler.rs"]
+mod ruler;
