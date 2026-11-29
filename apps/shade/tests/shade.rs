@@ -1,5 +1,7 @@
 //! The `shade` crate's one integration test binary. Each area is a module in `tests/shade/`.
 
+#[path = "shade/acceptance.rs"]
+mod acceptance;
 #[path = "shade/cli.rs"]
 mod cli;
 #[path = "shade/commands.rs"]

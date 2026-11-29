@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use shade_core::{Error, app};
-use shade_engine::{Envelope, Session};
+use shade_engine::{Config, Envelope, Session};
+use shade_fs::AppDirs;
 use shade_platform::{Fixture, Platform};
 
 /// Exit code when every step succeeded.
@@ -314,7 +315,9 @@ fn dispatch(
         Action::Version => Ok(print_line(out, &version_line())),
         Action::Help => Ok(print_line(out, USAGE)),
         Action::Commands { filter } => {
-            let mut session = new_session(None)?;
+            // Listing the registry needs no config, so it works even when that is unreadable.
+            let mut session =
+                Session::new().or_else(|e| usage(format!("cannot start: {}", e.message)))?;
             let params = match filter {
                 Some(filter) => json!({ "filter": filter }),
                 None => Value::Null,
@@ -352,9 +355,16 @@ fn dispatch(
     }
 }
 
-/// A headless session, on a fixture whose screen is `screen` when given.
+/// A headless session on the user's config (`shade.json` in the config dir, so settings and
+/// palettes persist), on a fixture whose screen is `screen` when given.
 fn new_session(screen: Option<PathBuf>) -> Result<Session, Usage> {
-    let session = Session::new().or_else(|e| usage(format!("cannot start: {}", e.message)))?;
+    let start = |e: Error| format!("cannot start: {}", e.message);
+    let config = AppDirs::from_env()
+        .and_then(|dirs| Config::open_in(&dirs))
+        .or_else(|e| usage(start(e)))?;
+    let session = Session::new()
+        .or_else(|e| usage(start(e)))?
+        .with_config(config);
     Ok(match screen {
         None => session,
         Some(path) => {

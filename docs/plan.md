@@ -33,6 +33,7 @@ dependency.
 
 **Exit:** an agent can create a palette, add and adjust colors and export a `.gpl` purely
 through MCP.
+Proven by `apps/shade/tests/shade/acceptance.rs`, which drives the real `shade mcp`.
 
 ## M2. Pick on GNOME
 
