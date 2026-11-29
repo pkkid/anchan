@@ -9,6 +9,7 @@ use shade_platform::Platform;
 use crate::config::Config;
 use crate::envelope::Envelope;
 use crate::history::{self, Change, Undo};
+use crate::loupe::Loupe;
 use crate::pick::PickState;
 use crate::registry::Registry;
 use crate::ruler::RulerDrag;
@@ -30,6 +31,7 @@ pub struct Session {
     undo: Undo,
     config: Config,
     pick: PickState,
+    loupe: Option<Loupe>,
     outbox: Outbox,
     ruler: RulerDrag,
 }
@@ -50,6 +52,7 @@ impl Session {
             undo: Undo::new(),
             config: Config::in_memory(),
             pick: PickState::default(),
+            loupe: None,
             outbox: Outbox::default(),
             ruler: RulerDrag::default(),
         }
@@ -105,6 +108,16 @@ impl Session {
     /// The ruler resize drag in progress. The ruler's state itself is its `ruler.*` settings.
     pub(crate) fn ruler_mut(&mut self) -> &mut RulerDrag {
         &mut self.ruler
+    }
+
+    /// The eyedropper's frozen screen while the loupe is open (`pick.loupe.*`). The UI draws
+    /// the loupe from it.
+    pub fn loupe(&self) -> Option<&Loupe> {
+        self.loupe.as_ref()
+    }
+
+    pub(crate) fn loupe_mut(&mut self) -> &mut Option<Loupe> {
+        &mut self.loupe
     }
 
     /// The commands this session runs.

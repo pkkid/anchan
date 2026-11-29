@@ -18,6 +18,7 @@ macro_rules! areas {
 areas! {
     app,
     pick,
+    loupe,
     palette,
     settings,
     ruler,

@@ -147,7 +147,11 @@ More keys (per-tool styles) arrive with the features that use them.
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
-| `pick.sample` | Pick color | `{ multi?: bool }` opens the loupe and returns color(s) | S | Dp | planned |
+| `pick.sample` | Pick color | `{ multi?: bool }` picks through the platform eyedropper; returns `{ color, picks, copied }` | S | Dp | available |
+| `pick.loupe.open` | Open loupe | `{}` freezes the screen; returns `{ width, height, scale, picks }` | S | Dp | available |
+| `pick.loupe.commit` | Pick pixel | `{ x, y, add?: bool }` returns `{ open, color, picks, copied }` | S | Dp | available |
+| `pick.loupe.finish` | Save picks | `{}` ends a multi-pick; returns `{ open, color, picks, copied }` | S | Dp | available |
+| `pick.loupe.cancel` | Cancel pick | `{}` returns `{ open, dropped }` | S | Dp | available |
 | `pick.get` | Current color | `{}` returns the Pick state | Q | H | available |
 | `pick.sample_image` | Sample image | `{ path, x, y, size?: 1 \| 3 \| 5 }` returns a color plus `pixels` | Q | H | available |
 | `pick.set` | Set color | `{ value }` (any parsable format) | W | H | available |
@@ -157,8 +161,8 @@ More keys (per-tool styles) arrive with the features that use them.
 | `pick.parse` | Parse color | `{ text }` returns a color plus `format` | Q | H | available |
 | `pick.format` | Format color | `{ format, color? }` returns `{ format, text }` | Q | H | available |
 | `pick.format.list` | List formats | `{}` returns `{ formats: [{ id, label, example }] }` | Q | H | available |
-| `pick.copy` | Copy color | `{ format? }` | S | Dp | planned |
-| `pick.paste` | Paste color | `{}` | S | Dp | planned |
+| `pick.copy` | Copy color | `{ format?, starred?: 1 \| 2 \| 3 }` returns `{ format, text }` | S | Dp | available |
+| `pick.paste` | Paste color | `{}` returns the Pick state | S | Dp | available |
 | `pick.tints` | Tints and shades | `{ steps?, color? }` returns `{ colors }`, lightest first | Q | H | available |
 | `pick.harmony` | Harmonies | `{ kind: complement \| analogous \| triadic \| split, color? }` returns `{ kind, colors }` | Q | H | available |
 | `pick.contrast` | Contrast | `{ fg, bg }` (later) | Q | H | planned |
@@ -194,6 +198,39 @@ Behaviour:
   pixels inside it, and `pixels` says how many. Color is averaged weighted by alpha, so clear
   pixels add no color. A missing file is `not_found`; a file that is not a PNG is
   `bad_params`.
+- `pick.copy` writes the current color to the clipboard as text: in `format`, in the
+  `starred` slot of `pick.starred_formats` (Ctrl+1..3 in the Pick window), or by default in
+  the first starred format. Passing both is `bad_params`; an empty slot is `disabled`.
+- `pick.paste` reads text from the clipboard and sets the color from it, as `pick.set` does
+  (one undo step). A clipboard without text is `not_found`; text without a color is
+  `bad_params`.
+
+Eyedropper:
+
+- Every finished pick runs the same steps, as one step on the Pick undo stack: a multi-pick
+  adds its colors to the active palette; then, per `pick.after_pick`, the last color is
+  copied in the first starred format (`copy`, `copy-show`) and the mini picker is asked to
+  open (`show`, `copy-show`, only with a window); each color is added to "Picked today"; and
+  the last color becomes the current color. Results carry `color` (the Pick state), `picks`
+  (every color picked) and `copied` (`{ format, text }`, or `null`).
+- `pick.loupe.open` captures the whole screen without interaction (`ScreenSource`) and holds
+  it in the session, where the UI reads it (`Session::loupe`) to draw the loupe. `scale` is
+  physical pixels per logical pixel; `x` and `y` in `pick.loupe.commit` are physical pixels
+  of the frozen screen, and a pixel outside it is `bad_params`. Opening an open loupe takes
+  a new screenshot and keeps collected colors.
+- `pick.loupe.commit` without `add` picks the pixel and closes the loupe. With `add`
+  (Ctrl+click) it only collects the color and keeps the loupe open; that needs an active
+  palette (`not_found`), and at most 64 colors are collected. `pick.loupe.finish` (Enter)
+  saves what was collected and closes the loupe; a plain commit during a multi-pick saves the
+  collection plus its own color. `pick.loupe.cancel` (Esc) closes the loupe and drops what was
+  collected: the color, palettes and clipboard stay as before the loupe opened, and nothing
+  is recorded. `commit`, `finish` and `cancel` are `disabled` while the loupe is closed.
+- `pick.sample` picks through the platform eyedropper (`ColorSampler`) for the CLI and
+  agents. With `multi` it keeps picking until the user cancels (at most 64 colors) and adds
+  each color to the active palette (`not_found` without one).
+- A capture or pick the user dismisses is `cancelled`, and one the portal refuses is
+  `permission_denied`; either changes nothing. Without a screen the command is
+  `unsupported`.
 
 ## palette
 
@@ -246,8 +283,8 @@ Behaviour:
   that changes nothing records nothing. Ctrl+Z belongs to the Pick color; the palettes
   library binds it to `palette.undo` (and Ctrl+Shift+Z to `palette.redo`) while it has focus
   (see Keys).
-- **"Picked today"** (`auto: "picked_today"`) fills itself: each eyedropper pick (`pick.sample`,
-  M2) is added at the end, unless it equals the newest color. A pick stays for 24 hours (its
+- **"Picked today"** (`auto: "picked_today"`) fills itself: each eyedropper pick
+  (`pick.sample`, `pick.loupe.commit`, `pick.loupe.finish`) is added at the end, unless it equals the newest color. A pick stays for 24 hours (its
   `picked_at` field, Unix seconds) and at most 64 are kept, oldest dropped first. Picks are not
   undo steps. It cannot be renamed or deleted; its colors can be renamed, removed and moved
   out.
@@ -324,6 +361,10 @@ Contexts: `global`, `snap`, `pick`, `ruler`, `palettes` (the palettes library ha
 | global | Ctrl+Q | `app.quit` | `{}` |
 | pick | Ctrl+Z | `pick.undo` | `{}` |
 | pick | Ctrl+Shift+Z | `pick.redo` | `{}` |
+| pick | Ctrl+1 | `pick.copy` | `{ "starred": 1 }` |
+| pick | Ctrl+2 | `pick.copy` | `{ "starred": 2 }` |
+| pick | Ctrl+3 | `pick.copy` | `{ "starred": 3 }` |
+| loupe | Escape | `pick.loupe.cancel` | `{}` |
 | palettes | Ctrl+Z | `palette.undo` | `{}` |
 | palettes | Ctrl+Shift+Z | `palette.redo` | `{}` |
 | ruler | Escape | `ruler.hide` | `{}` |
