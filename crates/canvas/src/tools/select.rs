@@ -169,29 +169,43 @@ pub fn resize(shape: &Shape, handle: HandleId, p: Point, mods: Modifiers) -> Opt
             resize_box(*rect, handle, p, mods).map(|r| json!({ "rect": r }))
         }
         Shape::Pen { points, .. } | Shape::Highlighter { points, .. } => {
-            let from = extent(points.as_slice());
-            // A stroke keeps its own proportions only by hand: Shift does not square it.
-            let plain = Modifiers {
-                shift: false,
-                ..mods
+            let r = extent(points.as_slice());
+            // Per axis the grabbed side (`moved`) goes to the pointer and every point scales
+            // about the opposite side, or the center with Alt, keeping signs so a drag across
+            // the opposite side mirrors the stroke. Shift does not square a stroke.
+            let (left, right, top, bottom) = match handle {
+                HandleId::TopLeft => (true, false, true, false),
+                HandleId::Top => (false, false, true, false),
+                HandleId::TopRight => (false, true, true, false),
+                HandleId::Right => (false, true, false, false),
+                HandleId::BottomRight => (false, true, false, true),
+                HandleId::Bottom => (false, false, false, true),
+                HandleId::BottomLeft => (true, false, false, true),
+                HandleId::Left => (true, false, false, false),
+                HandleId::Start | HandleId::End | HandleId::Bend => return None,
             };
-            let to = resize_box(from, handle, p, plain)?;
-            let axis = |v: f64, o: f64, ol: f64, n: f64, nl: f64| {
-                if ol > 0.0 {
-                    n + (v - o) * nl / ol
-                } else {
-                    v + n - o
+            let axis = |lo: f64, hi: f64, low: bool, high: bool, to: f64| {
+                let (moved, fixed) = match (low, high) {
+                    (true, _) => (lo, hi),
+                    (_, true) => (hi, lo),
+                    _ => return None,
+                };
+                let pivot = if mods.alt { (lo + hi) / 2.0 } else { fixed };
+                Some((pivot, moved, to))
+            };
+            let map = |v: f64, a: Option<(f64, f64, f64)>| match a {
+                Some((pivot, moved, to)) if moved != pivot => {
+                    pivot + (v - pivot) * (to - pivot) / (moved - pivot)
                 }
+                Some((_, moved, to)) => v + to - moved,
+                None => v,
             };
+            let ax = axis(r.x(), r.right(), left, right, p.x());
+            let ay = axis(r.y(), r.bottom(), top, bottom, p.y());
             let scaled: Vec<Point> = points
                 .as_slice()
                 .iter()
-                .map(|q| {
-                    clamped(
-                        axis(q.x(), from.x(), from.width(), to.x(), to.width()),
-                        axis(q.y(), from.y(), from.height(), to.y(), to.height()),
-                    )
-                })
+                .map(|q| clamped(map(q.x(), ax), map(q.y(), ay)))
                 .collect();
             Some(json!({ "points": scaled }))
         }

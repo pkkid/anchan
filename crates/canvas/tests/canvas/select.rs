@@ -587,6 +587,33 @@ fn the_arrow_bend_handle_sets_its_control_point() {
 }
 
 #[test]
+fn dragging_a_stroke_side_across_the_other_mirrors_it() {
+    // The pen runs (20, 20) to (60, 40); its right side (the bottom right corner's x) is
+    // dragged to x = 0, past the left side at 20: the stroke mirrors about x = 20.
+    let mut rig = Rig::with(&[5]);
+    rig.down(60.0, 40.0, NONE);
+    assert_eq!(
+        rig.mv(0.0, 40.0, NONE),
+        [update(
+            5,
+            json!({ "points": [p(20.0, 20.0), p(0.0, 40.0)] }),
+            "canvas-drag-1"
+        )]
+    );
+    rig.up(0.0, 40.0, NONE);
+    // With Alt it scales about the center (40, 30).
+    rig.down(60.0, 40.0, NONE);
+    assert_eq!(
+        rig.mv(80.0, 50.0, ALT),
+        [update(
+            5,
+            json!({ "points": [p(0.0, 10.0), p(80.0, 50.0)] }),
+            "canvas-drag-2"
+        )]
+    );
+}
+
+#[test]
 fn a_stroke_corner_scales_its_points() {
     // The pen's box is (20, 20) to (60, 40); drag its bottom right to (100, 60).
     let mut rig = Rig::with(&[5]);
