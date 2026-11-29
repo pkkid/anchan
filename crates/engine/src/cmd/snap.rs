@@ -4,7 +4,7 @@
 //! The document lives in [`crate::snap::SnapState`] on the session. Capture, open, paste and
 //! new replace the whole state; crop and rotate apply one `shade_doc::Op`. Each records one
 //! [`crate::snap::DocChange`] on the Doc undo stack and returns the state as `snap.inspect`
-//! does. Export, save, copy and render are in a later area.
+//! does. Export, save, copy and render are in `cmd/snap_output.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -251,6 +251,18 @@ fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         after.insert("copied".into(), json!(copied.is_ok()));
         if let Err(e) = copied {
             after.insert("copy_error".into(), json!(e.message));
+        }
+    }
+    if setting(session, "snap.after_capture.save") {
+        match super::snap_output::save_document(session) {
+            Ok((path, _)) => {
+                after.insert("saved".into(), json!(true));
+                after.insert("save_path".into(), json!(path.to_string_lossy()));
+            }
+            Err(e) => {
+                after.insert("saved".into(), json!(false));
+                after.insert("save_error".into(), json!(e.message));
+            }
         }
     }
     if setting(session, "snap.after_capture.open_editor") {

@@ -25,6 +25,7 @@ areas! {
     snap,
     snap_frame,
     snap_annot,
+    snap_output,
 }
 
 /// Every built-in command, area by area.

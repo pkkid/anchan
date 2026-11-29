@@ -13,6 +13,7 @@ pub mod history;
 pub mod keymap;
 pub mod looks;
 pub mod loupe;
+pub mod output;
 pub mod palettes;
 pub mod pick;
 pub mod registry;

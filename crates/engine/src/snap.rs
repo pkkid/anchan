@@ -112,6 +112,14 @@ impl SnapState {
             .collect()
     }
 
+    /// Records that the document now lives in `path` as `format` (a save or save as): it
+    /// becomes clean and later saves go there.
+    pub(crate) fn mark_saved(&mut self, path: PathBuf, format: SourceFormat) {
+        self.path = Some(path);
+        self.format = Some(format);
+        self.dirty = false;
+    }
+
     /// Replaces the selection. `snap.annot.select` checks the ids first.
     pub(crate) fn set_selection(&mut self, ids: Vec<AnnotationId>) {
         self.selection = ids;
