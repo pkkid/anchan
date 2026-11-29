@@ -56,8 +56,21 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-GitHub Actions only runs a minimal build and core tests on Windows and macOS. Anything that can
-run locally stays local.
+### GitHub Actions
+
+`.github/workflows/portability.yml` is the only workflow. It catches Windows and macOS breaks
+and nothing else; anything that can run locally stays local, so never add fmt, clippy, xtask
+checks or heavy tests there.
+
+- Runs on `windows-latest` and `macos-latest`, for pull requests into any branch and pushes to
+  `main`. A newer push cancels the older run on the same PR or branch.
+- Skips changes that only touch `docs/`, `mockups/`, `notes/`, Markdown files or licenses.
+- Steps: toolchain from `rust-toolchain.toml`, cache, `cargo build --workspace`, then
+  `cargo test` for the headless core crates only.
+- The headless core crates are every crate except `shade-ui`, `shade-ui-kit`, the `shade`
+  app and the `platform-*` backends for other OSes. They are listed in `CORE_CRATES` at the
+  top of the workflow, and each matrix entry adds its own backend (`shade-platform-windows` or
+  `shade-platform-macos`). When you add a headless crate, add it to `CORE_CRATES`.
 
 ## Tasks and the project board
 
