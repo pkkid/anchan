@@ -42,10 +42,10 @@ fn wide_layout_has_every_slot_and_narrow_hides_the_inspector() {
         "Ruler",
         "Pick color",
         "Main menu",
-        "Pick stage",
+        "Tints and shades",
         "Adjust",
         "Formats",
-        "Adjust tab",
+        "Color value",
         "Palette tray",
         "Editor",
         "Palettes",
@@ -56,14 +56,14 @@ fn wide_layout_has_every_slot_and_narrow_hides_the_inspector() {
     assert!(!ui.has("Inspector"), "no inspector toggle when wide");
 
     let mut ui = harness(&app, Scheme::Dark, NARROW);
-    assert!(!ui.has("Adjust tab"));
+    assert!(!ui.has("Color value"));
     assert!(
         ui.has("Active palette"),
         "the narrow tray shows the active palette only"
     );
     ui.click("Inspector").unwrap();
     assert!(
-        ui.has("Adjust tab"),
+        ui.has("Color value"),
         "the toggle opens the overlay inspector"
     );
     ui.click("Formats").unwrap();
@@ -97,10 +97,10 @@ fn the_switcher_sends_app_open() {
 fn a_failing_command_shows_a_toast() {
     let app = app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
-    // The fixture session has no screen, so the eyedropper fails with `unsupported`. It can
-    // block, so it is queued and runs a frame later.
+    // The fixture session has no screen, so the loupe fails with `unsupported`. It can block,
+    // so it is queued and runs a frame later.
     ui.click("Pick color").unwrap();
-    assert!(sent(&app, "pick.sample", None));
+    assert!(sent(&app, "pick.loupe.open", None));
     assert_eq!(
         app.borrow().dispatcher().busy(),
         None,

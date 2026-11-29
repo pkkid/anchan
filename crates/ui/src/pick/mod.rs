@@ -1,6 +1,6 @@
-//! The Pick screen in the shared shell: "Pick color" in the header, a rail switching the stage
-//! between the editor and the palettes library, and the Adjust and Formats inspector tabs (Mix
-//! stays hidden until its story).
+//! The Pick screen in the shared shell: "Pick color" (`pick.loupe.open`), Undo and Redo in
+//! the header, a rail switching the stage between the editor and the palettes library, and the
+//! Adjust and Formats inspector tabs (Mix stays hidden until product.md §7 question 3).
 //!
 //! Each slot calls one stub module, so the Pick stories fill their own file:
 //! [`stage`] (the editor stage), [`library`] (the palettes library), [`adjust`] and
@@ -68,7 +68,24 @@ impl Screen for PickScreen {
     fn header_start(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.tokens;
         if ui.add(Button::new(&t, "Pick color").accent()).clicked() {
-            let _ = cx.run("pick.sample", json!({}));
+            let _ = cx.run("pick.loupe.open", json!({}));
+        }
+        let undo = history_enabled(cx, "pick.undo");
+        let redo = history_enabled(cx, "pick.redo");
+        if ui
+            .add_enabled(undo, Button::new(&t, "Undo").flat().shortcut("Ctrl+Z"))
+            .clicked()
+        {
+            let _ = cx.run("pick.undo", json!({}));
+        }
+        if ui
+            .add_enabled(
+                redo,
+                Button::new(&t, "Redo").flat().shortcut("Ctrl+Shift+Z"),
+            )
+            .clicked()
+        {
+            let _ = cx.run("pick.redo", json!({}));
         }
     }
 
@@ -115,4 +132,12 @@ impl Screen for PickScreen {
             _ => adjust::show(ui, cx),
         }
     }
+}
+
+/// Whether `id` can run now, by its spec's `enabled` check.
+fn history_enabled(cx: &Cx, id: &str) -> bool {
+    cx.session()
+        .registry()
+        .get(id)
+        .is_some_and(|spec| (spec.enabled)(cx.session(), &json!({})).is_ok())
 }
