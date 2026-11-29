@@ -4,7 +4,8 @@
 //!   onto egui's style.
 //! - [`fonts`]: the bundled Adwaita Sans and Adwaita Mono.
 //! - [`testing`]: the headless harness, the CPU rasterizer and snapshot baselines.
-//! - [`widgets`]: the widgets, such as the color slider, swatches and pills.
+//! - [`widgets`]: the widgets: the color slider, swatches and pills, and the Adwaita-style
+//!   chrome (buttons, header bar, cards, menus, toasts, dialogs).
 #![forbid(unsafe_code)]
 
 pub mod fonts;
