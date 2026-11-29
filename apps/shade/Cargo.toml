@@ -17,8 +17,6 @@ shade-core.workspace = true
 shade-engine.workspace = true
 shade-platform.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
 shade-fs.workspace = true
 
 [lints]

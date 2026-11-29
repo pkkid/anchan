@@ -24,10 +24,10 @@ fn script_text(steps: &[Step]) -> Result<String, serde_json::Error> {
 }
 
 /// Runs `script` from a `.jsonl` file with `flags`.
-fn run_file(script: &str, flags: &[&str]) -> Result<Run, Box<dyn std::error::Error>> {
+fn run_file(script: impl AsRef<[u8]>, flags: &[&str]) -> Result<Run, Box<dyn std::error::Error>> {
     let dir = TempDir::new("cli-script")?;
     let path = dir.path().join("steps.jsonl");
-    std::fs::write(&path, script)?;
+    std::fs::write(&path, script.as_ref())?;
     let mut args = vec!["run", path.to_str().ok_or("temp path is not UTF-8")?];
     args.extend_from_slice(flags);
     shade(&args)
@@ -92,11 +92,11 @@ fn reads_stdin_and_skips_blank_lines() -> TestResult {
 
 #[test]
 fn bad_lines_print_bad_params() -> TestResult {
-    let script = "{\"id\": \"app.about\"}\nnot json\n{\"params\": {}}\n{\"id\": \"app.about\", \"extra\": 1}\n";
+    let script = b"{\"id\": \"app.about\"}\nnot json\n{\"params\": {}}\n{\"id\": \"app.about\", \"extra\": 1}\n{\"id\": \"\xff\"}\n";
     let out = run_file(script, &["--keep-going"])?;
     assert_eq!(out.code, Some(1));
     let lines = out.lines()?;
-    assert_eq!(lines.len(), 4);
+    assert_eq!(lines.len(), 5);
     assert_eq!(lines[0]["ok"], true);
     for (n, line) in lines.iter().enumerate().skip(1) {
         assert_eq!(line["ok"], false);

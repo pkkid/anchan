@@ -141,9 +141,11 @@ fn value_of(
 ) -> Result<OsString, Usage> {
     match inline {
         Some(v) => Ok(OsString::from(v)),
+        // An option in the value position is a missing value, not the value; a value that
+        // starts with `--` is passed inline (`--filter=--x`).
         None => match rest.next() {
-            Some(v) => Ok(v),
-            None => usage(format!("{name} needs a value")),
+            Some(v) if !v.to_string_lossy().starts_with("--") => Ok(v),
+            _ => usage(format!("{name} needs a value")),
         },
     }
 }
@@ -298,10 +300,9 @@ fn dispatch(action: Action, stdin: &mut dyn BufRead, out: &mut dyn Write) -> Res
                 Target::Script { path, keep_going } => match path {
                     None => run_script(&mut session, stdin, keep_going, out),
                     Some(path) => {
-                        let file = std::fs::File::open(&path).or_else(|e| {
-                            usage(format!("cannot read script {}: {e}", path.display()))
-                        })?;
-                        let mut reader = io::BufReader::new(file);
+                        let contents = shade_fs::read(&path)
+                            .or_else(|e| usage(format!("cannot read script: {}", e.message)))?;
+                        let mut reader = io::Cursor::new(contents.bytes);
                         run_script(&mut session, &mut reader, keep_going, out)
                     }
                 },
@@ -337,13 +338,24 @@ fn run_script(
     out: &mut dyn Write,
 ) -> Result<u8, Usage> {
     let mut code = EXIT_OK;
-    for (index, line) in input.lines().enumerate() {
-        let line = line.or_else(|e| usage(format!("cannot read script: {e}")))?;
-        if line.trim().is_empty() {
-            continue;
+    let mut raw = Vec::new();
+    for index in 0usize.. {
+        raw.clear();
+        let read = input
+            .read_until(b'\n', &mut raw)
+            .or_else(|e| usage(format!("cannot read script: {e}")))?;
+        if read == 0 {
+            break;
         }
-        let envelope = match script_step(&line) {
-            Ok((id, params)) => session.execute_envelope(&id, params),
+        let step = std::str::from_utf8(&raw)
+            .map_err(|_| Error::bad_params("not valid UTF-8"))
+            .and_then(|line| match line.trim() {
+                "" => Ok(None),
+                line => script_step(line).map(Some),
+            });
+        let envelope = match step {
+            Ok(None) => continue,
+            Ok(Some((id, params))) => session.execute_envelope(&id, params),
             Err(error) => Envelope::err(
                 Error::bad_params(format!("script line {}: {}", index + 1, error.message)),
                 Vec::new(),
@@ -478,6 +490,14 @@ mod tests {
         assert_eq!(run(&["commands", "--filter", "about"]), about);
         assert_eq!(run(&["commands", "--filter=about"]), about);
         assert!(err(&["commands", "--filter"]).contains("needs a value"));
+        assert!(err(&["commands", "--filter", "--bogus"]).contains("needs a value"));
+        assert_eq!(
+            run(&["commands", "--filter=--x"]),
+            Action::Commands {
+                filter: Some("--x".to_owned())
+            }
+        );
+        assert!(err(&["run", "a.b", "--params", "--confirm"]).contains("needs a value"));
         assert!(err(&["commands", "--confirm"]).contains("unknown option"));
         assert!(err(&["commands", "x"]).contains("unexpected"));
     }
