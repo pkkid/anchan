@@ -380,8 +380,12 @@ fn crop_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     Ok(session.snap().to_json())
 }
 
-/// The largest rectangle of ratio `w:h` inside `r`, centred in it. Never empty.
+/// The largest rectangle of ratio `w:h` inside `r`, centred in it. Never empty unless `r` is.
 pub(crate) fn fit_aspect(r: PixelRect, w: u32, h: u32) -> PixelRect {
+    // An empty rectangle has no fit; the document refuses it as it is.
+    if r.width == 0 || r.height == 0 {
+        return r;
+    }
     let (rw, rh) = (u64::from(r.width), u64::from(r.height));
     let (w, h) = (u64::from(w.max(1)), u64::from(h.max(1)));
     // Too wide for the ratio: keep the height. Otherwise keep the width.
@@ -472,6 +476,8 @@ mod tests {
         assert_eq!(fit_aspect(rect(0, 0, 100, 200), 1, 1), rect(0, 50, 100, 100));
         assert_eq!(fit_aspect(rect(10, 10, 160, 90), 16, 9), rect(10, 10, 160, 90));
         assert_eq!(fit_aspect(rect(0, 0, 1, 1), 1000, 1), rect(0, 0, 1, 1));
+        assert_eq!(fit_aspect(rect(0, 0, 0, 5), 1, 1), rect(0, 0, 0, 5));
+        assert_eq!(fit_aspect(rect(0, 0, 5, 0), 1, 1), rect(0, 0, 5, 0));
         let huge = rect(i32::MAX, i32::MAX, u32::MAX, u32::MAX);
         let got = fit_aspect(huge, 1, 1000);
         assert!(got.width >= 1 && got.height >= 1);

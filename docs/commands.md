@@ -126,8 +126,8 @@ More keys (per-tool styles) arrive with the features that use them.
   (`after.opened`). `snap.after_capture.save` arrives with `snap.save`. The result adds the
   screen `scale`. A capture or paste starts `dirty`, with no `path`.
 - `snap.open` reads PNG, JPEG, WebP (first frame) and `.shade` through `shade-fs`, by content
-  rather than name. Image files are capped at 256 MiB, `.shade` files at 1 GiB, images at
-  2^28 pixels; over a cap or not one of the formats is `bad_params`, a missing file
+  rather than name, which also picks the cap: image files at 256 MiB, `.shade` files at
+  1 GiB, images at 2^28 pixels; over a cap or not one of the formats is `bad_params`, a missing file
   `not_found`. The document starts clean with `path` and `format` set.
 - `snap.paste` takes an image from the clipboard, or the first file in it that opens. It never
   keeps the file's path. A clipboard with neither is `not_found`.

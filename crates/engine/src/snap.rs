@@ -207,18 +207,11 @@ pub const MAX_IMAGE_BYTES: u64 = DEFAULT_READ_LIMIT;
 /// Reads the file at `path` through `shade-fs` and decodes it as PNG, JPEG, WebP or `.shade`
 /// (by its content, not its name).
 ///
-/// Files over [`MAX_IMAGE_BYTES`] (or [`MAX_SHADE_BYTES`] for a `.shade` name) and images over
-/// [`MAX_PIXELS`] fail with `bad_params` before any pixels are allocated; so does anything
-/// that is not one of the four formats.
+/// Image files over [`MAX_IMAGE_BYTES`], `.shade` files over [`MAX_SHADE_BYTES`] and images
+/// over [`MAX_PIXELS`] fail with `bad_params` before any pixels are allocated; so does
+/// anything that is not one of the four formats.
 pub fn read_file(path: &Path) -> Result<(Document, SourceFormat), Error> {
-    let is_shade = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("shade"));
-    let limit = if is_shade {
-        u64::try_from(MAX_SHADE_BYTES).unwrap_or(u64::MAX)
-    } else {
-        MAX_IMAGE_BYTES
-    };
+    let limit = u64::try_from(MAX_SHADE_BYTES).unwrap_or(u64::MAX);
     let contents = shade_fs::read_limited(path, limit)?;
     decode(&contents.bytes).map_err(|e| {
         Error::new(
@@ -232,6 +225,12 @@ pub fn read_file(path: &Path) -> Result<(Document, SourceFormat), Error> {
 pub fn decode(bytes: &[u8]) -> Result<(Document, SourceFormat), Error> {
     let format =
         sniff(bytes).ok_or_else(|| Error::bad_params("not a PNG, JPEG, WebP or .shade file"))?;
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if format != SourceFormat::Shade && len > MAX_IMAGE_BYTES {
+        return Err(Error::bad_params(format!(
+            "an image file is at most {MAX_IMAGE_BYTES} bytes"
+        )));
+    }
     let doc = match format {
         SourceFormat::Png => Document::from_source(EmbeddedImage::from_png(bytes.to_vec())?),
         SourceFormat::Jpeg => Document::new(decode_jpeg(bytes)?)?,

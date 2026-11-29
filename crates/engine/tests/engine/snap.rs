@@ -417,6 +417,8 @@ fn crop_by_aspect_and_its_refusals() {
         json!({"target": "shot", "rect": {"x": 0, "y": 0, "width": 7, "height": 1}}),
         json!({"target": "shot", "rect": {"x": -1, "y": 0, "width": 1, "height": 1}}),
         json!({"target": "shot", "aspect": "0:1"}),
+        json!({"target": "shot", "aspect": "1:1", "rect": {"x": 0, "y": 0, "width": 0, "height": 3}}),
+        json!({"target": "shot", "aspect": "1:1", "rect": {"x": 0, "y": 0, "width": 3, "height": 0}}),
     ] {
         assert_eq!(
             fails(&mut s, "snap.crop.set", params.clone()),
