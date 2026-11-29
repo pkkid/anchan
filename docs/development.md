@@ -86,3 +86,4 @@ An issue moves across the board's Status column as work happens:
 3. **Done**: its pull request is merged and every "Done when" line is met. Close the issue.
 
 File new work and backlog items as issues there rather than in docs or code comments.
+
