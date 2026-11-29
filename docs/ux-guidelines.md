@@ -1,0 +1,236 @@
+# UX guidelines
+
+How Shade looks and behaves. The mockups in `mockups/shade.figcraft` are the visual reference.
+This file holds the rules behind them.
+
+## 1. Principles
+
+1. **Fast in, fast out.** A shortcut opens exactly one tool, with focus where the work starts.
+   The common path takes one action: capture, then the image is already on the clipboard; pick,
+   then the color is copied.
+2. **Native first.** On GNOME, Shade should be indistinguishable from a core GNOME app: Adwaita
+   widgets, header bars, the accent color, dark and light styles, GNOME's own dialogs and
+   portals. On Windows and macOS, follow those platforms' conventions over our own.
+3. **One family.** Snap and Pick share one shell and one set of components, so learning one
+   teaches the other. The Ruler is the exception, because the ruler is the whole window.
+4. **Everything visible is a command.** Every control maps to a command id, so the UI never does
+   something an agent cannot.
+5. **Nothing is lost.** Every edit is undoable. Closing never discards work without asking
+   (unless the user chose that). A pick is never lost, because it is on the clipboard and in
+   "Picked today".
+6. **Live, not modal.** Changes preview as you drag. Popovers beat dialogs. Dialogs are only for
+   decisions (closing unsaved work, deleting a palette).
+
+## 2. The shared shell (Snap and Pick)
+
+```text
++-----------------------------------------------------------------------------+
+| [Snap|Pick|Ruler]  [tool actions]       Title / subtitle     [Primary] [≡][x]|  header 48
++------+--------------------------------------------------------+-------------+
+| rail |                                                        |  Inspector  |
+| (OSD)|                     Stage                              |  tabs       |
+|      |                                                        |  sections   |
+|      |                [floating OSD pill]                     |  340 px     |
++------+--------------------------------------------------------+             |
+| Palette tray: [palette ▾] swatches ...  | Recent ...      [action] |       |  64
++-------------------------------------------------------------------+-------------+
+```
+
+- **Header bar** (48 px):
+  - At the start: the tool switcher, a segmented control with icon and label (Snap, Pick,
+    Ruler), then tool-level actions such as New capture and Open.
+  - In the center: the title and a subtitle, for example the file name and size, or the color
+    name and palette.
+  - At the end: the primary action (accent: Copy in Snap, Pick color in Pick), secondary icon
+    buttons, the main menu and the close button.
+- **Tool rail:**
+  - A floating vertical pill on the left of the stage, with 40 px buttons and 16 px icons. The
+    active tool gets an accent fill. A separator splits drawing tools from utility tools.
+  - Each tool has a tooltip with its name and key.
+- **Stage:**
+  - The work area, in the view background color. Content is centered with generous margins.
+  - Zoom, undo, redo and delete live in a floating OSD pill at the bottom center.
+- **Inspector:** 340 px wide, in the sidebar color.
+  - It opens with a segmented tab row: Snap has Style, Frame and Layers; Pick has Adjust,
+    Formats and Mix.
+  - Content is grouped under small caps labels or inside cards of rows (title, optional
+    subtitle, trailing control).
+  - Style follows the active tool, or the selection when there is one, and its title says which
+    ("Arrow · 1 selected").
+- **Palette tray:**
+  - A 64 px strip under the stage, identical in Snap and Pick. It holds the active palette
+    dropdown, its swatches and the recent colors.
+  - In Snap, clicking a swatch recolors the selection or sets the tool color, and the
+    eyedropper at the right picks from the image.
+  - In Pick, clicking loads the color and "+" adds the current color.
+- **Narrow windows** (under about 900 px): the inspector becomes an overlay sidebar toggled from
+  the header, and the tray collapses to the active palette only.
+
+## 3. Mini windows
+
+- **Mini picker** (360 × 556): a compact Pick for quick work.
+  - **Header:** a two-tab segmented control (Adjust, Palettes), the title, a pin (always on top
+    where possible), a menu and close.
+  - **Adjust tab:**
+    - the swatch on top (150 px tall), with the color name, a round eyedropper button and a
+      "Was" chip;
+    - the value row (entry, copy, model dropdown);
+    - the slider block;
+    - the active palette strip.
+  - **Palettes tab:** search and new; the active palette expanded as a grid; the other palettes
+    as cards with a color strip; Import and Export at the bottom.
+  - Right-click anywhere opens the context menu. Right-click on a swatch opens the swatch menu.
+- **Ruler:** an undecorated window. Its only chrome is its right-click menu and the settings
+  dialog.
+
+## 4. Design tokens
+
+Start from libadwaita's named colors and never hard-code a color in a widget. On GNOME, take the
+accent color and the dark or light style from the system. These are the dark values used in the
+mockups:
+
+| Token | Dark value | Use |
+|---|---|---|
+| `window_bg` | `#222226` | Window background |
+| `view_bg` | `#1b1b1e` | Stage |
+| `headerbar_bg` | `#2e2e32` | Header bar, tray, floating rails |
+| `sidebar_bg` | `#28282c` | Inspector |
+| `card_bg` | `#ffffff0f` | Cards, list rows |
+| `card_bg_raised` | `#ffffff17` | Expanded or emphasised cards |
+| `popover_bg` | `#38383d` | Popovers, menus, dialogs |
+| `border` | `#ffffff1a` | Separators, outlines |
+| `fg` | `#ffffff` | Primary text |
+| `fg_dim` | `#ffffff99` | Secondary text, labels |
+| `accent_bg` | `#3584e4` (system) | Primary buttons, active tool, switches |
+| `accent_fg` | `#78aeed` | Links, accent text, focus rings |
+| `destructive_bg` | `#c01c28` | Discard, Delete |
+
+- **Radius:**
+
+  | Element | Radius |
+  |---|---|
+  | Windows | 14 |
+  | Cards and popovers | 12 |
+  | Buttons and entries | 8 |
+  | Segmented control items | 7 |
+  | Swatches | about 28% of size, or round |
+
+- **Spacing:** a 4 px grid. Panel padding 16 to 20, card rows 46 px (56 with a subtitle),
+  controls 32 to 36 px tall.
+- **Type:** the system UI font (Adwaita Sans on GNOME) and the system monospace for values
+  (hex, numbers, CLI lines).
+
+  | Text | Style |
+  |---|---|
+  | Titles | 15 to 18 bold |
+  | Body | 13 |
+  | Labels | 12 medium, small caps style, dim |
+  | Captions | 11 to 12 dim |
+
+- **Elevation:** floating rails, OSD pills, popovers and the loupe get the large soft shadow.
+  Knobs and swatches get the small one. Never use borders for depth when a shadow will do.
+- **Light style:** every token has a light counterpart from libadwaita. Mockups are dark
+  first; light must be checked before a screen is approved.
+
+## 5. Components
+
+| Component | Rules |
+|---|---|
+| Segmented control | For 2 to 5 exclusive choices. The active item is raised with a soft shadow. Icons only when every icon is unambiguous, otherwise labels. |
+| Color slider | 14 px pill track whose fill is the live gradient for that channel. The 20 px knob is filled with the current color and has a white ring. A numeric entry sits to its right, and a mono channel letter to its left. Alpha sits over a checkerboard. Shift-drag locks hue. Double-click the knob to reset to the "Was" value. |
+| Swatch | Rounded square or circle with a faint ring. Selected gets a 2 px foreground ring outside a 3 px gap. A tooltip shows the name and hex. Draggable between the tray, palettes and annotations. |
+| Card of rows | Libadwaita boxed list. Title left, optional subtitle, trailing switch, value, button or chevron. |
+| Popover menu | Items are 32 px tall, with accelerators right-aligned and dim. Radio and check marks are in a leading column, and submenus get a trailing chevron. Format menus show live values as item labels. |
+| OSD pill | Floating, rounded 14, icon buttons in groups with thin separators. |
+| Value pill | Dark translucent capsule for readouts over content: loupe value, ruler readout, multi-pick bar, hint bar. |
+| Hint bar | Bottom-center pill listing keys as small key caps followed by dim verbs. Shown in full-screen modes (loupe, crop, measure). |
+| Handles | Selection: dashed accent outline, 10 px white round handles with an accent ring, plus a filled accent handle for bend or special points. |
+
+## 6. Interaction rules
+
+- **Keyboard:**
+  - Every tool has a single-key shortcut while the canvas has focus (V select, P pen, H
+    highlighter, L line, A arrow, R rectangle, O oval, T text, N number, B hide, C crop, I
+    eyedropper).
+  - Ctrl+Z / Ctrl+Shift+Z undo and redo, Ctrl+C copies the main output, Ctrl+S saves,
+    Ctrl+V pastes, and Esc steps back (cancels a drag, clears the selection, closes a popover).
+- **Modifiers:**
+  - Shift constrains: 15° angles, squares and circles, straight highlighter lines, the hue lock
+    on sliders, precision in the loupe.
+  - Alt draws from the center.
+  - Ctrl adds to the selection, or multi-picks in the loupe.
+- **Mouse wheel:**
+  - On the stage, Ctrl+wheel zooms.
+  - With a size-based tool active, the wheel changes the tool size.
+  - In the loupe, the wheel zooms.
+- **Drag and drop:**
+  - Images onto Snap open them. Swatches onto annotations recolor them.
+  - Colors onto the tray or palettes add them. Shade's image can be dragged out as a file.
+- **Feedback:**
+  - Toasts for completed background actions ("Copied", "Saved to Pictures/Screenshots",
+    "Added to Shade Brand"), always with Undo when the action changed data.
+  - No toasts for things the user can see happen.
+- **Confirmation:** only for destructive or unrecoverable actions, using an Adw.AlertDialog
+  with the safe choice as the default. Never ask "Are you sure?" for undoable edits.
+- **Persistence:** remember the last tool, each tool's style, the inspector tab, window sizes,
+  the ruler's position, length, orientation and colors, and the active palette.
+
+## 7. Tool specifics
+
+### Snap
+- The framed image is always centered and fits the stage on open (Fit). The zoom is shown in the
+  OSD.
+- **Start screen** (no image): large capture mode cards (Area, Window, Screen), delay and pointer
+  options, recent screenshots, and default capture settings in the inspector.
+- **Crop:** dims the outside to 65% black, shows a rule-of-thirds grid while dragging, and uses
+  corner brackets as handles. Apply and Reset live in the OSD, and Enter applies.
+- **Copy menu:** a split button. Copy runs on click; the arrow opens the Export popover with
+  format, scale, and the other outputs.
+
+### Pick
+- **Stage:**
+  - The hero swatch fills the top (rounded 24, tinted shadow). It shows the name, hex and rgb,
+    and chips for the palette and the white-text contrast.
+  - Below it, the tints and shades strip and the harmonies.
+- **Loupe:**
+  - Full screen over the frozen screenshot, with a 210 px round magnifier, a 15 × 15 pixel grid
+    and a two-tone target square.
+  - A value pill sits below the loupe, a hint bar at the bottom, and a multi-pick bar at the
+    top while Ctrl+clicking.
+  - The loupe flips to stay on screen near edges.
+- **Palettes library:**
+  - A palette list column, then the selected palette as a grid of named color cards, ending in
+    an "Add current" dashed card.
+  - The inspector edits the selected color.
+
+### Ruler
+- Ticks and labels use the foreground color. The background can be translucent.
+- The readout uses the accent color.
+- The right-click menu has orientation radios, Background / Opacity / Length submenus, Keep on
+  Top…, Lock Position, Show Cursor Readout, Settings… and Close.
+- On GNOME, explain platform limits inline: "Keep on Top…" opens GNOME's window menu, and the
+  settings dialog says so. Never fail silently.
+
+## 8. Platform notes
+
+- **GNOME:**
+  - Use the GNOME screenshot UI for area and window capture.
+  - Use AdwAlertDialog, AdwPreferencesDialog, AdwToast and AdwToolbarView.
+  - Never draw a custom title bar on standard windows; Shade's header is an AdwHeaderBar with
+    the switcher as its start widget.
+- **Windows:** Fluent-style spacing and Segoe UI. Primary actions stay on the right. The tray is
+  the natural home for background mode.
+- **macOS:**
+  - The app menu replaces the main menu button.
+  - The header becomes a unified toolbar, with traffic lights on the left.
+  - Cmd replaces Ctrl in every shortcut.
+
+## 9. Accessibility
+
+- Every icon button has a tooltip and an accessible name equal to its command label.
+- All functions are reachable by keyboard, including the loupe (arrows plus Enter) and the
+  ruler (keys in §6).
+- Text contrast meets WCAG AA in both styles.
+- Color is never the only signal. Swatches show names on hover and focus, and pass/fail shows a
+  label.
+- Respect reduced motion: no animated transitions beyond GNOME's defaults.

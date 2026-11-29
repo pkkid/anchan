@@ -1,0 +1,274 @@
+# Product
+
+Shade bundles three small desktop tools that people reach for many times a day. Each one opens
+on its own, fast, from a keyboard shortcut or the tray. They share one look, one settings store
+and one set of palettes.
+
+- **Snap**: take a screenshot, mark it up, frame it, and copy or save it.
+- **Pick**: pick a color from anywhere on screen, adjust it, copy it in any format, and keep it
+  in named palettes.
+- **Ruler**: a pixel ruler that floats over everything, horizontal or vertical, in any color.
+
+Every action in every tool is a command. Anything a person can do in a window, a script or an
+AI agent can do through the CLI or the MCP server (see [architecture.md](architecture.md)).
+
+## 1. Launch modes
+
+Shade can run in two ways, chosen in Preferences ▸ General:
+
+| Mode | Behaviour |
+|---|---|
+| **On demand** (default) | Nothing runs until a command starts Shade. It opens only the tool that was asked for and exits when its last window closes. |
+| **Keep running in the background** | Shade stays resident, so shortcuts open instantly. A tray icon (top bar on GNOME) offers the same entry points. Optional "Start at login". |
+
+In both modes a CLI call reaches the running instance if there is one (single-instance
+forwarding over D-Bus on Linux, or a named pipe or socket elsewhere), so the call is fast and
+never starts a second copy.
+
+Entry points:
+
+```text
+shade snap --area | --window | --screen [--delay N] [--pointer]
+shade snap --open FILE
+shade pick                    # loupe straight away; the result is copied
+shade pick --window           # open the Pick editor
+shade pick --mini             # open the mini picker
+shade ruler [--vertical]
+shade run <command-id> --params '{...}'
+shade mcp
+```
+
+**Global shortcuts.** Shade does not grab keys itself on GNOME. Users bind GNOME custom
+shortcuts (Settings ▸ Keyboard ▸ Custom Shortcuts) to the lines above, which is the same model
+people already use with other GNOME screenshot tools. Preferences ▸ Shortcuts lists each command
+with a copy button and a suggested key. On Windows and macOS Shade can register the same keys
+itself.
+
+**Tray.** Stock GNOME shows tray icons only with the AppIndicator extension. Without it Shade
+still runs in the background, and shortcuts and the CLI still work. The tray menu offers:
+
+- Capture: Area, Window, Full Screen, Capture in 5 seconds
+- Color: Pick a Color, Open Palettes
+- Show Ruler
+- Preferences
+- Quit
+
+## 2. Snap
+
+### Capture
+
+- On GNOME Wayland, capture goes through the desktop's screenshot portal. Area and window
+  selection use GNOME's own screenshot UI, because Wayland does not let apps grab the screen
+  themselves.
+- Other inputs:
+  - open a file
+  - paste an image or an image file (Ctrl+V)
+  - drop an image on the window
+  - `shade snap --open`
+- Options: a delay (0, 3, 5 or 10 s, or any value from the CLI) and whether to include the
+  pointer.
+- After capture, Snap can copy the result to the clipboard straight away, apply the default
+  Look, save it to `~/Pictures/Screenshots`, and open the editor. Each is a preference.
+
+### Annotation tools
+
+| Tool | Notes |
+|---|---|
+| Select | Move, resize and restyle. Ctrl-click or a drag box selects several. Delete removes the selection. |
+| Pen | Freehand stroke |
+| Highlighter | Translucent wide stroke. Shift draws a straight line. |
+| Line | Straight line. Shift snaps to 15° steps. |
+| Arrow | Width, solid/dashed/dotted, heads (none/end/both), straight/curved/elbow path, contrast outline, shadow |
+| Rectangle, Oval | Stroke and optional fill; rectangle corner radius. Shift makes a square or circle. |
+| Text | Font, size, bold/italic, alignment, color, background (none/pill/box/outline) with opacity and corner radius. Multi-line. |
+| Number | Numbered step badges that renumber themselves when one is removed |
+| Hide | Blur, pixelate or redact (solid box). Strength and shape (rectangle, rounded, ellipse). |
+| Crop | Crops either the screenshot inside the frame or the whole export. Aspect presets, exact size, snap to window edges. |
+| Eyedropper | Picks a color from the screenshot into the active tool or selection |
+
+- Each tool remembers its last style. "Remember as default" decides whether editing a selected
+  annotation also changes the tool's default.
+- Hides render live from the source pixels. They stay correct when moved or when the frame
+  changes, and the hidden pixels never appear in the export.
+
+### Frame
+
+- **Background:** none, solid, gradient or image. Gradients are linear, radial or conic, with up
+  to 5 stops, an angle, and presets.
+- **Padding, corner radius, shadow and border** (width and color) around the screenshot.
+- **Aspect ratio:** auto or a preset. Changing it only adds canvas and never crops.
+- **Auto balance margins:** evens out uneven margins.
+- **Looks:** saved presets of every frame setting. One Look can apply automatically to new
+  captures.
+
+### Output
+
+- Copy the image (Ctrl+C) or copy it as a file.
+- Save (Ctrl+S) or Save as.
+- Formats are PNG, JPEG and WebP, at 0.5×, 1× or 2× scale.
+- Other ways out: drag the image out as a file, "Open with…", or "Upload with command…", which
+  runs a user-set shell command and copies its output (for example a URL).
+- Closing behaviour is one of Ask, Copy and close, or Close. Ask shows "Keep this
+  screenshot?" with Copy and close, Discard and Save as.
+- Undo and redo cover every edit, including moves, style changes, deletes, crop and frame
+  changes.
+
+### Later (not v1)
+
+- **Find sensitive text:** on-device OCR finds emails, phone numbers, IPs and keys and hides
+  them.
+- Text extraction (OCR to the clipboard).
+- Pinning a screenshot as a floating window.
+
+## 3. Pick
+
+### Eyedropper
+
+- On Wayland, a screenshot is taken through the portal and frozen, and Shade draws its own
+  fullscreen loupe over it. The same design is used on every platform.
+- **Loupe:** a round magnifier with a pixel grid, a two-tone center target that is visible on
+  any color, and a value pill showing the hex value and coordinates.
+- **Keys:**
+
+  | Key | Action |
+  |---|---|
+  | Click or Enter | Pick |
+  | Arrows | Nudge by 1 px |
+  | Shift+Arrows | Nudge by 10 px |
+  | Shift (hold) | Precision mode |
+  | Scroll, or + / - | Zoom |
+  | Esc | Cancel, and restore the previous color |
+
+- **Multi-pick:** Ctrl+click adds each color to the active palette. A bar at the top shows what
+  has been added, and Enter saves.
+- **After a pick:** copy and show, copy only, or show only. `shade pick` from a shortcut
+  defaults to copy and show.
+
+### Editor
+
+- Models: RGB, HSL, HSV, CMYK and OKLCH, plus alpha. Every slider track shows a live gradient
+  of that channel against the current color.
+- Shift-drag changes brightness and keeps the hue and saturation.
+- "Was" shows the color before the current edit, and clicking it restores that color.
+- The color is stored in full precision, so values never drift through repeated edits.
+- **Text field:** type or paste any supported format. The parser is lenient and accepts hex
+  anywhere in a string, a `0x` prefix, and labelled or percentage values. Enter applies the
+  value, and Esc reverts it.
+- **Copy formats:** hex, rgb in three scales, hsl, hsv, oklch and cmyk. Every format menu
+  entry shows the current color already written in that format.
+  - Up to three starred formats copy with Ctrl+1, Ctrl+2 and Ctrl+3.
+  - Alpha is added automatically when the color isn't opaque.
+- The full window also shows tints and shades (11 steps) and harmonies (complement, analogous,
+  triadic, split).
+
+### Mini picker
+
+A compact window for people who just want sliders, keeping everything the earlier Colorpecker
+app had.
+
+- **Adjust tab:**
+  - the swatch on top, with its nearest color name, an eyedropper button and a "Was" chip
+  - the value field, a copy button and a model dropdown
+  - the sliders
+  - a strip showing the active palette
+- **Palettes tab:**
+  - search and a new-palette button
+  - the active palette expanded as a grid
+  - the other palettes shown as color strips
+  - Import and Export
+- **Right-click menu:** Always on Top, Show Opacity, Color Format (with live values), Open Full
+  Window, Paste Color, Preferences.
+
+### Palettes
+
+- A library of named palettes, each holding named colors. New colors are named automatically
+  from the nearest known color name.
+- You can add, remove, rename and reorder colors, drag them between palettes, set the active
+  palette, and search.
+- A "Picked today" palette fills itself with recent picks.
+- Import and export: GIMP `.gpl`, Adobe `.ase`, JSON, CSS/SCSS variables and plain hex lists.
+  More formats can come later.
+- Stored as plain files in the data folder, with automatic local backups.
+- The active palette is the palette tray shown in Snap as well.
+
+### Later (not v1, decide)
+
+- Contrast checker (WCAG 2.1 and APCA) with a "fix" suggestion. It is mocked up already.
+- The Mix tab (blending two colors).
+- A custom format template language.
+
+## 4. Ruler
+
+- The window is the ruler, with no title bar and no border. It is 40 px thick by default, and
+  its length is set by dragging an end.
+- Pixel units only.
+- **Ticks** on both long edges: short every 2 px, medium every 10 px, long every 50 px. Labels
+  every 100 px.
+- **Cursor readout:** a line and a value box while the pointer is over the ruler.
+- **Interactions:**
+
+  | Action | Result |
+  |---|---|
+  | Drag | Move |
+  | Drag an end | Resize |
+  | R or middle-click | Rotate |
+  | L | Lock position |
+  | Right-click | Menu |
+  | Double-click | Settings |
+  | Esc | Close |
+
+- **Appearance:** background and tick colors, background opacity (drawn translucent), thickness
+  and font. Presets are Paper, Ink, Highlighter and Glass, and palette colors can be used.
+- Settings are saved on every change, including orientation, length and position where the
+  platform allows it.
+- **GNOME Wayland limits:** an app cannot keep itself on top, place its own window, or read the
+  pointer outside its window.
+  - "Keep on Top…" opens GNOME's window menu, where Always on Top works.
+  - Arrow-key nudging of the window is not possible.
+  - A later "measure mode" over a frozen screenshot can bring back keyboard placement and
+    pointer tracking.
+  - Windows and macOS have none of these limits.
+
+## 5. Platforms and packaging
+
+| Platform | When | Notes |
+|---|---|---|
+| Linux (GNOME, Wayland first) | v1 | Primary. Fedora is the reference system. X11 sessions are supported where portals work. |
+| Windows | Shortly after v1 | Native capture, hotkeys and tray |
+| macOS | Shortly after v1 | Screen Recording permission flow needed |
+
+Packaging:
+- **Linux:** Flatpak (Flathub) and AppImage. Flatpak is the reference build because it gives the
+  portals a stable app identity.
+- **Windows:** MSI plus a portable zip.
+- **macOS:** a notarized dmg.
+
+App id: `io.github.pkkid.Shade` (to confirm).
+
+## 6. Decisions so far
+
+| Date | Decision |
+|---|---|
+| 2026-11-29 | One app, three tools (Snap, Pick, Ruler), each opening on its own |
+| 2026-11-29 | Everything is a command; UI, CLI and MCP share one registry |
+| 2026-11-29 | GNOME is the primary platform and must look native; Windows and macOS soon after v1 |
+| 2026-11-29 | Background mode with a tray icon is optional; on-demand is the alternative |
+| 2026-11-29 | Capture uses GNOME's screenshot portal UI on Wayland |
+| 2026-11-29 | Global shortcuts are CLI lines bound by the user in GNOME Settings |
+| 2026-11-29 | Ship Flatpak and AppImage on Linux |
+| 2026-11-29 | Pick v1 includes the zoom loupe, the slider editor and everything Colorpecker had, plus palettes |
+| 2026-11-29 | Snap and Pick share one window layout and the palette tray (see ux-guidelines.md) |
+| 2026-11-29 | Mini picker: swatch on top, Adjust and Palettes tabs |
+
+## 7. Open questions
+
+1. **UI toolkit:** GTK4 + libadwaita on Linux (native GNOME, C-linked LGPL system libraries), or
+   egui everywhere (pure Rust, themed look)? The recommendation is in architecture.md §2.
+2. **Windows and macOS frontend:** the same GTK frontend, a second egui frontend, or native
+   frontends?
+3. **Tool names:** Snap, Pick and Ruler are working names.
+4. **Default `shade pick`:** loupe then the mini picker, loupe then the full editor, or loupe
+   then just copy?
+5. **Ruler:** add a frozen-screen measure mode in v1, or later?
+6. **Pick v1 extras:** contrast checker and the Mix tab, in or out?
+7. **Snap v1 extras:** Find sensitive text, OCR and pinning, in or out?

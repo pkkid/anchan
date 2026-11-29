@@ -1,0 +1,276 @@
+# Architecture
+
+Shade is an engine-first Rust application. A pure-Rust core owns every behaviour. Thin
+surfaces (the desktop UI, the CLI, the MCP server and a local control channel) all reach it
+through one function, `Session::execute`. A person in the window, a shell script and an AI
+agent can therefore do exactly the same things, and they get the same pixels out.
+
+```text
+surfaces   ui-gtk (Linux) · later ui for Windows/macOS · shade CLI · MCP · control channel
+engine     Session, command registry, undo history, keymap, jobs, settings, palette store
+core       doc (markup model) · render · canvas (editor behaviour) · color · measure
+platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier
+backends   linux (portals via ashpd) · windows · macos · fixture (tests, headless)
+```
+
+## 1. Workspace
+
+```text
+shade/
+  Cargo.toml            workspace, edition 2024, resolver 3, [workspace.dependencies]
+  rust-toolchain.toml   pinned stable toolchain
+  clippy.toml           unwrap/expect/panic allowed in tests only
+  crates/
+    core                ids, geometry (f64, physical px + scale factor), color types, errors
+    fs                  the only crate that writes files: atomic writes, data/config dirs, trash
+    color               conversions (sRGB, HSL, HSV, CMYK, OKLab/OKLCH), parsing, formatting,
+                        color names, contrast (WCAG, APCA), palette file formats
+    doc                 the Snap document: source image, frame settings, ordered annotations,
+                        operations with inverses, serde
+    render              CPU renderer: doc -> RGBA. Paths, text, blur, pixelate, frame, shadow.
+                        The one renderer for export, clipboard, CLI and thumbnails
+    measure             ruler math: tick layout, scale factors, snapping on images
+    canvas              toolkit-agnostic editor controller: tool state machines, hit testing,
+                        handles, snapping. Takes abstract pointer and key events, emits
+                        commands and a display list for overlays
+    platform            traits only, plus the Fixture implementation
+    platform-linux      ashpd portals (Screenshot, PickColor, Background, Settings), clipboard,
+                        tray via StatusNotifierItem (ksni)
+    platform-windows    later
+    platform-macos      later
+    engine              Session, registry (cmd/<area>.rs), undo, keymap, settings, palettes
+    mcp                 MCP server over the registry
+    control             loopback JSON-lines control channel used for single-instance hand-off
+    ui-gtk              GTK4 + libadwaita frontend
+  apps/
+    shade               the desktop binary and the CLI in one executable
+  xtask/                ci, layers, deps, test-layout, flatpak, appimage
+  packaging/            flatpak, appimage, later msi and dmg
+  docs/                 this spec
+  mockups/              FigCraft design file and PNG exports
+  notes/                private research, gitignored
+```
+
+### Layers
+
+A crate depends only on crates in lower layers. `cargo xtask layers` enforces this, and a new
+crate is registered there in the same commit.
+
+| Layer | Crates |
+|---|---|
+| L0 | `core`, `fs` |
+| L1 | `color`, `doc`, `render`, `measure` |
+| L2 | `canvas`, `platform` |
+| L3 | `platform-linux`, `platform-windows`, `platform-macos` |
+| L4 | `engine` |
+| L5 | `mcp`, `control`, `ui-gtk` |
+| app | `apps/shade` |
+
+- Only `ui-gtk` (and later UI crates) may use a GUI toolkit.
+- Only `platform-*` crates may talk to the OS desktop APIs.
+- Only `fs` writes to disk.
+- The engine sees platforms only through the traits in `platform`.
+
+## 2. UI toolkit (recommended, pending decision)
+
+**Linux: gtk4-rs + libadwaita + ashpd.** This is the only way to truly meet "native GNOME, looks
+really nice". It is also the stack of the closest Rust GNOME apps. Using it brings these for
+free:
+- portals
+- single instance and D-Bus activation
+- accessibility
+- the accent color and dark style
+- the adaptive widgets
+
+Trade-offs:
+- `ui-gtk` links GTK, GLib and libadwaita, which are C system libraries under LGPL, dynamically
+  linked. The rest of the workspace stays pure Rust, and `xtask deps` keeps C-linked crates out
+  of everything except `ui-gtk` and the platform crates.
+- `#![forbid(unsafe_code)]` holds in the core crates. UI and platform crates use `deny` with
+  targeted allows where bindings need them.
+
+**Windows and macOS** ship shortly after v1. The options are reusing `ui-gtk`, a second frontend,
+or native frontends. Because `canvas` holds all editor behaviour and `render` all pixels, a
+second frontend only draws chrome and forwards events.
+
+**Fallback** if pure Rust is required everywhere: egui with Adwaita-styled tokens, accepting a
+themed rather than native look.
+
+## 3. Commands
+
+Every user action is a command in one registry. [commands.md](commands.md) is the catalogue.
+
+```rust
+pub struct CommandSpec {
+    pub id: &'static str,               // "snap.annot.add", "pick.copy", "ruler.rotate"
+    pub label: &'static str,            // English label, also the i18n key
+    pub menu: &'static str,             // menu path, "" if not in a menu
+    pub keys: &'static [(Context, &'static str)], // Context: Global, Snap, Pick, Ruler, TextInput
+    pub params: fn() -> schemars::Schema,         // from a typed params struct
+    pub effect: Effect,                 // Query | Write | System | Destructive
+    pub history: History,               // Doc | Palette | None
+    pub needs: Needs,                   // Headless | Display | Window
+    pub enabled: fn(&Session, &Value) -> Result<(), Disabled>,
+    pub run: fn(&mut Session, &Value) -> Result<Value, CmdError>,
+}
+```
+
+- **Ids** are dotted and lowercase: `area.verb` or `area.object.verb`. The areas are `app`,
+  `snap`, `pick`, `palette`, `ruler` and `settings`.
+- **Params** are one `#[derive(Deserialize, JsonSchema)] #[serde(deny_unknown_fields)]` struct
+  per command. The schema validates input, documents the command, becomes the MCP tool's
+  `inputSchema`, and drives the generated-params fuzz test.
+- **Effects:**
+
+  | Effect | Meaning | Examples |
+  |---|---|---|
+  | `Query` | Reads only | |
+  | `Write` | Changes the document, settings or palettes, and is undoable or easily reversed | |
+  | `System` | Touches the desktop | capture, clipboard, opening windows, portals |
+  | `Destructive` | Cannot be undone from the app | deleting a palette, overwriting a file |
+
+  `Destructive` commands fail with `needs_confirm` unless the params include
+  `"confirm": true`. The UI shows a dialog first. The CLI needs `--confirm`.
+- **History.** Doc edits and palette edits each have an undo stack.
+  - Interactive drags (moving a handle, a slider, a ruler end) send commands with a `coalesce`
+    key, so a whole drag is one undo step.
+  - An agent can make the same edit in one call.
+- **Needs.**
+  - `Display` commands (capture, eyedropper, showing a window) need a desktop session.
+  - Headless sessions use the Fixture platform, so `snap.capture` with `--screen fixture.png`
+    works in CI.
+  - `Window` commands need the UI. Headless they answer `unsupported`.
+- **Pure view state** stays in the UI and is not a command: zoom, panel sizes, which tab is
+  open, hover.
+- **The UI is thin.** If a screen needs data or an action that no command provides, add the
+  command first.
+
+### Execute contract
+
+`Session::execute(id, params) -> Result<Value, CmdError>` is the only way state changes. It:
+1. looks up the id;
+2. validates the params against the schema;
+3. checks `enabled`;
+4. enforces confirmation;
+5. runs the command, then records history.
+
+Results are plain JSON-serialisable data from the model, never platform objects. It never
+panics to a surface.
+
+Error codes:
+
+| Code | Meaning |
+|---|---|
+| `unknown_command` | No such id; nearest ids are suggested |
+| `bad_params` | Params fail schema validation |
+| `disabled` | The command's `enabled` check failed |
+| `needs_confirm` | A `Destructive` command was called without `"confirm": true` |
+| `not_found` | |
+| `cancelled` | The user dismissed a portal dialog or the loupe |
+| `permission_denied` | A portal refused |
+| `unsupported` | Not available on this platform or compositor |
+| `read_only` | |
+| `io` | |
+| `internal` | |
+
+## 4. Surfaces
+
+| Surface | How it reaches `execute` |
+|---|---|
+| UI | Every button, menu item, key and gesture maps to a command id. `canvas` turns pointer events into commands. |
+| CLI | `shade commands` lists the registry with its schemas. `shade run <id> --params '{...}' [--confirm]` runs one command. `shade run script.jsonl` runs one `{ "id", "params" }` per line and prints one result line each. Shortcut lines like `shade snap --area` are sugar for `run`. |
+| MCP | `shade mcp` (stdio). Helpers are `command_list`, `command_run`, `command_batch`, `doc_inspect` and `render_preview`, plus one tool per command. Hints come from `effect`: `Query` is read-only, `Destructive` is destructive. |
+| Control channel | A loopback socket with a token file, used for single-instance hand-off and for driving a running app from tests or agents. |
+
+### Single instance and launch
+
+`apps/shade` is both the GUI and the CLI.
+- On Linux, the D-Bus name `io.github.pkkid.Shade`, through GApplication command-line
+  forwarding, gives single instance.
+- A second `shade snap --area` forwards its command to the running instance and exits at once.
+  This is what makes GNOME custom shortcuts feel instant.
+- With no instance running, Shade starts only the requested tool.
+- It exits when the last window closes, unless background mode is on.
+- Background mode uses the Background portal on Flatpak and an optional StatusNotifierItem
+  tray icon.
+
+## 5. Platform backends
+
+| Need | Linux (GNOME Wayland) | Windows | macOS |
+|---|---|---|---|
+| Capture | Screenshot portal (interactive for area and window, non-interactive for screen) | Graphics Capture | ScreenCaptureKit |
+| Eyedropper source | Non-interactive portal screenshot, frozen under Shade's loupe overlay; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
+| Clipboard | GDK clipboard (image and file) | Win32 | NSPasteboard |
+| Global keys | User-bound GNOME shortcuts calling the CLI; GlobalShortcuts portal optional | RegisterHotKey | Carbon or event tap |
+| Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
+| Ruler window | Undecorated, translucent; move and resize via compositor drag; on-top via GNOME's window menu | Topmost layered window | Floating NSWindow |
+
+The Fixture backend implements every trait from files and in-memory state, for tests and
+headless runs.
+
+## 6. Snap document and rendering
+
+- A document is the source image plus the frame settings and an ordered list of annotations.
+- **Annotation coordinates are in source-image pixels.** Frame changes never misalign them, and
+  crop is an annotation-independent operation.
+- `render` draws:
+  1. the frame (background, padding, shadow, border, corner radius);
+  2. the source image;
+  3. annotations in order.
+
+  Hides (blur, pixelate, redact) sample the source pixels under them at render time, so they are
+  always live.
+- The editor shows a preview rendered at screen resolution. Export renders at full resolution
+  through the same code.
+- Building blocks:
+
+  | Need | Crate |
+  |---|---|
+  | Paths and fills | `tiny-skia` |
+  | Text shaping and raster | `cosmic-text` or `parley` + `swash` |
+  | Codecs | `image` and `png` |
+  | Blur and pixelate | our own code in `render` |
+
+- File format: a `.shade` JSON document that references or embeds the source image. Exports are
+  plain images. Optional: embed the document in a PNG chunk so a saved image can be re-edited.
+
+## 7. Colors and palettes
+
+- `color` stores colors as f64 sRGB with alpha, and converts to other models on demand.
+  Editing in a model keeps that model's values, so hue survives zero saturation.
+- Formatting and parsing are shared by the UI, the CLI and MCP.
+- Palettes are one file per palette in `~/.local/share/shade/palettes/` (the platform data dir
+  elsewhere), written atomically by `fs`.
+  - The library keeps rolling local backups.
+  - Unknown fields are preserved on save.
+
+## 8. Settings
+
+- One settings store, TOML, in the platform config dir. It is read and written only through
+  `settings.*` commands, so every preference is scriptable.
+- Per-tool defaults (each annotation tool's last style, the default Look, the ruler's colors,
+  length and orientation) are settings too.
+
+## 9. Robustness rules
+
+- Non-test code never panics: no `unwrap`, `expect`, `panic!` or `todo!`. Errors return through
+  `Result`.
+- Input numbers are hostile, whether they come from command params, files or image headers:
+  checked arithmetic, capped allocations, `get()` instead of indexing.
+- Never overwrite a file Shade did not just read; atomic writes only; deletes go to the trash.
+
+## 10. Testing
+
+- New behaviour comes with a test at the lowest crate that fits. Each behaviour is tested once.
+- Command contract tests that run over the whole registry:
+  - every command rejects hostile params gracefully;
+  - a fuzz test generates params from each schema;
+  - ids are unique;
+  - every `Destructive` command answers `needs_confirm` without `confirm`;
+  - a CLI `run` returns the same envelope as `execute`.
+- `canvas` is tested with synthetic pointer events, and the resulting `render` output is
+  compared against fingerprint images at one size. Updating a baseline needs a reviewed
+  diff.
+- Platform code is tested through the Fixture backend. Real portals are covered by a short
+  manual checklist per release.
+- `cargo xtask ci` runs fmt, clippy, tests, layers, deps and test-layout.
