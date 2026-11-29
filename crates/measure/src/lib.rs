@@ -84,14 +84,10 @@ pub(crate) fn bounded(v: f64, min: f64, max: f64) -> Result<f64, ValueError> {
 
 /// Converts a physical size that the bounds keep small to `u32`.
 ///
-/// Every caller passes a value bounded by `MAX_LENGTH * ScaleFactor::MAX` (2^18) or less, so
-/// the clamp never bites; it only keeps the cast well defined.
+/// Every caller passes a value bounded by `MAX_LENGTH * ScaleFactor::MAX` (2^18) or less; the
+/// float cast saturates (and maps NaN to 0) anyway, so it can never wrap.
 pub(crate) fn to_u32(v: f64) -> u32 {
-    if v.is_finite() {
-        v.clamp(0.0, f64::from(u32::MAX)) as u32
-    } else {
-        0
-    }
+    v as u32
 }
 
 impl Ruler {

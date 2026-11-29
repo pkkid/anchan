@@ -6,7 +6,7 @@
 //!
 //! The box holds `"<value> px"`. It sits [`GAP`] after the line ([`Side::After`]), and flips
 //! before it ([`Side::Before`]) when it would cross the far end. On a ruler too short for
-//! either it is pushed back inside. Across the thickness it is centered.
+//! either it goes on the roomier side and hangs past that end, never over the line. Across the thickness it is centered.
 
 use shade_core::{PixelRect, Rect, ValueError};
 
@@ -78,14 +78,15 @@ pub fn readout(ruler: &Ruler, x: f64, y: f64, font_size: f64) -> Result<Readout,
     let length = f64::from(ruler.physical_length());
     let gap = GAP * scale;
     let after = f64::from(at + width) + gap;
+    let before = f64::from(at) - gap - along_len;
+    // Never over the line: on a ruler too short for either side, take the roomier side and
+    // let the box hang past that end.
     let (start, side) = if after + along_len <= length {
         (after, Side::After)
+    } else if before >= 0.0 || f64::from(at) > length - f64::from(at + width) {
+        (before, Side::Before)
     } else {
-        let before = f64::from(at) - gap - along_len;
-        (
-            before.max(0.0).min((length - along_len).max(0.0)),
-            Side::Before,
-        )
+        (after, Side::After)
     };
     let across = (f64::from(thickness) - across_len) / 2.0;
     let (bx, by, bw, bh) = ruler.turn(start, across, along_len, across_len);

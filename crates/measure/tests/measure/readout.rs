@@ -3,6 +3,7 @@
 use proptest::prelude::*;
 use shade_core::testing::proptest_cases;
 use shade_core::{PixelRect, ScaleFactor, ValueError};
+use shade_measure::readout::GAP;
 use shade_measure::{Orientation, Ruler, Side, readout};
 
 fn ruler(orientation: Orientation, length: f64, scale: f64) -> Ruler {
@@ -108,6 +109,30 @@ fn a_pointer_past_either_end_shows_that_end() {
 }
 
 #[test]
+fn a_box_wider_than_the_ruler_never_covers_the_line() {
+    // "10 px" at 11 px is 41.8 px wide, longer than a 40 px ruler.
+    let r = ruler(Orientation::Horizontal, 40.0, 1.0);
+    for (pointer, side) in [
+        (10.0, Side::After),
+        (30.0, Side::Before),
+        (0.0, Side::After),
+    ] {
+        let out = readout(&r, pointer, 0.0, 11.0).unwrap();
+        assert_eq!(out.side, side, "{pointer}");
+        let line = (
+            f64::from(out.line.x),
+            f64::from(out.line.x + out.line.width as i32),
+        );
+        let (start, end) = (out.rect.x(), out.rect.x() + out.rect.width());
+        assert!(
+            end <= line.0 || start >= line.1,
+            "{pointer}: {:?} over {line:?}",
+            out.rect
+        );
+    }
+}
+
+#[test]
 fn hostile_pointers_and_fonts_are_refused() {
     let r = ruler(Orientation::Horizontal, 1000.0, 1.0);
     for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
@@ -142,8 +167,15 @@ proptest! {
             Orientation::Vertical => (out.rect.y(), out.rect.height()),
         };
         let total = f64::from(r.physical_length());
-        // A box longer than the ruler starts at 0; otherwise it fits inside.
-        prop_assert!(start >= 0.0);
-        prop_assert!(start + len <= total + 1e-9 || start == 0.0);
+        let (line, width) = match orientation {
+            Orientation::Horizontal => (f64::from(out.line.x), f64::from(out.line.width)),
+            Orientation::Vertical => (f64::from(out.line.y), f64::from(out.line.height)),
+        };
+        // Never over the line, and inside the length whenever one side has room.
+        prop_assert!(start + len <= line || start >= line + width);
+        let room = len + GAP * scale;
+        if line - room >= 0.0 || line + width + room <= total {
+            prop_assert!(start >= 0.0 && start + len <= total + 1e-9);
+        }
     }
 }
