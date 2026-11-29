@@ -14,9 +14,10 @@
 //! beneath. Tests run top to bottom and the first hit wins. Distances are in document pixels;
 //! callers pass a tolerance (the screen slop over the zoom) that is added to every reach.
 //!
-//! The paths here (straight, curved and elbow arrows, ovals) are the canvas's definition of
-//! each shape's outline: see [`arrow_path`].
+//! Arrow paths (straight, curved and elbow) come from `shade_core::arrow`, so the editor
+//! hit-tests the same polyline the renderer strokes: see [`arrow_path`].
 
+use shade_core::arrow::{self, Route};
 use shade_core::geometry::MAX_COORD;
 use shade_core::{AnnotationId, Point, Rect};
 use shade_doc::style::{ArrowHeads, ArrowPath, HideShape, TextStyle};
@@ -24,19 +25,11 @@ use shade_doc::{Annotation, Document, Shape, Text};
 
 use crate::snapping::clamped;
 
-/// How strongly a curved arrow without its own control point bends, as a fraction of its
-/// length, to the left of the direction of travel.
-pub const DEFAULT_BEND: f64 = 0.2;
-
-/// Segments used to flatten a curved arrow.
-pub const CURVE_SEGMENTS: usize = 32;
+pub use shade_core::arrow::{CURVE_SEGMENTS, DEFAULT_BEND, HEAD_WIDTHS};
 
 /// The most segments used to flatten an oval's outline. Below that cap the count grows with
 /// the size, keeping the flattened outline within about 1/16 px of the true one.
 pub const MAX_ELLIPSE_SEGMENTS: usize = 4096;
-
-/// How far an arrowhead reaches from its tip, in stroke widths.
-pub const HEAD_WIDTHS: f64 = 3.0;
 
 /// Which part of an annotation was hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,56 +212,25 @@ pub fn bounds(shape: &Shape, measure: &dyn TextMeasure) -> Rect {
     }
 }
 
-/// The point a curved or elbow arrow bends through: its control point, or the default bend.
-///
-/// The default for a curved arrow sits [`DEFAULT_BEND`] of the length to the left of the
-/// midpoint; for straight and elbow arrows it is the midpoint.
-pub fn arrow_control(start: Point, end: Point, control: Option<Point>, path: ArrowPath) -> Point {
-    if let Some(c) = control {
-        return c;
-    }
-    let (mx, my) = ((start.x() + end.x()) / 2.0, (start.y() + end.y()) / 2.0);
+/// The core route for a document arrow path.
+pub fn route(path: ArrowPath) -> Route {
     match path {
-        ArrowPath::Curved => {
-            let (dx, dy) = (end.x() - start.x(), end.y() - start.y());
-            clamped(mx + dy * DEFAULT_BEND, my - dx * DEFAULT_BEND)
-        }
-        ArrowPath::Straight | ArrowPath::Elbow => clamped(mx, my),
+        ArrowPath::Straight => Route::Straight,
+        ArrowPath::Curved => Route::Curved,
+        ArrowPath::Elbow => Route::Elbow,
     }
 }
 
-/// The polyline an arrow follows, start to end.
-///
-/// - Straight: the segment.
-/// - Curved: a quadratic curve that passes through the control point halfway along, flattened
-///   into [`CURVE_SEGMENTS`] segments.
-/// - Elbow: across to the control point's x, down to the end's y, then across to the end.
+/// The point a curved or elbow arrow bends through: its control point, or the default bend.
+/// See [`shade_core::arrow::control`].
+pub fn arrow_control(start: Point, end: Point, control: Option<Point>, path: ArrowPath) -> Point {
+    arrow::control(start, end, control, route(path))
+}
+
+/// The polyline an arrow follows, start to end; the renderer strokes the same one. See
+/// [`shade_core::arrow::path`].
 pub fn arrow_path(start: Point, end: Point, control: Option<Point>, path: ArrowPath) -> Vec<Point> {
-    let c = arrow_control(start, end, control, path);
-    match path {
-        ArrowPath::Straight => vec![start, end],
-        ArrowPath::Elbow => vec![
-            start,
-            clamped(c.x(), start.y()),
-            clamped(c.x(), end.y()),
-            end,
-        ],
-        ArrowPath::Curved => {
-            // The curve's own control point, so the curve meets `c` at t = 0.5.
-            let qx = 2.0 * c.x() - (start.x() + end.x()) / 2.0;
-            let qy = 2.0 * c.y() - (start.y() + end.y()) / 2.0;
-            (0..=CURVE_SEGMENTS)
-                .map(|i| {
-                    let t = i as f64 / CURVE_SEGMENTS as f64;
-                    let u = 1.0 - t;
-                    clamped(
-                        u * u * start.x() + 2.0 * u * t * qx + t * t * end.x(),
-                        u * u * start.y() + 2.0 * u * t * qy + t * t * end.y(),
-                    )
-                })
-                .collect()
-        }
-    }
+    arrow::path(start, end, control, route(path))
 }
 
 /// Distance between two points.

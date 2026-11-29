@@ -6,7 +6,8 @@ The CPU renderer that turns a Snap document into RGBA for export, clipboard, CLI
 |---|---|
 | `pipeline` | `Renderer::render(&Scene, scale)`: the one renderer for preview, export, clipboard and CLI. Draws the frame, then the cropped and rotated screenshot, then each annotation through its kind's module. Sizes are checked before allocating (at most 65536 px a side and 2^28 px), and anything larger is refused with `bad_params` |
 | `frame` | `Frame` and `Layout`: background (none, solid, linear, radial or conic gradient, image), padding, corner radius, shadow, border, aspect ratio (only adds canvas) and auto balance of margins, laid out at 1x |
-| `shapes`, `annot_text`, `hide` | one draw function per annotation kind (strokes and shapes, text and badges, hides); stubs until M3.7 to M3.9 fill them |
+| `shapes` | pen, highlighter, line, arrow, rectangle and oval: round-capped strokes, solid, dashed (`3w` on, `2w` off) or dotted (dots `2w` apart), arrowheads (none, end, both) on the `shade_core::arrow` path, a black or white contrast outline and a soft shadow for lines and arrows, and optional fills with a corner radius for rectangles |
+| `annot_text`, `hide` | one draw function per annotation kind (text and badges, hides); stubs until M3.8 and M3.9 fill them |
 | `fonts` | the bundled Adwaita Sans (variable) and Adwaita Mono in `assets/fonts/` (OFL-1.1, see `assets/fonts/OFL.txt`), shared with `ui-kit` so the UI and exports use one font set |
 | `text` | `TextEngine`: lays out multi-line text (family, size, bold, italic, alignment, wrap width) with `cosmic-text` and draws it onto a `tiny-skia` pixmap. Only the bundled fonts are loaded; italic is a slant of the upright face |
 

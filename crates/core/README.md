@@ -8,6 +8,7 @@ platform code.
 |---|---|
 | `app` | The app identity: id, D-Bus name and path, name, binary and version. |
 | `geometry` | `Point`, `Size`, `Rect` in f64 physical pixels, `PixelRect` on the integer grid, and `ScaleFactor` for logical to physical conversion. |
+| `arrow` | Arrow geometry shared by the editor and the renderer: `Route` (straight, curved, elbow), the default bend, and `path`, the polyline an arrow follows, so hit testing and drawing agree. |
 | `color` | `Color`: f64 sRGB channels plus straight alpha, each in `0.0..=1.0`. |
 | `image` | `RgbaImage`: 8-bit straight-alpha RGBA, capped at 2^28 px (`MAX_PIXELS`), with PNG decode and encode in memory. `shade-platform` re-exports it. |
 | `ids` | Typed ids: `AnnotationId`, `PaletteId`, `ColorEntryId`. |

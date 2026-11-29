@@ -4,6 +4,8 @@
 
 #[path = "render/frame.rs"]
 mod frame;
+#[path = "render/shapes.rs"]
+mod shapes;
 #[path = "render/support.rs"]
 mod support;
 #[path = "render/text.rs"]
