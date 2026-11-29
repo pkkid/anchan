@@ -9,3 +9,9 @@ mod convert;
 mod edit;
 #[path = "color/gamut.rs"]
 mod gamut;
+#[path = "color/harmony.rs"]
+mod harmony;
+#[path = "color/names.rs"]
+mod names;
+#[path = "color/tints.rs"]
+mod tints;
