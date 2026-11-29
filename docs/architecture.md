@@ -6,7 +6,7 @@ through one function, `Session::execute`. A person in the window, a shell script
 agent can therefore do exactly the same things, and they get the same pixels out.
 
 ```text
-surfaces   ui-gtk (Linux) · later ui for Windows/macOS · shade CLI · MCP · control channel
+surfaces   ui (egui, all platforms) · shade CLI · MCP · control channel
 engine     Session, command registry, undo history, keymap, jobs, settings, palette store
 core       doc (markup model) · render · canvas (editor behaviour) · color · measure
 platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier
@@ -41,7 +41,8 @@ shade/
     engine              Session, registry (cmd/<area>.rs), undo, keymap, settings, palettes
     mcp                 MCP server over the registry
     control             loopback JSON-lines control channel used for single-instance hand-off
-    ui-gtk              GTK4 + libadwaita frontend
+    ui-kit              egui tokens and widgets (Adwaita, Fluent and macOS token sets)
+    ui                  the egui/eframe frontend for every platform
   apps/
     shade               the desktop binary and the CLI in one executable
   xtask/                ci, layers, deps, test-layout, flatpak, appimage
@@ -63,38 +64,39 @@ crate is registered there in the same commit.
 | L2 | `canvas`, `platform` |
 | L3 | `platform-linux`, `platform-windows`, `platform-macos` |
 | L4 | `engine` |
-| L5 | `mcp`, `control`, `ui-gtk` |
+| L5 | `mcp`, `control`, `ui-kit` |
+| L6 | `ui` |
 | app | `apps/shade` |
 
-- Only `ui-gtk` (and later UI crates) may use a GUI toolkit.
+- Only `ui-kit` and `ui` may use egui, eframe, winit or wgpu.
 - Only `platform-*` crates may talk to the OS desktop APIs.
 - Only `fs` writes to disk.
 - The engine sees platforms only through the traits in `platform`.
 
-## 2. UI toolkit (recommended, pending decision)
+## 2. UI toolkit: egui, pure Rust
 
-**Linux: gtk4-rs + libadwaita + ashpd.** This is the only way to truly meet "native GNOME, looks
-really nice". It is also the stack of the closest Rust GNOME apps. Using it brings these for
-free:
-- portals
-- single instance and D-Bus activation
-- accessibility
-- the accent color and dark style
-- the adaptive widgets
+Decided 2026-11-29: Shade is **pure Rust**, with one **egui/eframe** frontend for Linux, Windows
+and macOS.
 
-Trade-offs:
-- `ui-gtk` links GTK, GLib and libadwaita, which are C system libraries under LGPL, dynamically
-  linked. The rest of the workspace stays pure Rust, and `xtask deps` keeps C-linked crates out
-  of everything except `ui-gtk` and the platform crates.
-- `#![forbid(unsafe_code)]` holds in the core crates. UI and platform crates use `deny` with
-  targeted allows where bindings need them.
-
-**Windows and macOS** ship shortly after v1. The options are reusing `ui-gtk`, a second frontend,
-or native frontends. Because `canvas` holds all editor behaviour and `render` all pixels, a
-second frontend only draws chrome and forwards events.
-
-**Fallback** if pure Rust is required everywhere: egui with Adwaita-styled tokens, accepting a
-themed rather than native look.
+- **One UI codebase.** Windows and macOS ship soon after v1 without a second frontend. The look
+  per platform comes from `ui-kit` tokens:
+  - Adwaita on GNOME, taking the accent color and dark style from the Settings portal
+  - Fluent-like on Windows
+  - macOS-like on macOS
+- **Reuse.** We reuse the Craft apps' approach: an egui `ui-kit` of tokens and widgets, the
+  control channel, and full-window screenshot tests rendered on the CPU.
+- **Plumbing we build ourselves**, all in pure Rust:
+  - single instance over D-Bus with `zbus`
+  - portals with `ashpd`
+  - file dialogs with `rfd` using its portal backend
+  - the tray with `ksni` on Linux and `tray-icon` elsewhere
+  - our own header bar on GNOME, as client-side decorations
+- **No C dependencies.** There is no C/C++ build step, no C-linked system UI library, and no
+  GPL/LGPL code. `xtask deps` enforces an allow-list, with the OS binding crates (`windows-sys`,
+  `objc2`) allowed only in `platform-*`.
+- **Trade-off accepted.** On GNOME the widgets imitate Adwaita closely but are not libadwaita
+  itself, and accessibility comes through AccessKit. `docs/ux-guidelines.md` sets the bar for how
+  close they must be.
 
 ## 3. Commands
 
@@ -185,8 +187,7 @@ Error codes:
 ### Single instance and launch
 
 `apps/shade` is both the GUI and the CLI.
-- On Linux, the D-Bus name `io.github.pkkid.Shade`, through GApplication command-line
-  forwarding, gives single instance.
+- On Linux, owning the D-Bus name `io.github.pkkid.Shade` (via `zbus`) gives single instance.
 - A second `shade snap --area` forwards its command to the running instance and exits at once.
   This is what makes GNOME custom shortcuts feel instant.
 - With no instance running, Shade starts only the requested tool.
@@ -269,8 +270,19 @@ headless runs.
   - every `Destructive` command answers `needs_confirm` without `confirm`;
   - a CLI `run` returns the same envelope as `execute`.
 - `canvas` is tested with synthetic pointer events, and the resulting `render` output is
-  compared against fingerprint images at one size. Updating a baseline needs a reviewed
-  diff.
+  compared against fingerprint images at one size. Updating a baseline needs a reviewed diff.
 - Platform code is tested through the Fixture backend. Real portals are covered by a short
   manual checklist per release.
-- `cargo xtask ci` runs fmt, clippy, tests, layers, deps and test-layout.
+
+### Where tests run
+
+- **Locally, on the development machine:** almost everything. `cargo xtask ci` is the real gate:
+  - fmt, clippy, every test, layers, deps, test-layout
+  - the Linux and portal checks
+  - screenshot and fingerprint tests
+  - heavy and fuzz runs
+
+  Run it before every push.
+- **GitHub Actions:** only what cannot run on this Linux machine. That means a bare-minimum build
+  and core tests on Windows and macOS, kept as short as possible. Nothing that runs locally is
+  repeated in Actions.

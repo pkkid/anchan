@@ -9,7 +9,7 @@ platform. Windows and macOS follow.
 | Need | Read |
 |---|---|
 | What a feature should do, the v1 scope, decisions, open questions | `docs/product.md` |
-| Milestones and what to build next | `docs/plan.md` |
+| Milestones and what to build next | `docs/plan.md`, and the board https://github.com/users/pkkid/projects/6 |
 | Crates, layers, the command model, surfaces, testing | `docs/architecture.md` |
 | Command ids and params (source of truth) | `docs/commands.md` |
 | Layout, tokens, components, keys, platform look | `docs/ux-guidelines.md` |
@@ -28,11 +28,19 @@ platform. Windows and macOS follow.
 4. **Never panic, never lose work.** No `unwrap`/`expect`/`panic!` outside tests. Use atomic
    writes, keep every edit undoable, and confirm destructive commands.
 5. **Native look.** Follow `docs/ux-guidelines.md` and the mockups. Use tokens, never hard-coded
-   colors. On GNOME, use Adwaita widgets and the portals.
+   colors. The UI is egui; on GNOME, use the Adwaita-style `ui-kit` widgets and the portals.
 6. **Tests come with every change**, at the lowest crate that fits, and are never weakened to
    make a gate pass.
 7. **Keep docs in step.** When behaviour, a command or a screen changes, update the matching doc
    (and mockup) in the same change.
 8. **Reference apps stay in `notes/`.** Copy behaviour, never code, text or assets. Write
    `docs/` in our own words.
-9. Write without em dashes.
+9. **Pure Rust.** No C/C++ build dependencies and no GPL/LGPL code (`cargo xtask deps`).
+10. **Test locally.** `cargo xtask ci` on this machine is the gate. GitHub Actions only runs a
+    minimal Windows and macOS check; never add anything there that can run locally.
+11. **Tasks live in GitHub issues** in `pkkid/shade`, tracked on the project board
+    https://github.com/users/pkkid/projects/6 (one GitHub milestone per plan milestone). File new
+    work and backlog items there, and move the issue's Status as you work. Each milestone has a
+    parent issue ("M0: Decide and scaffold", "M1: Headless core", ...) and its stories are
+    sub-issues of that parent.
+12. Write without em dashes.

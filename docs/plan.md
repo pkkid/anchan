@@ -4,16 +4,20 @@ A short, ordered plan. Each milestone ends with something usable and a clear exi
 live in [product.md](product.md), [architecture.md](architecture.md),
 [commands.md](commands.md) and [ux-guidelines.md](ux-guidelines.md).
 
+The stories for each milestone are GitHub issues on the
+[project board](https://github.com/users/pkkid/projects/6), grouped by GitHub milestone.
+
 ## M0. Decide and scaffold
 
-- Decide the open questions in product.md §7, especially the Linux UI toolkit (GTK4 +
-  libadwaita is recommended).
+- Decided: egui, pure Rust, one frontend; tasks tracked as GitHub issues on a project board.
+  Remaining open questions are in product.md §7.
 - Create the workspace:
   - crates from architecture.md §1 (empty)
   - `apps/shade`
   - pinned toolchain and clippy config
-  - `cargo xtask ci` (fmt, clippy, tests, layers, deps)
-  - a GitHub Actions run of the same gate
+  - `cargo xtask ci` (fmt, clippy, tests, layers, deps), run locally as the real gate
+  - a minimal GitHub Actions job: build and core tests on Windows and macOS only
+  - the GitHub project board, with the M1 tasks as issues
 - Set the app id and D-Bus name.
 
 **Exit:** `cargo xtask ci` passes on an empty workspace; the layer check rejects a bad
@@ -32,8 +36,8 @@ through MCP.
 
 ## M2. Pick on GNOME
 
-- `ui-gtk`: the shared shell (header switcher, rail, stage, inspector, palette tray) and the
-  design tokens.
+- `ui-kit` (Adwaita tokens and widgets) and `ui`: the shared shell (header switcher, rail,
+  stage, inspector, palette tray).
 - The Pick editor, formats and palettes library.
 - The mini picker (Adjust and Palettes tabs).
 - `platform-linux`:

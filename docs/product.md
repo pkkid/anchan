@@ -259,16 +259,15 @@ App id: `io.github.pkkid.Shade` (to confirm).
 | 2026-11-29 | Pick v1 includes the zoom loupe, the slider editor and everything Colorpecker had, plus palettes |
 | 2026-11-29 | Snap and Pick share one window layout and the palette tray (see ux-guidelines.md) |
 | 2026-11-29 | Mini picker: swatch on top, Adjust and Palettes tabs |
+| 2026-11-29 | UI is egui on every platform; the whole product stays pure Rust |
+| 2026-11-29 | The app is Shade; Snap, Pick and Ruler are its tools |
+| 2026-11-29 | Tasks are tracked as GitHub issues on a project board |
+| 2026-11-29 | Tests run locally; GitHub Actions only runs minimal Windows and macOS checks |
 
 ## 7. Open questions
 
-1. **UI toolkit:** GTK4 + libadwaita on Linux (native GNOME, C-linked LGPL system libraries), or
-   egui everywhere (pure Rust, themed look)? The recommendation is in architecture.md §2.
-2. **Windows and macOS frontend:** the same GTK frontend, a second egui frontend, or native
-   frontends?
-3. **Tool names:** Snap, Pick and Ruler are working names.
-4. **Default `shade pick`:** loupe then the mini picker, loupe then the full editor, or loupe
+1. **Default `shade pick`:** loupe then the mini picker, loupe then the full editor, or loupe
    then just copy?
-5. **Ruler:** add a frozen-screen measure mode in v1, or later?
-6. **Pick v1 extras:** contrast checker and the Mix tab, in or out?
-7. **Snap v1 extras:** Find sensitive text, OCR and pinning, in or out?
+2. **Ruler:** add a frozen-screen measure mode in v1, or later?
+3. **Pick v1 extras:** contrast checker and the Mix tab, in or out?
+4. **Snap v1 extras:** Find sensitive text, OCR and pinning, in or out?

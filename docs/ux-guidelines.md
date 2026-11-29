@@ -8,9 +8,9 @@ This file holds the rules behind them.
 1. **Fast in, fast out.** A shortcut opens exactly one tool, with focus where the work starts.
    The common path takes one action: capture, then the image is already on the clipboard; pick,
    then the color is copied.
-2. **Native first.** On GNOME, Shade should be indistinguishable from a core GNOME app: Adwaita
-   widgets, header bars, the accent color, dark and light styles, GNOME's own dialogs and
-   portals. On Windows and macOS, follow those platforms' conventions over our own.
+2. **Native first.** On GNOME, Shade should look like a core GNOME app. Its egui widgets follow
+   Adwaita's shapes, spacing, header bars, accent color and dark and light styles, and it uses
+   GNOME's portals and dialogs where they exist. On Windows and macOS, follow those platforms' conventions over our own.
 3. **One family.** Snap and Pick share one shell and one set of components, so learning one
    teaches the other. The Ruler is the exception, because the ruler is the whole window.
 4. **Everything visible is a command.** Every control maps to a command id, so the UI never does
@@ -139,7 +139,7 @@ mockups:
 | Segmented control | For 2 to 5 exclusive choices. The active item is raised with a soft shadow. Icons only when every icon is unambiguous, otherwise labels. |
 | Color slider | 14 px pill track whose fill is the live gradient for that channel. The 20 px knob is filled with the current color and has a white ring. A numeric entry sits to its right, and a mono channel letter to its left. Alpha sits over a checkerboard. Shift-drag locks hue. Double-click the knob to reset to the "Was" value. |
 | Swatch | Rounded square or circle with a faint ring. Selected gets a 2 px foreground ring outside a 3 px gap. A tooltip shows the name and hex. Draggable between the tray, palettes and annotations. |
-| Card of rows | Libadwaita boxed list. Title left, optional subtitle, trailing switch, value, button or chevron. |
+| Card of rows | Adwaita-style boxed list. Title left, optional subtitle, trailing switch, value, button or chevron. |
 | Popover menu | Items are 32 px tall, with accelerators right-aligned and dim. Radio and check marks are in a leading column, and submenus get a trailing chevron. Format menus show live values as item labels. |
 | OSD pill | Floating, rounded 14, icon buttons in groups with thin separators. |
 | Value pill | Dark translucent capsule for readouts over content: loupe value, ruler readout, multi-pick bar, hint bar. |
@@ -170,8 +170,8 @@ mockups:
   - Toasts for completed background actions ("Copied", "Saved to Pictures/Screenshots",
     "Added to Shade Brand"), always with Undo when the action changed data.
   - No toasts for things the user can see happen.
-- **Confirmation:** only for destructive or unrecoverable actions, using an Adw.AlertDialog
-  with the safe choice as the default. Never ask "Are you sure?" for undoable edits.
+- **Confirmation:** only for destructive or unrecoverable actions, using an Adwaita-style alert
+  dialog with the safe choice as the default. Never ask "Are you sure?" for undoable edits.
 - **Persistence:** remember the last tool, each tool's style, the inspector tab, window sizes,
   the ruler's position, length, orientation and colors, and the active palette.
 
@@ -215,9 +215,10 @@ mockups:
 
 - **GNOME:**
   - Use the GNOME screenshot UI for area and window capture.
-  - Use AdwAlertDialog, AdwPreferencesDialog, AdwToast and AdwToolbarView.
-  - Never draw a custom title bar on standard windows; Shade's header is an AdwHeaderBar with
-    the switcher as its start widget.
+  - `ui-kit` provides Adwaita-style alert dialogs, preferences dialogs, toasts, boxed lists and
+    header bars. Match libadwaita's metrics, and compare against real GNOME apps side by side.
+  - The header bar is drawn by Shade (client-side decorations), with GNOME's button layout and
+    the switcher at the start.
 - **Windows:** Fluent-style spacing and Segoe UI. Primary actions stay on the right. The tray is
   the natural home for background mode.
 - **macOS:**
