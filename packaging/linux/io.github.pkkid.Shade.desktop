@@ -8,7 +8,6 @@ Icon=io.github.pkkid.Shade
 Terminal=false
 Categories=Graphics;2DGraphics;RasterGraphics;
 Keywords=screenshot;capture;color;colour;picker;eyedropper;palette;ruler;measure;
-StartupNotify=true
 Actions=capture-area;pick-color;show-ruler;
 
 [Desktop Action capture-area]

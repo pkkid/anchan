@@ -140,8 +140,8 @@ fn icon_is_an_svg() -> TestResult {
     Ok(())
 }
 
-/// Runs `program args file` when the program is installed. Returns false when it is not.
-fn validate_with(program: &str, args: &[&str], file: PathBuf) -> Result<bool, Box<dyn Error>> {
+/// Runs `program args file` when the program is installed, and skips it when it is not.
+fn validate_with(program: &str, args: &[&str], file: PathBuf) -> TestResult {
     let output = match Command::new(program).args(args).arg(&file).output() {
         Ok(output) => output,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -149,7 +149,7 @@ fn validate_with(program: &str, args: &[&str], file: PathBuf) -> Result<bool, Bo
                 "{program} not installed; skipped validating {}",
                 file.display()
             );
-            return Ok(false);
+            return Ok(());
         }
         Err(err) => return Err(err.into()),
     };
@@ -159,19 +159,17 @@ fn validate_with(program: &str, args: &[&str], file: PathBuf) -> Result<bool, Bo
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    Ok(true)
+    Ok(())
 }
 
 #[test]
 fn desktop_file_validate_passes_when_installed() -> TestResult {
-    validate_with("desktop-file-validate", &[], desktop_path())?;
-    Ok(())
+    validate_with("desktop-file-validate", &[], desktop_path())
 }
 
 #[test]
 fn appstreamcli_validate_passes_when_installed() -> TestResult {
-    validate_with("appstreamcli", &["validate", "--no-net"], metainfo_path())?;
-    Ok(())
+    validate_with("appstreamcli", &["validate", "--no-net"], metainfo_path())
 }
 
 #[test]
