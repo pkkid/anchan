@@ -45,16 +45,36 @@ Each crate's README names its own test command. Tests go in the lowest crate tha
 
 ### The local gate
 
-`cargo xtask ci` is the gate and runs on this machine before every push: fmt, clippy, every
-test, and the layer, deps and test-layout checks (see architecture.md §10). Until the `xtask`
-crate lands (issue #2), run its core steps by hand:
+`cargo xtask ci` is the gate. Run it on this machine before every push (see architecture.md
+§10). The `cargo xtask` alias lives in `.cargo/config.toml` and runs the `xtask` crate.
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace
-cargo test --workspace
+cargo xtask ci           # the full gate
+cargo xtask ci --quick   # the same, but skips heavy tests
+cargo xtask layers       # any single step: fmt, clippy, test, layers, deps, test-layout
 ```
+
+The steps run in this order:
+
+| Step | What it runs |
+|---|---|
+| `fmt` | `cargo fmt --all -- --check` |
+| `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
+| `test` | `cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored`) |
+| `layers` | crates only depend on lower layers (issue #3; a passing stub for now) |
+| `deps` | licences and the pure Rust rule (issue #4; a passing stub for now) |
+| `test-layout` | tests sit where they belong (issue #5; a passing stub for now) |
+
+Every step runs even when an earlier one fails, then a summary prints `PASS` or `FAIL` per
+step with the reason, and the run exits non-zero if any step failed.
+
+Heavy tests (slow builds, fuzz runs, screenshots) are marked
+`#[ignore = "heavy: <why>"]`. A plain `cargo test` and `--quick` skip them; the full gate runs
+them. The gate's own tests in `xtask/src/ci.rs` are an example: they build scratch workspaces
+with a formatting error, a clippy warning and a failing test, and check each fails its step.
+
+A new check is a module in `xtask/src/` with `pub fn run(ctx: &Ctx) -> StepResult`, listed in
+`STEPS` in `xtask/src/ci.rs` and in the help text in `xtask/src/main.rs`.
 
 GitHub Actions only runs a minimal build and core tests on Windows and macOS. Anything that can
 run locally stays local.
