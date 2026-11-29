@@ -589,8 +589,8 @@ impl Change for PaletteChange {
 /// [`PICKED_TODAY_SECS`] are dropped, a pick equal to the newest color is not added twice,
 /// and at most [`PICKED_TODAY_MAX`] stay. Not on the undo stack: a pick is never lost.
 ///
-/// `pick.sample` (the loupe, M2) calls this after each pick; nothing else adds to it.
-#[allow(dead_code)]
+/// The eyedropper (`pick.sample`, `pick.loupe.commit` and `pick.loupe.finish`) calls this for
+/// each color it picks; nothing else adds to it.
 pub(crate) fn record_pick(session: &mut Session, color: Color, now: SystemTime) -> Result<()> {
     let now = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     session.config_mut().edit_section(SECTION, |map| {
@@ -626,6 +626,35 @@ pub(crate) fn record_pick(session: &mut Session, color: Color, now: SystemTime) 
         store.settle();
         store.write_into(map)
     })
+}
+
+/// Adds `colors` to the end of the active palette as one edit (a multi-pick). Each gets the
+/// nearest color name. `not_found` when there is no active palette.
+pub(crate) fn add_to_active(session: &mut Session, colors: &[Color]) -> Result<()> {
+    if colors.is_empty() {
+        return Ok(());
+    }
+    edit(session, |store| {
+        let target = store.named_or_active(None)?;
+        let (id, start) = (target.id, target.palette.colors.len());
+        let ops: Vec<Op> = colors
+            .iter()
+            .enumerate()
+            .map(|(i, &color)| Op::ColorInsert {
+                id,
+                at: start + i,
+                entry: PaletteEntry::new(default_color_name(color), color),
+            })
+            .collect();
+        store.apply_all(&ops)?;
+        Ok((ops, ()))
+    })
+}
+
+/// `not_found` unless there is an active palette for a multi-pick to fill.
+pub(crate) fn require_active(config: &Config) -> Result<()> {
+    let (store, _) = Store::read(config);
+    store.named_or_active(None).map(|_| ())
 }
 
 #[cfg(test)]

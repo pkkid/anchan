@@ -32,8 +32,8 @@ pub struct ExtraBinding {
     pub params: &'static str,
 }
 
-/// The built-in extra bindings. Add a row here for a key that needs params (for example
-/// Ctrl+1 for `pick.copy { starred: 1 }` once that command exists) or that belongs to a
+/// The built-in extra bindings. Add a row here for a key that needs params (such as Ctrl+1
+/// for `pick.copy { starred: 1 }`) or that belongs to a
 /// context other than the one its command's spec names. docs/commands.md (Keys) lists every
 /// binding, and a test keeps the two in step.
 pub static EXTRA: &[ExtraBinding] = &[
@@ -49,6 +49,25 @@ pub static EXTRA: &[ExtraBinding] = &[
         accel: "Ctrl+Shift+Z",
         id: "palette.redo",
         params: "{}",
+    },
+    // Ctrl+1..3 copy the current color in the starred formats.
+    ExtraBinding {
+        context: Context::Pick,
+        accel: "Ctrl+1",
+        id: "pick.copy",
+        params: r#"{"starred": 1}"#,
+    },
+    ExtraBinding {
+        context: Context::Pick,
+        accel: "Ctrl+2",
+        id: "pick.copy",
+        params: r#"{"starred": 2}"#,
+    },
+    ExtraBinding {
+        context: Context::Pick,
+        accel: "Ctrl+3",
+        id: "pick.copy",
+        params: r#"{"starred": 3}"#,
     },
 ];
 

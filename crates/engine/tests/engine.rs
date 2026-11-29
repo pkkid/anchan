@@ -6,6 +6,8 @@ mod catalogue;
 mod contract;
 #[path = "engine/keymap.rs"]
 mod keymap;
+#[path = "engine/loupe.rs"]
+mod loupe;
 #[path = "engine/palette.rs"]
 mod palette;
 #[path = "engine/pick.rs"]

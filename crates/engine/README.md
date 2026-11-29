@@ -11,6 +11,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
 | `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
+| `loupe` | `Loupe`: the eyedropper's frozen screen (`Session::loupe`) and the colors a multi-pick has collected. |
 | `config` | `Config`, the one JSON config file (`shade.json`): sections, safe saves, backups. |
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `ruler` | The ruler's fields (its `ruler.*` settings), the presets, and `RulerDrag`, which groups a resize drag's `ruler.length.set` calls. |
@@ -18,7 +19,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
 | `view` | `WindowRequest` (`OpenTool`, `CloseTool`, `ShowWindowMenu`, `Toast`) and `Tool`: the window outbox commands push onto and the UI drains each frame with `Session::take_window_requests`. Without a window, pushes are dropped (there is no UI to act). |
 | `keymap` | `Keymap`: resolves `(Context, accel)` to a `Binding { id, params }` from each spec's `keys` plus the `EXTRA` table (bindings with params or in another context), context first, then global. Building fails on two bindings for one accel in one context. docs/commands.md (Keys) lists every binding. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the headless Pick commands) `cmd/palette.rs` (the palette library) and `cmd/ruler.rs`, and later `snap`. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library) and `cmd/ruler.rs`, and later `snap`. |
 
 ## The execute contract
 
