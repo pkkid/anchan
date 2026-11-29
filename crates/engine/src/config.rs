@@ -132,15 +132,42 @@ impl Config {
             return Ok(out);
         };
         let (version, loaded) = load(&path)?;
-        let mut root = loaded
-            .and_then(|root| writable(&root).map(|()| root))
-            .map_err(|e| {
-                Error::new(
+        // A file that went bad since it was read: reads now show what open would.
+        let mut root = match loaded {
+            Ok(root) => root,
+            Err(e) => {
+                self.root = Map::new();
+                self.problem = Some(e.message.clone());
+                return Err(Error::new(
                     ErrorCode::Io,
                     format!("{}; fix or move it, Shade will not overwrite it", e.message),
-                )
-            })?;
+                ));
+            }
+        };
+        if let Err(e) = writable(&root) {
+            self.problem = Some(e.message.clone());
+            self.root = root;
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!("{}; Shade will not overwrite it", e.message),
+            ));
+        }
+        let before = root.clone();
+        let had_section = root.contains_key(name);
         let out = change(section_mut(&mut root, name)?)?;
+        if !had_section
+            && root
+                .get(name)
+                .is_some_and(|v| v.as_object().is_some_and(Map::is_empty))
+        {
+            root.shift_remove(name);
+        }
+        if root == before {
+            // Nothing changed: leave the file (and its layout) alone.
+            self.root = root;
+            self.problem = None;
+            return Ok(out);
+        }
         if !root.contains_key("version") {
             // Keep `version` first in a file Shade starts.
             let mut fresh = Map::with_capacity(root.len() + 1);
@@ -399,7 +426,11 @@ mod tests {
             "{\"palettes\": 3}\n"
         );
         // Another section still saves, and the odd one is kept.
-        c.edit_section("settings", |_| Ok(())).unwrap();
+        c.edit_section("settings", |s| {
+            s.insert("a".into(), json!(1));
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(
             Config::open(&path).unwrap().section("palettes").unwrap(),
             &json!(3)
@@ -464,6 +495,46 @@ mod tests {
         let mut c = Config::open(&file).unwrap().with_backups(backups.clone());
         c.backup_once(&file, &ManualClock::default()).unwrap();
         assert_eq!(backups.list(&file).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_writes_nothing() {
+        let (_dir, path) = temp();
+        let mut c = Config::open(&path).unwrap();
+        c.edit_section("settings", |_| Ok(())).unwrap();
+        assert!(!path.exists(), "a no-op must not create the file");
+        let hand = "{\"settings\":{\"a\":1}}";
+        write(&path, hand);
+        c.edit_section("settings", |s| {
+            s.insert("a".into(), json!(1));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), hand);
+        assert_eq!(c.section("settings").unwrap(), &json!({"a": 1}));
+    }
+
+    #[test]
+    fn a_file_that_goes_bad_after_open_shows_up_as_a_problem() {
+        let (_dir, path) = temp();
+        write(&path, "{\"settings\": {\"a\": 1}}");
+        let mut c = Config::open(&path).unwrap();
+        assert!(c.problem().is_none());
+        write(&path, "{ broken");
+        let err = c.edit_section("settings", |_| Ok(())).unwrap_err();
+        assert!(err.message.contains("fix or move it"), "{}", err.message);
+        assert!(c.problem().unwrap().contains("not valid JSON"));
+        assert!(c.section("settings").is_none());
+
+        write(&path, "{\"version\": 7, \"settings\": {\"a\": 2}}");
+        let err = c.edit_section("settings", |_| Ok(())).unwrap_err();
+        assert!(!err.message.contains("fix"), "{}", err.message);
+        assert!(c.problem().unwrap().contains("newer Shade"));
+        assert_eq!(c.section("settings").unwrap(), &json!({"a": 2}));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\"version\": 7, \"settings\": {\"a\": 2}}"
+        );
     }
 
     #[test]

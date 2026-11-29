@@ -314,12 +314,14 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   A missing or ill-typed value reads as the default.
 - Keys Shade does not know, at any depth, survive a save with their values and order (serde_json
   with `preserve_order`). JSON has no comments, so a hand-written comment cannot survive;
-  whitespace is rewritten and numbers are written in their shortest form. Each change re-reads
+  whitespace is rewritten, and a number is kept by value (a float round-trips exactly, but an
+  integer past the 64-bit range becomes a float). A change that changes nothing writes nothing.
+  If a hand edit repeats a key, only the last copy is read and kept. Each change re-reads
   the file and writes it atomically through `shade-fs` with the version it read, so a hand edit
   is never lost. A file that is not valid JSON, not UTF-8, not an object or over 8 MiB is never
   overwritten: reads fall back to the defaults and `settings.get` reports a `problem`.
 - Backups: the first change of each session copies the file as it was into
-  `<config dir>/backups/` (`shade.json.<unix-ms>.bak`, newest 10 kept, skipped when identical
+  `<config dir>/backups/` (`shade.json.<unix-ms, 20 digits>.bak`, newest 10 kept, skipped when identical
   to the newest copy). A backup is the state a session started from, so one bad session can be
   rolled back; a change whose backup fails is not written.
 - Settings have no undo stack. `settings.set` and `settings.reset` return the previous value,
