@@ -119,5 +119,9 @@ step; `pick.sample` (M2) calls it. Import and export read and write files with `
 and convert with `shade_color::palette::{read, write}`.
 
 Test it alone with `cargo test -p shade-engine`. Unit tests for each execute step live in
-`src/session.rs`; tests over the whole registry (hostile params, closed schemas, confirm, and
-the docs/commands.md check) live in `tests/engine.rs`.
+`src/session.rs`. Tests over the whole registry live in `tests/engine/`: `contract.rs`
+(unique ids and labels, closed schemas, hostile params, schema-driven fuzzing of each command
+and of command sequences, and `Destructive` commands answering `needs_confirm` without
+changing anything) and `catalogue.rs` (the docs/commands.md check). They loop over the live
+registry, so a new command needs no new contract test. They run on a config in a temp dir and
+confine every `path` param to it, so name a file param `path`.

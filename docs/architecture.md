@@ -365,12 +365,21 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
 - Property tests take their case count from `shade_core::testing::proptest_cases()` (small by
   default, large under `SHADE_FULL_TESTS=1`) and never write a literal above 32.
   `cargo xtask test-layout` checks all three rules.
-- Command contract tests that run over the whole registry:
-  - every command rejects hostile params gracefully;
-  - a fuzz test generates params from each schema;
-  - ids are unique;
-  - every `Destructive` command answers `needs_confirm` without `confirm`;
+- Command contract tests that run over the whole registry (`crates/engine/tests/engine/contract.rs`).
+  They iterate the live registry, so a new command is covered with no new test:
+  - every command rejects hostile params gracefully: non-object params are `bad_params`, and
+    empty, wrong-type, out-of-range, huge and deeply nested values never panic or answer
+    `internal`;
+  - a fuzz test generates params from each command's schemars schema, alone and in random
+    sequences over one session; any outcome but `internal` passes;
+  - ids are unique and valid, labels are non-empty, and params schemas are closed objects;
+  - every `Destructive` command answers `needs_confirm` without `confirm` and changes neither
+    the session nor any file;
   - a CLI `run` returns the same envelope as `execute`.
+
+  They run each session on a config in a temp dir, and rewrite every param named `path` to a
+  file inside it, so fuzzing never touches files outside. A command that takes a file must
+  call that param `path`; a contract test fails on other file-like names.
 - `canvas` is tested with synthetic pointer events, and the resulting `render` output is
   compared against fingerprint images at one size. Updating a baseline needs a reviewed diff.
 - Platform code is tested through the Fixture backend. Real portals are covered by a short
