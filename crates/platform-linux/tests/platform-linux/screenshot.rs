@@ -98,12 +98,13 @@ fn saved(dir: &TempDir, bytes: &[u8]) -> std::io::Result<String> {
 }
 
 fn uri_of(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
     let mut uri = String::from("file://");
-    for b in path.to_string_lossy().bytes() {
-        match b {
-            b' ' => uri.push_str("%20"),
-            b'%' => uri.push_str("%25"),
-            _ => uri.push(b as char),
+    for &b in path.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+            uri.push(char::from(b));
+        } else {
+            uri.push_str(&format!("%{b:02X}"));
         }
     }
     uri
