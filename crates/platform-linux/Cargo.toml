@@ -18,8 +18,14 @@ x11rb-protocol.workspace = true
 [target.'cfg(unix)'.dependencies]
 ashpd = { workspace = true, features = ["async-io", "file_chooser", "screenshot", "settings"] }
 async-io.workspace = true
+blocking.workspace = true
 futures-lite.workspace = true
+serde_json.workspace = true
 zbus = { workspace = true, features = ["async-io"] }
+
+# The single-instance tests run the D-Bus object over a peer-to-peer link, with no bus.
+[target.'cfg(unix)'.dev-dependencies]
+zbus = { workspace = true, features = ["async-io", "p2p"] }
 
 [lints]
 workspace = true

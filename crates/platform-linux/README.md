@@ -11,12 +11,12 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 | `settings` | `PortalAppearance` (`Appearance` on the Settings portal), cached and kept current by the change signal over a `SettingsBackend` seam, with `DesktopSettings`, the real one. |
 | `file_chooser` | `PortalFileChooser` (`FileChooser` on the FileChooser portal) over a `FileChooserBackend` seam, with `DesktopFileChooser`, the real one. |
 | `launcher` | `LinuxLauncher` (`Launcher`): `run`, the upload command through `/bin/sh` with a timeout and output cap, and "Open with..." over the `Opener` seam, with `DesktopOpener` (the OpenURI portal) the real one. |
+| `instance` | `DbusInstance` (`Instance` on the session bus name `io.github.pkkid.Shade`) and the checks the primary runs on every forwarded call. |
 
 `shade_platform_linux::platform()` builds the Linux `Platform`: the portals (Screenshot,
-PickColor, Settings, FileChooser), the X11 clipboard and the launcher, with `Fixture` services
-for what is not built yet (shortcuts, tray, notifier, single instance). Building it touches no
-desktop; each service
-connects when first called.
+PickColor, Settings, FileChooser), the X11 clipboard, the launcher and single instance over
+D-Bus, with `Fixture` services for what is not built yet (shortcuts, tray, notifier). Building
+it touches no desktop; each service connects when first called.
 
 ## Portals
 
@@ -97,6 +97,47 @@ process whose `DBUS_SESSION_BUS_ADDRESS` leads nowhere, where a real portal serv
 unless that dead address is set, so `--include-ignored` or a filtered run never reaches the
 live session.
 
+## Single instance
+
+`DbusInstance` makes Shade single-instance by owning `io.github.pkkid.Shade` on the session
+bus.
+
+- **Acquire.** Open a session bus connection of its own with the object at
+  `/io/github/pkkid/Shade` already served on it, then request the name with `DoNotQueue`.
+  Getting it (or already owning it) is `Primary`. Finding it taken (zbus answers `NameTaken`)
+  is `Secondary`, and the object is taken down again. No session bus is `unsupported`, so the
+  caller can fall back to the control channel.
+- **Forward.** A secondary calls `io.github.pkkid.Shade.Run(s id, s params_json) -> s` on the
+  name and returns the envelope text it answers. It checks the params first, so bad ones fail
+  with `bad_params` without a round trip. No answer within 35 seconds, or a primary that is
+  gone, is `io`.
+- **Serve.** `Run` hands the call to the session as an `Incoming` (`take_requests` or
+  `next_request`) and waits up to 30 seconds for its answer, off the bus executor so other
+  calls and portal replies keep flowing. An unanswered or dropped request answers an `io`
+  envelope.
+- **Hostile input.** An empty id or one over 256 bytes, params over 16 MiB, params that are not
+  JSON (including JSON nested past serde_json's depth limit) and JSON that is not an object get
+  a `bad_params` envelope and never reach the session. At most 16 calls wait at once, and at
+  most 16 requests sit queued for the session; more get an `io` envelope at once. A request
+  whose caller has already timed out is dropped instead of handed to the session. Wrong D-Bus
+  argument types or an unknown method are refused by zbus with a D-Bus error. The primary
+  keeps serving after any of these.
+- **Envelopes.** This crate sits below the engine, so the primary's own error envelopes are
+  built from `shade_core::Error` in the engine's shape (`{"ok": false, "error": {code,
+  message}}`).
+- **Release.** Dropping a primary `DbusInstance` releases the name and closes its connection.
+- **Why its own connection.** zbus starts an object server added to a built connection on its
+  executor, and a call that arrives before it has started is dropped unanswered (seen about
+  once in 1500 fresh peer-to-peer links). An object served on the connection builder
+  (`serve_at`) is running before the connection is handed back, so the instance builds its own
+  connection that way instead of adding the object to the shared portal connection.
+
+The object and the client run over any zbus connection. `tests/platform-linux/instance.rs`
+runs them over a peer-to-peer link on a Unix socket pair (`DbusInstance::peer_primary`, which
+takes the link's connection builder, and `peer_secondary`), so no bus daemon is needed and no
+name is taken. No test reaches the session bus. Owning the name on a real session bus is a
+manual check.
+
 ## Clipboard
 
 `LinuxClipboard<S: Selection>` turns `ClipboardData` into named formats and back. The
@@ -171,4 +212,5 @@ clipboard. Mutter's own copy reads every size correctly, and Shade reads `INCR` 
   refused `permission_denied`, no portal `unsupported`, anything else `io`. The tests use a
   fake `Opener` (`tests/platform-linux/launcher.rs`) and run only scripted `sh` commands.
 
-Test it alone with `cargo test -p shade-platform-linux`. No display or session bus is needed.
+Test it alone with `cargo test -p shade-platform-linux`. No display, session bus or bus daemon
+is needed.

@@ -6,6 +6,8 @@ pub mod clipboard;
 #[cfg(unix)]
 pub mod file_chooser;
 #[cfg(unix)]
+pub mod instance;
+#[cfg(unix)]
 pub mod launcher;
 #[cfg(unix)]
 pub mod pick_color;
@@ -24,6 +26,8 @@ pub use file_chooser::{
     DesktopFileChooser, FileChooserBackend, FileChooserCall, LinuxFileChooser, PortalFileChooser,
 };
 #[cfg(unix)]
+pub use instance::DbusInstance;
+#[cfg(unix)]
 pub use launcher::{DesktopOpener, LinuxLauncher, OpenFileCall, Opener};
 #[cfg(unix)]
 pub use pick_color::{LinuxSampler, PortalSampler};
@@ -37,62 +41,39 @@ pub use settings::{DesktopSettings, LinuxAppearance, PortalAppearance, SettingsB
 use shade_platform::{Fixture, Platform, Services};
 
 /// The Linux [`Platform`]: the Screenshot, PickColor, Settings and FileChooser portals, the
-/// X11 clipboard and the launcher (`/bin/sh` and the OpenURI portal), with [`Fixture`]
-/// services for what is not built yet (shortcuts, tray, notifier, single instance). Nothing
-/// touches the desktop until a service is called. Off
-/// Unix (only built there, never run) every service is a fixture.
+/// X11 clipboard, the launcher (`/bin/sh` and the OpenURI portal) and single instance over
+/// D-Bus, with [`Fixture`] services for what is not built yet (shortcuts, tray, notifier).
+/// Nothing touches the desktop until a service is called. Off Unix (only built there, never
+/// run) every service is a fixture.
 pub fn platform() -> Platform {
     let fixture = Fixture::new();
-    #[cfg(unix)]
-    let (screen, sampler, clipboard): (
-        Box<dyn shade_platform::ScreenSource>,
-        Box<dyn shade_platform::ColorSampler>,
-        Box<dyn shade_platform::Clipboard>,
-    ) = (
-        Box::new(LinuxScreen::default()),
-        Box::new(LinuxSampler::default()),
-        Box::new(X11Clipboard::new()),
-    );
-    #[cfg(unix)]
-    let (appearance, files): (
-        Box<dyn shade_platform::Appearance>,
-        Box<dyn shade_platform::FileChooser>,
-    ) = (
-        Box::new(LinuxAppearance::default()),
-        Box::new(LinuxFileChooser::default()),
-    );
-    #[cfg(not(unix))]
-    let (screen, sampler, clipboard): (
-        Box<dyn shade_platform::ScreenSource>,
-        Box<dyn shade_platform::ColorSampler>,
-        Box<dyn shade_platform::Clipboard>,
-    ) = (
-        Box::new(fixture.clone()),
-        Box::new(fixture.clone()),
-        Box::new(fixture.clone()),
-    );
-    #[cfg(not(unix))]
-    let (appearance, files): (
-        Box<dyn shade_platform::Appearance>,
-        Box<dyn shade_platform::FileChooser>,
-    ) = (Box::new(fixture.clone()), Box::new(fixture.clone()));
     #[cfg(unix)]
     let launcher: Box<dyn shade_platform::Launcher> = Box::new(LinuxLauncher::default());
     #[cfg(not(unix))]
     let launcher: Box<dyn shade_platform::Launcher> = Box::new(fixture.clone());
-    Platform::new(
-        "linux",
-        Services {
-            screen,
-            sampler,
-            clipboard,
-            shortcuts: Box::new(fixture.clone()),
-            tray: Box::new(fixture.clone()),
-            notifier: Box::new(fixture.clone()),
-            appearance,
-            files,
-            instance: Box::new(fixture),
-        },
-    )
-    .with_launcher(launcher)
+    #[cfg(unix)]
+    let services = Services {
+        screen: Box::new(LinuxScreen::default()),
+        sampler: Box::new(LinuxSampler::default()),
+        clipboard: Box::new(X11Clipboard::new()),
+        appearance: Box::new(LinuxAppearance::default()),
+        files: Box::new(LinuxFileChooser::default()),
+        instance: Box::new(DbusInstance::session()),
+        shortcuts: Box::new(fixture.clone()),
+        tray: Box::new(fixture.clone()),
+        notifier: Box::new(fixture),
+    };
+    #[cfg(not(unix))]
+    let services = Services {
+        screen: Box::new(fixture.clone()),
+        sampler: Box::new(fixture.clone()),
+        clipboard: Box::new(fixture.clone()),
+        appearance: Box::new(fixture.clone()),
+        files: Box::new(fixture.clone()),
+        instance: Box::new(fixture.clone()),
+        shortcuts: Box::new(fixture.clone()),
+        tray: Box::new(fixture.clone()),
+        notifier: Box::new(fixture),
+    };
+    Platform::new("linux", services).with_launcher(launcher)
 }
