@@ -61,7 +61,7 @@ The steps run in this order:
 | `fmt` | `cargo fmt --all -- --check` |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `test` | `cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored`) |
-| `layers` | crates only depend on lower layers (issue #3; a passing stub for now) |
+| `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
 | `deps` | licences and the pure Rust rule (issue #4; a passing stub for now) |
 | `test-layout` | tests sit where they belong (issue #5; a passing stub for now) |
 
@@ -72,6 +72,20 @@ Heavy tests (slow builds, fuzz runs, screenshots) are marked
 `#[ignore = "heavy: <why>"]`. A plain `cargo test` and `--quick` skip them; the full gate runs
 them. The gate's own tests in `xtask/src/ci.rs` are an example: they build scratch workspaces
 with a formatting error, a clippy warning and a failing test, and check each fails its step.
+
+`layers` reads `cargo metadata --no-deps` and checks every dependency a workspace crate
+declares (normal, dev and build) against the table in `xtask/src/layers.rs`:
+
+- a workspace dependency must sit in a strictly lower layer, so same-layer edges fail too;
+- a workspace crate missing from the table fails, so register a new crate there;
+- only `ui-kit` and `ui` may declare egui, eframe, winit or wgpu (or `egui_*`, `egui-*`,
+  `wgpu-*`);
+- only `platform-*` backends may declare ashpd, zbus, ksni, tray-icon, wayland-client, x11rb,
+  windows, windows-sys, objc2 or `objc2-*`;
+- `xtask` is tooling: it depends on no workspace crate and nothing depends on it.
+
+A workspace holding none of the table's crates (such as the gate's scratch test workspaces)
+is not a Shade workspace and the step skips it.
 
 A new check is a module in `xtask/src/` with `pub fn run(ctx: &Ctx) -> StepResult`, listed in
 `STEPS` in `xtask/src/ci.rs` and in the help text in `xtask/src/main.rs`.
