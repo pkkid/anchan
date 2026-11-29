@@ -31,9 +31,9 @@ pub const DEFAULT_BEND: f64 = 0.2;
 /// Segments used to flatten a curved arrow.
 pub const CURVE_SEGMENTS: usize = 32;
 
-/// Segments used to flatten an oval's outline. At 128 the flattened outline strays from the
-/// true one by under 0.03% of the longer radius.
-pub const ELLIPSE_SEGMENTS: usize = 128;
+/// The most segments used to flatten an oval's outline. Below that cap the count grows with
+/// the size, keeping the flattened outline within about 1/16 px of the true one.
+pub const MAX_ELLIPSE_SEGMENTS: usize = 4096;
 
 /// How far an arrowhead reaches from its tip, in stroke widths.
 pub const HEAD_WIDTHS: f64 = 3.0;
@@ -118,12 +118,14 @@ pub fn hit_annotation(
         } => {
             let path = arrow_path(*start, *end, *control, style.path);
             let width = style.line.width.get();
-            // A head covers about HEAD_WIDTHS widths around its tip.
-            let head = width * HEAD_WIDTHS + tol;
+            let tip = |at: Point, from: Point| on_head(p, at, from, width, tol);
+            let n = path.len();
+            let last = path.get(n.saturating_sub(2)).copied().unwrap_or(*start);
+            let first = path.get(1).copied().unwrap_or(*end);
             let on_head = match style.heads {
                 ArrowHeads::None => false,
-                ArrowHeads::End => distance(p, *end) <= head,
-                ArrowHeads::Both => distance(p, *end) <= head || distance(p, *start) <= head,
+                ArrowHeads::End => tip(*end, last),
+                ArrowHeads::Both => tip(*end, last) || tip(*start, first),
             };
             stroke(dist_to_path(p, &path), width, tol).or(on_head.then_some(Part::Stroke))
         }
@@ -320,17 +322,40 @@ pub fn in_ellipse(p: Point, r: Rect) -> bool {
 }
 
 /// Distance from `p` to the outline of the ellipse inscribed in `r`, measured to the outline
-/// flattened into [`ELLIPSE_SEGMENTS`] segments.
+/// flattened finely enough to stray about 1/16 px at most (up to [`MAX_ELLIPSE_SEGMENTS`]).
 pub fn dist_to_ellipse(p: Point, r: Rect) -> f64 {
     let (a, b) = (r.width() / 2.0, r.height() / 2.0);
     let (cx, cy) = (r.x() + a, r.y() + b);
-    let outline: Vec<Point> = (0..=ELLIPSE_SEGMENTS)
+    // A chord of a radius-R arc over angle 2pi/n strays about R pi^2 / (2 n^2), so
+    // n = pi sqrt(8 R) keeps that near 1/16 px.
+    let wanted = (std::f64::consts::PI * (8.0 * a.max(b)).sqrt()).ceil();
+    let n = if wanted.is_finite() {
+        (wanted as usize).clamp(64, MAX_ELLIPSE_SEGMENTS)
+    } else {
+        MAX_ELLIPSE_SEGMENTS
+    };
+    let outline: Vec<Point> = (0..=n)
         .map(|i| {
-            let t = std::f64::consts::TAU * i as f64 / ELLIPSE_SEGMENTS as f64;
+            let t = std::f64::consts::TAU * i as f64 / n as f64;
             clamped(cx + a * t.cos(), cy + b * t.sin())
         })
         .collect();
     dist_to_path(p, &outline)
+}
+
+/// True when `p` lies on the head at `tip`, which points away from `from`: within
+/// [`HEAD_WIDTHS`] widths of the tip and not beyond it.
+fn on_head(p: Point, tip: Point, from: Point, width: f64, tol: f64) -> bool {
+    if distance(p, tip) > width * HEAD_WIDTHS + tol {
+        return false;
+    }
+    let (dx, dy) = (tip.x() - from.x(), tip.y() - from.y());
+    let len = dx.hypot(dy);
+    if len <= 0.0 || !len.is_finite() {
+        return true;
+    }
+    // How far past the tip `p` lies, along the arrow's direction there.
+    ((p.x() - tip.x()) * dx + (p.y() - tip.y()) * dy) / len <= width / 2.0 + tol
 }
 
 fn stroke(dist: f64, width: f64, tol: f64) -> Option<Part> {

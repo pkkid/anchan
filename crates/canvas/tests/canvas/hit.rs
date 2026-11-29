@@ -12,7 +12,7 @@ use shade_core::testing::proptest_cases;
 use shade_core::{AnnotationId, Color, Point, Rect, RgbaImage};
 use shade_doc::style::{
     ArrowHeads, ArrowPath, ArrowStyle, HideShape, HideStyle, LineStyle, NumberStyle, Px,
-    ShapeStyle, StrokeStyle, TextStyle,
+    ShapeStyle, StrokeStyle, StrokeWidth, TextStyle,
 };
 use shade_doc::{Annotation, Document, Op, Points, Shape, Text};
 
@@ -169,6 +169,17 @@ fn rounded_corners_thin_ovals_and_arrowheads_follow_what_is_drawn() {
     }]);
     assert_eq!(hit(&d, 170.0, 19.0), Some((1, Part::Stroke)));
     assert_eq!(hit(&d, 100.0, 10.0), None);
+    // A thin outline on a huge circle still hits on the true curve between flattening points.
+    let d = doc_with(vec![Shape::Oval {
+        rect: rect(0.0, 0.0, 32_000.0, 32_000.0),
+        style: ShapeStyle {
+            width: StrokeWidth::new(0.5).unwrap(),
+            ..ShapeStyle::default()
+        },
+    }]);
+    let t = std::f64::consts::PI / 128.0;
+    let (x, y) = (16_000.0 * (1.0 + t.cos()), 16_000.0 * (1.0 + t.sin()));
+    assert_eq!(hit(&d, x, y), Some((1, Part::Stroke)));
     // An arrowhead's wing, off the shaft, hits; without heads it misses.
     let arrow = |heads| Shape::Arrow {
         start: pt(0.0, 100.0),
