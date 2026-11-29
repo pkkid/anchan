@@ -175,9 +175,13 @@ fn the_linux_platform_serves_the_portal_file_chooser() {
     assert!(passed, "{out}");
 }
 
+/// The child half of `the_linux_platform_serves_the_portal_file_chooser`. Never asks a
+/// live portal: it does nothing unless the bus address leads nowhere.
 #[test]
-#[ignore = "run by the_linux_platform_serves_the_portal_file_chooser in a child process"]
 fn portal_file_chooser_without_a_bus() {
+    if !super::settings::without_bus() {
+        return;
+    }
     let mut platform = shade_platform_linux::platform();
     // A fixture would answer `cancelled` or a scripted path; the portal has no bus to ask.
     assert_eq!(
@@ -188,4 +192,5 @@ fn portal_file_chooser_without_a_bus() {
         platform.files().save(palettes()).unwrap_err().code,
         ErrorCode::Unsupported
     );
+    super::settings::ran();
 }

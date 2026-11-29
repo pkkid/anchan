@@ -194,23 +194,37 @@ fn a_failure_is_not_retried_every_frame() {
     assert_eq!(fake.lock().watches, 1);
 }
 
+/// The session bus address the child checks run with. Nothing listens there.
+const NO_BUS: &str = "unix:path=/nonexistent/shade-M2.11-bus";
+/// What a child check prints once it really ran against [`NO_BUS`].
+const RAN: &str = "shade-no-bus-check-ran";
+
+/// Whether this process runs with the [`NO_BUS`] address. Child checks do nothing otherwise,
+/// so running them in the normal test run (or with `--include-ignored`) never reaches the
+/// live session.
+pub fn without_bus() -> bool {
+    std::env::var("DBUS_SESSION_BUS_ADDRESS").is_ok_and(|a| a == NO_BUS)
+}
+
+/// Marks a child check as having run; the parent looks for this line.
+pub fn ran() {
+    println!("{RAN}");
+}
+
 /// Runs `test` alone in a child test process whose session bus address leads nowhere, so a
 /// real portal service fails with `unsupported` and no dialog can open. Answers whether it
-/// passed, with its output.
+/// passed and really ran, with its output.
 pub fn in_child_without_bus(test: &str) -> std::io::Result<(bool, String)> {
     let out = std::process::Command::new(std::env::current_exe()?)
-        .args([test, "--exact", "--ignored", "--nocapture"])
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            "unix:path=/nonexistent/shade-M2.11-bus",
-        )
+        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .env("DBUS_SESSION_BUS_ADDRESS", NO_BUS)
         .output()?;
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    Ok((out.status.success() && text.contains("1 passed"), text))
+    Ok((out.status.success() && text.contains(RAN), text))
 }
 
 #[test]
@@ -219,9 +233,12 @@ fn the_linux_platform_serves_the_portal_appearance() {
     assert!(passed, "{out}");
 }
 
+/// The child half of `the_linux_platform_serves_the_portal_appearance`.
 #[test]
-#[ignore = "run by the_linux_platform_serves_the_portal_appearance in a child process"]
 fn portal_appearance_without_a_bus() {
+    if !without_bus() {
+        return;
+    }
     let mut platform = shade_platform_linux::platform();
     // A fixture would answer no preference; the portal service has no bus to ask.
     assert_eq!(
@@ -232,4 +249,5 @@ fn portal_appearance_without_a_bus() {
         platform.appearance().accent().unwrap_err().code,
         ErrorCode::Unsupported
     );
+    ran();
 }

@@ -91,7 +91,9 @@ GNOME shows its own dialog; Shade asks for one local file.
 `tests/platform-linux/settings.rs` and `file_chooser.rs` test both with fake backends. Two
 tests also check that `platform()` serves these services: each runs a check in a child test
 process whose `DBUS_SESSION_BUS_ADDRESS` leads nowhere, where a real portal service answers
-`unsupported` (a fixture would answer). No dialog can open there.
+`unsupported` (a fixture would answer). No dialog can open there. The child halves do nothing
+unless that dead address is set, so `--include-ignored` or a filtered run never reaches the
+live session.
 
 ## Clipboard
 
