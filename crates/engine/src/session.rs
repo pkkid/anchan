@@ -111,8 +111,14 @@ impl Session {
         match catch_unwind(AssertUnwindSafe(|| self.execute_steps(id, params))) {
             Ok(result) => result,
             Err(_) => {
-                history::rollback_pending(self);
-                Err(Error::internal(format!("`{id}` panicked")))
+                let mut message = format!("`{id}` panicked");
+                if let Err(rb) = history::rollback_pending(self) {
+                    message.push_str(&format!(
+                        "; undoing its changes also failed: {}",
+                        rb.message
+                    ));
+                }
+                Err(Error::internal(message))
             }
         }
     }

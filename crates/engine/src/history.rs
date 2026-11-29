@@ -11,12 +11,15 @@
 //! - **Redo** is cleared by every new step.
 //! - **Cap.** Each stack keeps at most [`Undo::cap`] steps and drops the oldest.
 //! - **Failure.** If `run` fails or panics, the changes it recorded are undone, newest first,
-//!   and nothing is committed.
+//!   and nothing is committed; if that undo fails too, the command fails with `internal`. If
+//!   an undo or redo fails or panics partway, what it applied is put back and the step stays.
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde_json::Value;
+use shade_core::Error;
 
 use crate::session::Session;
 use crate::spec::{CmdError, CommandSpec, Disabled, History};
@@ -196,23 +199,35 @@ pub(crate) fn run(
             let key = coalesce_key(params);
             session.undo_mut().commit(spec.history, key, changes);
         }
-        Err(_) => rollback(session, changes),
+        Err(err) => {
+            if let Err(rb) = rollback(session, changes) {
+                return Err(Error::internal(format!(
+                    "{}; undoing its changes also failed: {}",
+                    err.message, rb.message
+                )));
+            }
+        }
     }
     result
 }
 
-/// Undoes changes a failed command recorded, newest first. Called after a panic too.
-pub(crate) fn rollback(session: &mut Session, changes: Vec<Box<dyn Change>>) {
+/// Undoes changes a failed command recorded, newest first. Every change is tried; the first
+/// failure is returned.
+fn rollback(session: &mut Session, changes: Vec<Box<dyn Change>>) -> Result<(), CmdError> {
+    let mut first = Ok(());
     for mut change in changes.into_iter().rev() {
-        // Best effort: the command already failed, and its error is the one to report.
-        let _ = change.undo(session);
+        let r = step_once(change.as_mut(), session, Dir::Undo);
+        if first.is_ok() {
+            first = r;
+        }
     }
+    first
 }
 
 /// Rolls back whatever the command recorded before it panicked.
-pub(crate) fn rollback_pending(session: &mut Session) {
+pub(crate) fn rollback_pending(session: &mut Session) -> Result<(), CmdError> {
     let changes = session.undo_mut().take_pending();
-    rollback(session, changes);
+    rollback(session, changes)
 }
 
 /// Undoes the newest step on `target`. Returns false if there was none.
@@ -231,11 +246,14 @@ enum Dir {
     Redo,
 }
 
+/// Applies one change. A panic in the change becomes `internal`, so the caller still holds the
+/// step and can put things back.
 fn step_once(change: &mut dyn Change, session: &mut Session, dir: Dir) -> Result<(), CmdError> {
-    match dir {
+    let r = catch_unwind(AssertUnwindSafe(|| match dir {
         Dir::Undo => change.undo(session),
         Dir::Redo => change.redo(session),
-    }
+    }));
+    r.unwrap_or_else(|_| Err(Error::internal(format!("{change:?} panicked"))))
 }
 
 fn apply(session: &mut Session, target: History, dir: Dir) -> Result<bool, CmdError> {
@@ -280,11 +298,16 @@ fn apply(session: &mut Session, target: History, dir: Dir) -> Result<bool, CmdEr
         }
     }
 
+    let cap = session.undo().cap;
     if let Some(s) = session.undo_mut().stack_mut(target) {
         match dir {
             Dir::Undo => s.redo.push(step),
-            // An undone step came off this stack, so putting it back stays within the cap.
-            Dir::Redo => s.undo.push_back(step),
+            Dir::Redo => {
+                s.undo.push_back(step);
+                while s.undo.len() > cap {
+                    s.undo.pop_front();
+                }
+            }
         }
     }
     Ok(true)
@@ -335,7 +358,7 @@ mod tests {
     use schemars::JsonSchema;
     use serde::Deserialize;
     use serde_json::json;
-    use shade_core::{Error, ErrorCode};
+    use shade_core::ErrorCode;
     use std::cell::{Cell, RefCell};
 
     // Test state lives in thread locals: each test runs on its own thread.
@@ -343,6 +366,7 @@ mod tests {
         static VALUE: Cell<i64> = const { Cell::new(0) };
         static OTHER: Cell<i64> = const { Cell::new(0) };
         static FAIL_UNDO: Cell<bool> = const { Cell::new(false) };
+        static PANIC_UNDO: Cell<bool> = const { Cell::new(false) };
         static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
@@ -360,6 +384,9 @@ mod tests {
         fn undo(&mut self, _: &mut Session) -> Result<(), CmdError> {
             if FAIL_UNDO.with(Cell::get) && self.before == 1 {
                 return Err(Error::internal("undo failed"));
+            }
+            if PANIC_UNDO.with(Cell::get) && self.before == 1 {
+                panic!("undo panicked");
             }
             VALUE.with(|v| v.set(self.before));
             Ok(())
@@ -704,6 +731,62 @@ mod tests {
         FAIL_UNDO.with(|f| f.set(false));
         assert!(undo(&mut s, History::Doc).unwrap());
         assert_eq!(value(), 0);
+    }
+
+    #[test]
+    fn a_panicking_undo_keeps_the_step() {
+        let mut s = session();
+        drag_to(&mut s, 1, "d");
+        drag_to(&mut s, 2, "d");
+        PANIC_UNDO.with(|f| f.set(true));
+        let err = undo(&mut s, History::Doc).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal);
+        assert_eq!(value(), 2);
+        assert_eq!(s.undo().undo_len(History::Doc), 1);
+        PANIC_UNDO.with(|f| f.set(false));
+        assert!(undo(&mut s, History::Doc).unwrap());
+        assert_eq!(value(), 0);
+    }
+
+    #[test]
+    fn a_failed_rollback_is_reported_as_internal() {
+        let mut s = session();
+        set_to(&mut s, 1);
+        FAIL_UNDO.with(|f| f.set(true));
+        let err = s
+            .execute("test.set", json!({"value": 2, "fail": true}))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal);
+        assert!(
+            err.message.contains("failed after changing"),
+            "{}",
+            err.message
+        );
+        assert!(err.message.contains("undo failed"), "{}", err.message);
+        // The rollback failed, so the change stayed; start the panic case from 1 again.
+        VALUE.with(|v| v.set(1));
+        PANIC_UNDO.with(|f| f.set(true));
+        FAIL_UNDO.with(|f| f.set(false));
+        let err = s.execute("test.panic", json!({"value": 3})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal);
+        assert!(
+            err.message.contains("undoing its changes"),
+            "{}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn redo_respects_a_lowered_cap() {
+        let mut s = session();
+        for v in 1..=4 {
+            set_to(&mut s, v);
+        }
+        undo(&mut s, History::Doc).unwrap();
+        undo(&mut s, History::Doc).unwrap();
+        s.undo_mut().set_cap(2);
+        redo(&mut s, History::Doc).unwrap();
+        assert_eq!(s.undo().undo_len(History::Doc), 2);
     }
 
     #[test]

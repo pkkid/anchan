@@ -153,8 +153,9 @@ pub struct CommandSpec {
   - Every new step clears that stack's redo. Each stack keeps at most 200 steps (the cap,
     `Session::undo_mut().set_cap`) and drops the oldest.
   - If `run` fails or panics, the engine undoes what it recorded, newest first, and records
-    nothing. If an undo or redo fails partway, the part already applied is put back and the
-    step stays where it was.
+    nothing. If that undo fails too, the command fails with `internal` and says so. If an undo
+    or redo fails or panics partway, the part already applied is put back and the step stays
+    where it was.
   - `snap.undo`, `pick.undo` and `palette.undo` (and their redo) run one stack each, are
     disabled when it is empty, and return `{ can_undo, can_redo }`.
 - **Needs.**
