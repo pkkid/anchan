@@ -166,6 +166,15 @@ pub struct SizeState {
     pub drags: u64,
 }
 
+impl SizeState {
+    /// An end drag began: a new `coalesce` key, and a resize the compositor never answered
+    /// does not swallow this drag's change.
+    pub fn resize_started(&mut self) {
+        self.drags += 1;
+        self.pending = false;
+    }
+}
+
 /// Compares the window's `actual` size (points) with what `state` saw last frame and what
 /// the settings want. A change the app did not ask for is the compositor's (a resize drag), so
 /// its length is saved; otherwise a window that differs from the settings follows them, once
@@ -187,7 +196,11 @@ pub fn size_sync(geometry: &Geometry, state: &mut SizeState, actual: Vec2, ppp: 
         }
         return SizeSync::Keep;
     }
-    if close(want, actual) || state.asked.is_some_and(|asked| close(asked, want)) {
+    if close(want, actual) {
+        state.asked = None;
+        return SizeSync::Keep;
+    }
+    if state.asked.is_some_and(|asked| close(asked, want)) {
         return SizeSync::Keep;
     }
     state.asked = Some(want);
@@ -235,7 +248,7 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
     };
     if let Some(grab) = grab {
         if grab != Grab::Move {
-            size.drags += 1;
+            size.resize_started();
         }
         ctx.send_viewport_cmd(grab.command(geometry.horizontal));
     }
@@ -444,6 +457,53 @@ mod tests {
         assert_eq!(
             size_sync(&long, &mut state, dragged, 1.0),
             SizeSync::Resize(want)
+        );
+    }
+
+    #[test]
+    fn an_unanswered_resize_does_not_swallow_the_next_drag() {
+        let g = Geometry::default();
+        let mut state = SizeState::default();
+        let screen = Vec2::new(1920.0, 40.0);
+        let fits = Vec2::new(600.0, 40.0);
+        assert_eq!(
+            size_sync(&g, &mut state, screen, 1.0),
+            SizeSync::Resize(fits)
+        );
+        // The compositor leaves it at 1920; a drag then changes it once.
+        assert_eq!(size_sync(&g, &mut state, screen, 1.0), SizeSync::Keep);
+        state.resize_started();
+        assert_eq!(state.drags, 1);
+        let dragged = Vec2::new(1000.0, 40.0);
+        assert_eq!(
+            size_sync(&g, &mut state, dragged, 1.0),
+            SizeSync::Save(1000.0)
+        );
+    }
+
+    #[test]
+    fn a_length_the_window_already_has_forgets_the_last_ask() {
+        let g = Geometry::default();
+        let mut state = SizeState::default();
+        let screen = Vec2::new(1920.0, 40.0);
+        let fits = Vec2::new(600.0, 40.0);
+        assert_eq!(
+            size_sync(&g, &mut state, screen, 1.0),
+            SizeSync::Resize(fits)
+        );
+        // The compositor keeps 1920, then the settings ask for exactly that.
+        let at_screen = Geometry {
+            length: 1920.0,
+            ..g
+        };
+        assert_eq!(
+            size_sync(&at_screen, &mut state, screen, 1.0),
+            SizeSync::Keep
+        );
+        // Back to 600: asked again, though 600 was the last ask.
+        assert_eq!(
+            size_sync(&g, &mut state, screen, 1.0),
+            SizeSync::Resize(fits)
         );
     }
 
