@@ -26,9 +26,9 @@ shade mcp [--screen <png>]            # MCP server on stdin and stdout
   closes or `app.quit` runs. stdout carries only protocol messages; logs go to stderr. See
   [crates/mcp/README.md](../../crates/mcp/README.md). It exits `0` when stdin closes, `1` if
   stdout fails, `2` for a usage error.
-- Every subcommand's session opens the user's config (`shade.json` in the config dir, moved
-  by `SHADE_CONFIG_DIR`), so settings and palettes changed through `shade run` or `shade mcp`
-  persist. A config that cannot be read is a usage error (`cannot start: ...`).
+- `shade run` and `shade mcp` open the user's config (`shade.json` in the config dir, moved
+  by `SHADE_CONFIG_DIR`), so settings and palettes changed through them persist. A config
+  that cannot be read is a usage error (`cannot start: ...`).
 - Exit codes: `0` when every step succeeds, `1` when a command fails, `2` for usage errors
   (unknown subcommand or option, invalid `--params` JSON, an unreadable script or `--screen`
   file). Usage errors print to stderr and nothing to stdout.

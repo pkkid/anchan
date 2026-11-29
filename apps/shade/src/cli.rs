@@ -315,7 +315,9 @@ fn dispatch(
         Action::Version => Ok(print_line(out, &version_line())),
         Action::Help => Ok(print_line(out, USAGE)),
         Action::Commands { filter } => {
-            let mut session = new_session(None)?;
+            // Listing the registry needs no config, so it works even when that is unreadable.
+            let mut session =
+                Session::new().or_else(|e| usage(format!("cannot start: {}", e.message)))?;
             let params = match filter {
                 Some(filter) => json!({ "filter": filter }),
                 None => Value::Null,

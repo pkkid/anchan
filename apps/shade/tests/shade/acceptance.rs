@@ -169,7 +169,7 @@ fn palette_workflow_over_mcp() -> TestResult {
     let bytes = std::fs::read(&export_path)?;
     assert_eq!(exported["result"]["bytes"], bytes.len());
     let golden = golden_path();
-    if std::env::var_os("SHADE_BLESS").is_some() {
+    if std::env::var_os("SHADE_BLESS").is_some_and(|v| v == "1") {
         std::fs::write(&golden, &bytes)?;
     }
     let want_bytes = std::fs::read(&golden).map_err(|e| {
