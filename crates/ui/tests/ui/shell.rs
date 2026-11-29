@@ -77,7 +77,7 @@ fn the_switcher_sends_app_open() {
     ui.click("Snap").unwrap();
     assert!(sent(&app, "app.open", Some(json!({ "tool": "snap" }))));
     assert_eq!(app.borrow().main_tool(), Some(Tool::Snap));
-    assert!(ui.has("Snap stage"));
+    assert!(ui.has("Take a screenshot"), "the Snap start screen");
 
     ui.click("Pick").unwrap();
     assert!(sent(&app, "app.open", Some(json!({ "tool": "pick" }))));

@@ -8,3 +8,6 @@ mod support;
 
 #[path = "ui/shell.rs"]
 mod shell;
+
+#[path = "ui/snap_start.rs"]
+mod snap_start;

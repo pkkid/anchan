@@ -1,18 +1,195 @@
-//! The Snap screen: a placeholder in the shared shell until M3 replaces it with the editor
-//! (start screen, canvas, Style, Frame and Layers tabs).
+//! The Snap screen in the shared shell (docs/ux-guidelines.md §7 Snap).
+//!
+//! With no image it shows the [`start`] screen: the capture cards and options on the stage and
+//! the defaults for new screenshots in the inspector, with no rail and no tab row. Once a
+//! document is open it is the editor: "New capture" and "Open" in the header, the Copy split
+//! button slot, the tool rail, and the Style, Frame and Layers tabs.
+//!
+//! Each editor slot calls one stub module, so the later stories only fill their own file:
+//!
+//! | Module | Called as | Area it gets |
+//! |---|---|---|
+//! | [`stage`] | `stage::show(ui, cx, &mut view)` | The stage (margins applied), with an image |
+//! | [`overlay`] | `overlay::show(ui, cx, &view)` | The same stage, after [`stage`]: canvas handles |
+//! | [`style`] | `style::show(ui, cx)` | The inspector's scroll area, Style tab |
+//! | [`frame`] | `frame::show(ui, cx)` | The inspector's scroll area, Frame tab, above the Looks |
+//! | [`looks`] | `looks::show(ui, cx)` | The Frame tab, under [`frame`] |
+//! | [`layers`] | `layers::show(ui, cx)` | The inspector's scroll area, Layers tab |
+//! | [`export`] | `export::header(ui, cx, &mut export)` | The header's end (right to left): Copy split button |
+//! | [`close`] | `close::show(ui, cx, &mut close)` | The stage, every frame: the "Keep this screenshot?" dialog |
+
+pub mod close;
+pub mod export;
+pub mod frame;
+pub mod layers;
+pub mod looks;
+pub mod overlay;
+pub mod stage;
+pub mod start;
+pub mod style;
 
 use egui::Ui;
+use serde_json::{Value, json};
 use shade_engine::{Context, Tool};
+use shade_ui_kit::widgets::Button;
 
-use crate::dispatch::Cx;
-use crate::screen::{Screen, placeholder};
+use crate::dispatch::{Cx, Run, Ticket};
+use crate::screen::{RailItem, Screen};
 
-/// The inspector tabs Snap will have.
+/// The inspector tabs of the editor, in order. The start screen has none.
 pub const TABS: &[&str] = &["Style", "Frame", "Layers"];
 
-/// The Snap screen placeholder.
-#[derive(Debug, Clone, Default)]
-pub struct SnapScreen;
+/// One tool of the rail: its `snap.tool` value, name, glyph and key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RailTool {
+    /// The `snap.tool.set` value.
+    pub id: &'static str,
+    /// The accessible name and tooltip.
+    pub name: &'static str,
+    /// The key that picks it while the canvas has focus (docs/ux-guidelines.md §6).
+    pub key: &'static str,
+}
+
+/// The rail's tools, top to bottom. The utility tools (crop, eyedropper) follow a separator.
+pub const RAIL: [RailTool; 12] = [
+    RailTool {
+        id: "select",
+        name: "Select",
+        key: "V",
+    },
+    RailTool {
+        id: "pen",
+        name: "Pen",
+        key: "P",
+    },
+    RailTool {
+        id: "highlighter",
+        name: "Highlighter",
+        key: "H",
+    },
+    RailTool {
+        id: "line",
+        name: "Line",
+        key: "L",
+    },
+    RailTool {
+        id: "arrow",
+        name: "Arrow",
+        key: "A",
+    },
+    RailTool {
+        id: "rect",
+        name: "Rectangle",
+        key: "R",
+    },
+    RailTool {
+        id: "oval",
+        name: "Oval",
+        key: "O",
+    },
+    RailTool {
+        id: "text",
+        name: "Text",
+        key: "T",
+    },
+    RailTool {
+        id: "number",
+        name: "Number",
+        key: "N",
+    },
+    RailTool {
+        id: "hide",
+        name: "Hide",
+        key: "B",
+    },
+    RailTool {
+        id: "crop",
+        name: "Crop",
+        key: "C",
+    },
+    RailTool {
+        id: "eyedropper",
+        name: "Eyedropper",
+        key: "I",
+    },
+];
+
+/// The first utility tool in [`RAIL`]; a separator sits above it.
+const FIRST_UTILITY: &str = "crop";
+
+/// The Snap screen.
+#[derive(Debug, Default)]
+pub struct SnapScreen {
+    /// A document is open: refreshed at the start of every frame (in `header_start`, the first
+    /// slot the shell fills), and read by `tabs` and `rail`.
+    editing: bool,
+    /// The start screen's view state (mode, delay, pointer, a capture in flight).
+    pub start: start::StartState,
+    /// The stage's view state, shared by [`stage`] and [`overlay`].
+    pub view: stage::StageView,
+    /// The Copy split button's popover state.
+    pub export: export::ExportState,
+    /// The close dialog's state.
+    pub close: close::CloseState,
+    /// An `app.choose_file` for "Open" in flight.
+    opening: Option<Ticket>,
+}
+
+impl SnapScreen {
+    /// Whether the editor shows (a document is open) rather than the start screen.
+    pub fn editing(&self) -> bool {
+        self.editing
+    }
+
+    /// Runs "Open": the file chooser, then `snap.open` on the chosen file (see [`Self::poll`]).
+    pub fn open(&mut self, cx: &mut Cx) {
+        if self.opening.is_some() {
+            return;
+        }
+        match cx.run("app.choose_file", open_dialog()) {
+            Run::Started(ticket) => self.opening = Some(ticket),
+            Run::Done(v) => open_chosen(cx, &v),
+            Run::Failed(_) => {}
+        }
+    }
+
+    /// Collects the results of queued commands: the chosen file of "Open" and a capture.
+    fn poll(&mut self, ui: &Ui, cx: &mut Cx) {
+        if let Some(ticket) = self.opening
+            && let Some(result) = cx.finished(ticket)
+        {
+            self.opening = None;
+            if let Ok(v) = result {
+                open_chosen(cx, &v);
+            }
+        }
+        self.start.poll(ui, cx);
+    }
+}
+
+/// The `app.choose_file` params of "Open".
+pub fn open_dialog() -> Value {
+    json!({
+        "mode": "open",
+        "title": "Open image",
+        "filters": [{
+            "name": "Images",
+            "patterns": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.shade"],
+        }],
+    })
+}
+
+/// Opens the file an `app.choose_file` result names.
+fn open_chosen(cx: &mut Cx, chosen: &Value) {
+    if let Some(path) = chosen.get("path").and_then(Value::as_str) {
+        let _ = cx.run("snap.open", json!({ "path": path }));
+    }
+}
+
+/// Whether the session holds a Snap document.
+fn has_document(cx: &Cx) -> bool {
+    cx.session().snap().document().is_some()
+}
 
 impl Screen for SnapScreen {
     fn tool(&self) -> Tool {
@@ -23,19 +200,98 @@ impl Screen for SnapScreen {
         Context::Snap
     }
 
-    fn title(&self, _cx: &mut Cx) -> String {
-        "Snap".into()
+    /// The file name, "Screenshot" for an unsaved capture, or "Snap" on the start screen.
+    fn title(&self, cx: &mut Cx) -> String {
+        if !has_document(cx) {
+            return "Snap".into();
+        }
+        cx.session()
+            .snap()
+            .path()
+            .and_then(|p| p.file_name())
+            .map_or_else(|| "Screenshot".into(), |n| n.to_string_lossy().into_owned())
+    }
+
+    /// The image size, `1920 × 1080`.
+    fn subtitle(&self, cx: &mut Cx) -> Option<String> {
+        let state = cx.query("snap.inspect", json!({})).ok()?;
+        let side = |k: &str| state.get(k).and_then(Value::as_u64);
+        Some(format!("{} × {}", side("width")?, side("height")?))
+    }
+
+    fn header_start(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        self.editing = has_document(cx);
+        self.poll(ui, cx);
+        let t = cx.tokens;
+        if self.editing && ui.add(Button::new(&t, "New capture")).clicked() {
+            // Back to the start screen. Replacing the document is one undo step.
+            let _ = cx.run("snap.new", json!({}));
+        }
+        if ui.add(Button::new(&t, "Open")).clicked() {
+            self.open(cx);
+        }
+    }
+
+    fn header_end(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if self.editing {
+            export::header(ui, cx, &mut self.export);
+        }
+    }
+
+    fn rail(&self, cx: &mut Cx) -> Vec<RailItem> {
+        if !self.editing {
+            return Vec::new();
+        }
+        let active = cx
+            .session()
+            .settings()
+            .get("snap.tool")
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "select".into());
+        RAIL.iter()
+            .map(|tool| RailItem {
+                name: tool.name,
+                glyph: tool.key,
+                key: Some(tool.key),
+                active: tool.id == active,
+                separator_before: tool.id == FIRST_UTILITY,
+            })
+            .collect()
+    }
+
+    fn rail_clicked(&mut self, index: usize, cx: &mut Cx) {
+        if let Some(tool) = RAIL.get(index) {
+            let _ = cx.run("snap.tool.set", json!({ "tool": tool.id }));
+        }
     }
 
     fn stage(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        placeholder(ui, cx, "Snap stage");
+        if self.editing {
+            stage::show(ui, cx, &mut self.view);
+            overlay::show(ui, cx, &self.view);
+        } else {
+            start::show(ui, cx, &mut self.start);
+        }
+        close::show(ui, cx, &mut self.close);
     }
 
     fn tabs(&self) -> &'static [&'static str] {
-        TABS
+        if self.editing { TABS } else { &[] }
     }
 
-    fn inspector(&mut self, ui: &mut Ui, cx: &mut Cx, _tab: usize) {
-        placeholder(ui, cx, "Snap inspector");
+    fn inspector(&mut self, ui: &mut Ui, cx: &mut Cx, tab: usize) {
+        if !self.editing {
+            start::inspector(ui, cx);
+            return;
+        }
+        match tab {
+            1 => {
+                frame::show(ui, cx);
+                looks::show(ui, cx);
+            }
+            2 => layers::show(ui, cx),
+            _ => style::show(ui, cx),
+        }
     }
 }
