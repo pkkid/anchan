@@ -18,3 +18,4 @@ tiny-skia.workspace = true
 shade-color.workspace = true
 shade-core.workspace = true
 shade-fs.workspace = true
+shade-render.workspace = true

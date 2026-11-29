@@ -1,5 +1,6 @@
-//! The bundled fonts: Adwaita Sans for text and Adwaita Mono for values (hex, numbers, CLI
-//! lines), both under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`, ATTRIBUTION.md).
+//! The bundled fonts as egui families: Adwaita Sans for text and Adwaita Mono for values (hex,
+//! numbers, CLI lines). The files live in `shade_render::fonts`, so the UI and every render use
+//! one font set.
 //!
 //! Adwaita Sans ships as one variable font, so the medium and bold faces are the same file at
 //! another `wght`. Bundling them keeps text the same on every platform and in snapshots.
@@ -9,10 +10,7 @@ use std::sync::Arc;
 use egui::epaint::text::{FontData, FontDefinitions, FontTweak, VariationCoords};
 use egui::{Context, FontFamily};
 
-/// Adwaita Sans (variable, `wght` 100 to 900).
-pub const ADWAITA_SANS: &[u8] = include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf");
-/// Adwaita Mono Regular.
-pub const ADWAITA_MONO: &[u8] = include_bytes!("../assets/fonts/AdwaitaMono-Regular.ttf");
+pub use shade_render::fonts::{ADWAITA_MONO, ADWAITA_SANS};
 
 /// Font data names, as egui knows them.
 pub const SANS: &str = "Adwaita Sans";

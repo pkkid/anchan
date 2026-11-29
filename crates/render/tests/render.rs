@@ -1,0 +1,8 @@
+//! Integration tests for shade-render. Each area is a module in `tests/render/`.
+// Helpers outside `#[test]` fns (the fingerprint harness, fixtures) may unwrap and panic too.
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+#[path = "render/support.rs"]
+mod support;
+#[path = "render/text.rs"]
+mod text;
