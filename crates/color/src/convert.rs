@@ -119,7 +119,7 @@ impl LinearRgb {
     pub fn in_gamut(self, eps: f64) -> bool {
         let v = [self.r, self.g, self.b];
         let slack = eps * v.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
-        v.iter().all(|x| (-slack..=1.0 + slack).contains(x))
+        slack.is_finite() && v.iter().all(|x| (-slack..=1.0 + slack).contains(x))
     }
 }
 
@@ -435,6 +435,12 @@ mod tests {
             }
         }
         assert_eq!(srgb_to_linear(-0.5), -srgb_to_linear(0.5));
+        let inf = LinearRgb {
+            r: f64::INFINITY,
+            g: 0.0,
+            b: 0.0,
+        };
+        assert!(!inf.in_gamut(1e-10));
     }
 
     #[test]
