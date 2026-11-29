@@ -1,5 +1,12 @@
 //! The CPU renderer that turns a Snap document into RGBA for export, clipboard, CLI and thumbnails.
 #![forbid(unsafe_code)]
 
+pub mod annot_text;
 pub mod fonts;
+pub mod frame;
+pub mod hide;
+pub mod pipeline;
+pub mod shapes;
 pub mod text;
+
+pub use pipeline::{Item, Renderer, Scene};
