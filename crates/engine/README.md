@@ -17,7 +17,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `ruler` | The ruler's fields (its `ruler.*` settings), the presets, and `RulerDrag`, which groups a resize drag's `ruler.length.set` calls. |
 | `palettes` | The palette store in the `palettes` section: `Store` (palettes, ids, the active palette, "Picked today"), its reversible `Op`s and `PaletteChange`, their undo step. |
-| `output` | The bridge from `shade_doc::Document` to `shade_render::Scene` (frame, crops, rotation; annotations map in `item` as their render kinds land) and `render`, the one render every Snap output uses. |
+| `output` | The bridge from `shade_doc::Document` to `shade_render::Scene` (frame, crops, rotation, and strokes and shapes; text, numbers and hides join in `item` as render learns to draw them) and `render`, the one render every Snap output uses. |
 | `looks` | Saved Looks in the `looks` section: read, find, save (replacing needs confirm) and delete by name, keeping unknown keys; `default_frame` for the `snap.default_look` setting. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
 | `view` | `WindowRequest` (`OpenTool`, `CloseTool`, `ShowWindowMenu`, `Toast`) and `Tool`: the window outbox commands push onto and the UI drains each frame with `Session::take_window_requests`. Without a window, pushes are dropped (there is no UI to act). |

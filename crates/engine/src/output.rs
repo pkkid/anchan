@@ -5,13 +5,16 @@
 //! bridge. Save, export, copy, upload, open with and `snap.render` all call [`render`], so
 //! they give the same pixels at the same scale.
 //!
-//! Annotations: [`items`] maps each annotation onto a render [`Item`]. Render's annotation
-//! kinds are still empty until M3.7 to M3.9 fill `shapes`, `annot_text` and `hide`; each of
-//! those stories adds its kinds to the `match` in [`item`].
+//! Annotations: [`items`] maps each annotation onto a render [`Item`], field by field. Strokes
+//! and shapes (M3.7) are mapped; text, numbers (M3.8) and hides (M3.9) are skipped until
+//! render can draw them, and those stories add them to the `match` in [`item`].
 
+use shade_core::arrow::Route;
 use shade_core::{Error, RgbaImage};
-use shade_doc::{Annotation, Aspect, Background, Document, FrameSettings, GradientKind};
+use shade_doc::style::{ArrowHeads, ArrowPath, Dash, LineStyle, ShapeStyle};
+use shade_doc::{Annotation, Aspect, Background, Document, FrameSettings, GradientKind, Shape};
 use shade_render::frame::{self as rframe, Frame};
+use shade_render::shapes;
 use shade_render::{Item, Renderer, Scene};
 
 /// The renderer's frame for `settings`. Borrows the background image, if any.
@@ -65,10 +68,85 @@ pub fn items(doc: &Document) -> Vec<Item> {
 
 /// One annotation as a render item, or `None` while its kind has no draw function yet.
 fn item(annotation: &Annotation) -> Option<Item> {
-    // Hook for M3.7 (shapes), M3.8 (text and numbers) and M3.9 (hides): map each
-    // `shade_doc::Shape` variant onto its `Item` here.
-    let _ = annotation;
-    None
+    use shade_render::shapes::Shape as R;
+    let shape = match &annotation.shape {
+        Shape::Pen { points, style } => R::Pen {
+            points: points.as_slice().to_vec(),
+            color: style.color,
+            width: style.width.get(),
+        },
+        Shape::Highlighter { points, style } => R::Highlighter {
+            points: points.as_slice().to_vec(),
+            color: style.color,
+            width: style.width.get(),
+        },
+        Shape::Line { start, end, style } => R::Line {
+            start: *start,
+            end: *end,
+            style: line_style(style),
+        },
+        Shape::Arrow {
+            start,
+            end,
+            control,
+            style,
+        } => R::Arrow {
+            start: *start,
+            end: *end,
+            control: *control,
+            style: line_style(&style.line),
+            heads: match style.heads {
+                ArrowHeads::None => shapes::Heads::None,
+                ArrowHeads::End => shapes::Heads::End,
+                ArrowHeads::Both => shapes::Heads::Both,
+            },
+            route: match style.path {
+                ArrowPath::Straight => Route::Straight,
+                ArrowPath::Curved => Route::Curved,
+                ArrowPath::Elbow => Route::Elbow,
+            },
+        },
+        Shape::Rect { rect, style } => R::Rect {
+            rect: *rect,
+            style: shape_style(style),
+            radius: style.radius.get(),
+        },
+        Shape::Oval { rect, style } => R::Oval {
+            rect: *rect,
+            style: shape_style(style),
+        },
+        // Hook for M3.8 (text and numbers) and M3.9 (hides): map them onto their `Item`s here
+        // once render can draw them.
+        Shape::Text { .. } | Shape::Number { .. } | Shape::Hide { .. } => return None,
+    };
+    Some(Item::Shape(shape))
+}
+
+fn dash(d: Dash) -> shapes::Dash {
+    match d {
+        Dash::Solid => shapes::Dash::Solid,
+        Dash::Dashed => shapes::Dash::Dashed,
+        Dash::Dotted => shapes::Dash::Dotted,
+    }
+}
+
+fn line_style(s: &LineStyle) -> shapes::LineStyle {
+    shapes::LineStyle {
+        color: s.color,
+        width: s.width.get(),
+        dash: dash(s.dash),
+        outline: s.outline,
+        shadow: s.shadow,
+    }
+}
+
+fn shape_style(s: &ShapeStyle) -> shapes::ShapeStyle {
+    shapes::ShapeStyle {
+        color: s.color,
+        width: s.width.get(),
+        dash: dash(s.dash),
+        fill: s.fill,
+    }
 }
 
 /// Renders `doc` at `scale` (1.0 for full resolution) with `renderer`.
@@ -102,6 +180,35 @@ mod tests {
         let doc = Document::new(image.clone()).unwrap();
         let out = render(&mut Renderer::new(), &doc, 1.0).unwrap();
         assert_eq!(out, image);
+    }
+
+    #[test]
+    fn shapes_are_drawn_into_the_render() {
+        use shade_core::{Point, Rect};
+        use shade_doc::Op;
+        let mut doc = Document::new(RgbaImage::filled(20, 20, Color::WHITE).unwrap()).unwrap();
+        let rect = Shape::Rect {
+            rect: Rect::new(4.0, 4.0, 12.0, 12.0).unwrap(),
+            style: ShapeStyle {
+                fill: Some(Color::from_rgba8(0, 0, 255, 255)),
+                ..ShapeStyle::default()
+            },
+        };
+        let id = doc.next_annotation_id().unwrap();
+        doc.apply(Op::Add {
+            index: 0,
+            annotation: Annotation { id, shape: rect },
+        })
+        .unwrap();
+        let line = Shape::Line {
+            start: Point::new(0.0, 1.0).unwrap(),
+            end: Point::new(20.0, 1.0).unwrap(),
+            style: LineStyle::default(),
+        };
+        assert!(item(&Annotation { id, shape: line }).is_some());
+        let out = render(&mut Renderer::new(), &doc, 1.0).unwrap();
+        assert_eq!(out.pixel(10, 10), Some(Color::from_rgba8(0, 0, 255, 255)));
+        assert_eq!(out.pixel(0, 19), Some(Color::WHITE));
     }
 
     #[test]
