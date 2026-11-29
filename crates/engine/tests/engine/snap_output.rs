@@ -211,7 +211,8 @@ fn copy_puts_the_render_on_the_clipboard() {
     let Some(ClipboardData::Files(again)) = fixture.clipboard() else {
         panic!("no files on the clipboard");
     };
-    assert_eq!(again[0].file_name().unwrap(), "out (2).png");
+    assert_eq!(again[0].file_name().unwrap(), "out.png");
+    assert_ne!(again[0], files[0]);
     assert!(files[0].exists());
     std::fs::remove_file(&files[0]).unwrap();
     std::fs::remove_file(&again[0]).unwrap();

@@ -6,6 +6,7 @@
 //! save and export only move the document's path and clear its dirty flag.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use schemars::JsonSchema;
@@ -329,20 +330,24 @@ fn copy(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     }
 }
 
-/// Writes `image` as a new PNG in Shade's temp folder (`<temp>/shade-<pid>/`) and returns its
-/// path. The name follows the document's file, else the dated screenshot name, so a pasted
-/// file has a useful name; it never replaces a file, so each copy gets its own.
+/// Numbers each copy's folder, process wide, so no two copies share one.
+static COPY_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Writes `image` as a PNG in a folder of its own under Shade's temp folder
+/// (`<temp>/shade-<pid>/<n>/`) and returns its path. The name follows the document's file,
+/// else the dated screenshot name, so a pasted file has a useful name. It never replaces a
+/// file, so an earlier copy still on another clipboard stays as it was.
 pub(crate) fn temp_png(session: &Session, image: &RgbaImage) -> Result<PathBuf, Error> {
-    let dir = std::env::temp_dir().join(format!("shade-{}", std::process::id()));
+    let n = COPY_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir()
+        .join(format!("shade-{}", std::process::id()))
+        .join(n.to_string());
     shade_fs::create_dir_all(&dir)?;
-    let stem = match session.snap().path().and_then(Path::file_stem) {
-        Some(s) => s.to_string_lossy().into_owned(),
-        None => {
-            let name = shade_fs::screenshot_file_name(session.clock().now(), "png");
-            name.strip_suffix(".png").unwrap_or(&name).to_owned()
-        }
+    let name = match session.snap().path().and_then(Path::file_stem) {
+        Some(s) => format!("{}.png", s.to_string_lossy()),
+        None => shade_fs::screenshot_file_name(session.clock().now(), "png"),
     };
-    let path = free_name(&dir, &stem, "png")?;
+    let path = dir.join(name);
     let bytes = codec::encode(image, Format::Png, None)?;
     shade_fs::write(&path, &bytes, &Version::Absent)?;
     Ok(path)

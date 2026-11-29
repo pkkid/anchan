@@ -160,7 +160,7 @@ changes fail with `io` until it is fixed.
   it: that is `io` ("changed on disk") and the document stays dirty; Save as still works. It
   returns the state plus `saved: { path, format }`.
 - `snap.copy` puts the 1x render on the clipboard, or with `as_file` writes it as a new PNG in
-  Shade's temp folder (named after the document, never replacing a file) and copies that file. It returns `{ copied: image | file, width,
+  a folder of its own in Shade's temp folder (named after the document) and copies that file. It returns `{ copied: image | file, width,
   height }`, plus `path` for a file.
 
 ### snap.annot
