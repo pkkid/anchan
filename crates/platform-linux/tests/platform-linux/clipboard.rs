@@ -183,10 +183,20 @@ fn image_wins_over_text_when_both_are_offered() {
 fn a_file_manager_copy_reads_none_until_files_land() {
     let fake = Fake::holding(&[
         (format::GNOME_FILES, b"copy\nfile:///tmp/a.png"),
-        (format::URI_LIST, b"file:///tmp/a.png"),
+        ("text/uri-list", b"file:///tmp/a.png"),
         (format::UTF8_STRING, b"/tmp/a.png"),
     ]);
     assert_eq!(clipboard(&fake).read().unwrap(), None);
+}
+
+#[test]
+fn a_copied_link_reads_as_text() {
+    let url = b"https://example.com/";
+    let fake = Fake::holding(&[("text/uri-list", url), (format::UTF8_STRING, url)]);
+    assert_eq!(
+        clipboard(&fake).read().unwrap(),
+        Some(ClipboardData::Text("https://example.com/".into()))
+    );
 }
 
 #[test]
@@ -328,6 +338,18 @@ fn a_filled_image_survives_the_trip() {
     let mut cb = clipboard(&fake);
     cb.write(ClipboardData::Image(img.clone())).unwrap();
     assert_eq!(cb.read().unwrap(), Some(ClipboardData::Image(img)));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_overlong_format_name_is_io_not_a_panic() {
+    use shade_platform_linux::X11Selection;
+    // Checked before connecting, so the display named here is never reached.
+    let name = "x".repeat(usize::from(u16::MAX) + 1);
+    let mut sel = X11Selection::with_display(":9999");
+    assert_eq!(sel.fetch(&name, 16).unwrap_err().code, ErrorCode::Io);
+    let offer = Offer::new(name, b"x".to_vec());
+    assert_eq!(sel.offer(vec![offer]).unwrap_err().code, ErrorCode::Io);
 }
 
 #[cfg(unix)]

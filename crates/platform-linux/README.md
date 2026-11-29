@@ -10,15 +10,16 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 
 `LinuxClipboard<S: Selection>` turns `ClipboardData` into named formats and back. The
 `Selection` seam only moves formats and bytes, so conversion, size caps and error codes are
-tested with a fake selection and no display (`tests/platform_linux/clipboard.rs`).
+tested with a fake selection and no display (`tests/platform-linux/clipboard.rs`).
 `X11Clipboard` is `LinuxClipboard<X11Selection>`, the real one.
 
 - **Write.** Text is offered as `UTF8_STRING` and `text/plain;charset=utf-8`, plus `text/plain`
   and `STRING` when it is ASCII. An image is offered as `image/png`. `Files` answers
   `unsupported` until M3.3.
 - **Read.** An image when `image/png` is on offer, else text (UTF-8 names first, then
-  `text/plain`, then Latin-1 `STRING`). A file manager copy (`text/uri-list` or
-  `x-special/gnome-copied-files` on offer) reads as `None` until M3.3 reads `Files`.
+  `text/plain`, then Latin-1 `STRING`). A GNOME file manager copy
+  (`x-special/gnome-copied-files` on offer) reads as `None` until M3.3 reads `Files`; a copied
+  link (`text/uri-list` with text) reads as text.
 - **Caps.** At most `MAX_BYTES` (a `MAX_PIXELS` image stored raw, plus 1 MiB) is read; the size
   is checked before the data is fetched. A PNG over `MAX_PIXELS`, a broken PNG or data that is
   not a PNG fail with `io`.

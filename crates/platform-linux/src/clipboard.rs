@@ -38,21 +38,11 @@ pub mod format {
     pub const TEXT_PLAIN: &str = "text/plain";
     /// Latin-1 text, the X11 name; Shade offers it only for ASCII.
     pub const STRING: &str = "STRING";
-    /// A list of file URIs.
-    pub const URI_LIST: &str = "text/uri-list";
     /// Files copied in a GNOME file manager.
     pub const GNOME_FILES: &str = "x-special/gnome-copied-files";
 
     /// Every format [`super::LinuxClipboard::read`] looks for.
-    pub const KNOWN: [&str; 7] = [
-        PNG,
-        UTF8_STRING,
-        TEXT_UTF8,
-        TEXT_PLAIN,
-        STRING,
-        URI_LIST,
-        GNOME_FILES,
-    ];
+    pub const KNOWN: [&str; 6] = [PNG, UTF8_STRING, TEXT_UTF8, TEXT_PLAIN, STRING, GNOME_FILES];
 }
 
 /// One format on offer and its bytes.
@@ -93,8 +83,8 @@ pub trait Selection: Send {
 /// - `write`: text is offered as UTF-8 (`UTF8_STRING`, `text/plain;charset=utf-8`, plus
 ///   `text/plain` and `STRING` when it is ASCII); an image as `image/png`. Files answer
 ///   `unsupported` for now.
-/// - `read`: an image when `image/png` is on offer, else text. Files on offer (a file manager
-///   copy) read as `None`, nothing Shade reads yet. Data over [`MAX_BYTES`], a broken PNG or
+/// - `read`: an image when `image/png` is on offer, else text. A GNOME file manager copy reads
+///   as `None`, nothing Shade reads yet. Data over [`MAX_BYTES`], a broken PNG or
 ///   an image over [`MAX_PIXELS`] fail with `io`.
 #[derive(Debug)]
 pub struct LinuxClipboard<S> {
@@ -161,7 +151,9 @@ impl<S: Selection> Clipboard for LinuxClipboard<S> {
 /// The format [`LinuxClipboard::read`] takes from `formats`, or `None` when it reads none.
 pub fn choose(formats: &[String]) -> Option<&'static str> {
     let has = |f: &str| formats.iter().any(|g| g == f);
-    if has(format::URI_LIST) || has(format::GNOME_FILES) {
+    // Only the GNOME file-copy format marks a file copy: browsers offer `text/uri-list`
+    // next to plain text for a copied link.
+    if has(format::GNOME_FILES) {
         return None;
     }
     [
@@ -243,6 +235,7 @@ mod x11 {
     use std::time::{Duration, Instant};
 
     use shade_core::{Error, ErrorCode};
+    use x11rb_protocol::DiscardMode;
     use x11rb_protocol::connect::Connect;
     use x11rb_protocol::connection::{Connection, ReplyFdKind};
     use x11rb_protocol::id_allocator::IdAllocator;
@@ -333,6 +326,7 @@ mod x11 {
         }
 
         fn fetch(&mut self, format: &str, limit: usize) -> Result<Option<Vec<u8>>, Error> {
+            check_name(format)?;
             let mut conn = Conn::open(self.display.as_deref())?;
             let atoms = conn.intern(&[PROPERTY, "CLIPBOARD", "INCR", format])?;
             let &[prop, clipboard, incr, target] = atoms.as_slice() else {
@@ -345,6 +339,9 @@ mod x11 {
         }
 
         fn offer(&mut self, offers: Vec<Offer>) -> Result<(), Error> {
+            for o in &offers {
+                check_name(&o.format)?;
+            }
             let mut conn = Conn::open(self.display.as_deref())?;
             let mut names: Vec<&str> = vec!["CLIPBOARD", "TARGETS", "INCR"];
             names.extend(offers.iter().map(|o| o.format.as_str()));
@@ -620,6 +617,14 @@ mod x11 {
             .map(|b| u32::from_ne_bytes(*b))
     }
 
+    /// X11 atom names carry a 16-bit length; the serializer panics past it.
+    fn check_name(name: &str) -> Result<(), Error> {
+        match u16::try_from(name.len()) {
+            Ok(_) => Ok(()),
+            Err(_) => Err(io("clipboard format name is too long")),
+        }
+    }
+
     fn unsupported(message: impl Into<String>) -> Error {
         Error::new(ErrorCode::Unsupported, message)
     }
@@ -758,8 +763,12 @@ mod x11 {
             self.wait(seq).map(|_| ())
         }
 
+        /// Sends a request without reply. Its errors arrive as events, where `next_event`
+        /// callers see them.
         fn void<R: VoidRequest>(&mut self, request: R) -> Result<(), Error> {
-            self.send(request, ReplyFdKind::NoReply).map(|_| ())
+            let seq = self.send(request, ReplyFdKind::NoReply)?;
+            self.proto.discard_reply(seq, DiscardMode::DiscardReply);
+            Ok(())
         }
 
         fn reply<R: ReplyRequest>(&mut self, request: R) -> Result<R::Reply, Error> {
