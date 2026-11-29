@@ -2817,6 +2817,13 @@ dependencies = [
 [[package]]
 name = "shade-canvas"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "shade-core",
+ "shade-doc",
+]
 
 [[package]]
 name = "shade-color"
