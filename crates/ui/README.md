@@ -12,7 +12,8 @@ commands, and never touches the platform, files or color math itself (a test gre
 | `shell` | `show`: the shared Snap and Pick layout: 48 px header bar with the Snap / Pick / Ruler switcher (it runs `app.open`), floating rail, stage, 340 px inspector with its tab row, 64 px palette tray; under 900 px the inspector is an overlay toggled by "Inspector" and the tray is compact. |
 | `pick` | `PickScreen`: "Pick color" (`pick.sample`), a rail switching the stage between the editor and the palettes library, and the Adjust and Formats tabs (Mix hidden). |
 | `snap` | `SnapScreen`: with no image, the start screen (`snap/start.rs`: Area, Window and Screen cards run `snap.capture` with the delay and pointer options, hiding the main window until it finished; the inspector sets the default Look and `snap.after_capture.*`). With an image: New capture (`snap.new`) and Open (`app.choose_file`, then `snap.open`), the tool rail (`snap.tool.set`) and the Style, Frame and Layers tabs, each a stub below. |
-| `palette_tray`, `mini`, `loupe`, `ruler` | Stubs for later stories (below). |
+| `ruler` | The ruler window: `viewport` (undecorated, transparent, sized from `ruler.*`), and `show`: a primary drag on the body sends `StartDrag` (not while `ruler.lock`), a drag on an end `BeginResize`, a compositor resize is saved to `ruler.length` and a settings change resizes the window. Right-click opens `ruler/menu.rs`, double-click `ruler/settings.rs` (stubs for M4.6 and M4.7). `ruler.keep_on_top` shows `WINDOW_MENU_HINT` as a toast. |
+| `palette_tray`, `mini`, `loupe` | Stubs for later stories (below). |
 
 ## Slots for later stories
 
@@ -38,7 +39,9 @@ draw with `cx.tokens`.
 | `snap/layers.rs` | `layers::show(ui, cx)` | The inspector's scroll area, Layers tab |
 | `snap/export.rs` | `export::header(ui, cx, &mut state)` | The header's end (right to left) with an image: the Copy split button |
 | `snap/close.rs` | `close::show(ui, cx, &mut state)` | The stage, every frame: the "Keep this screenshot?" dialog while `state.asking` |
-| `ruler/mod.rs` | `ruler::show(ui, rect, cx)` | The whole undecorated ruler window; keys in `ruler`. M4 replaces it |
+| `ruler/mod.rs` | `ruler::show(ui, rect, cx)` | The whole ruler window; keys in `ruler`. M4.5 draws the ticks, numbers and readout over its background |
+| `ruler/menu.rs` | `menu::show(response, cx)` | The right-click menu on a ruler part; M4.6 fills it (Keep on Top… and Close so far) |
+| `ruler/settings.rs` | `settings::show(ui, cx)` | Called on a double-click; M4.7 replaces the toast with the dialog |
 
 A screen that needs a rail lists `RailItem`s in `Screen::rail` and handles `rail_clicked`;
 inspector tabs are `Screen::tabs` (the shell keeps which one is open).
@@ -57,4 +60,7 @@ the helpers. Snapshot baselines live in `tests/ui/snapshots/`; rewrite them with
   needs `Session: Send`, which needs `shade_engine::history::Change: Send` (one bound; the
   whole workspace compiles with it). `Dispatcher::pump` is the only place to change.
 - Real-window behaviour (hidden main window still painting the mini picker, dragging the header
-  bar, compositor close) is checked by hand on GNOME, not in the harness.
+  bar, compositor close, the ruler's transparency, move and resize) is checked by hand on GNOME,
+  not in the harness. The harness reads the viewport commands each frame sends.
+- eframe has no window-menu command and only hands out the root viewport's winit window, so
+  `ruler.keep_on_top` cannot open GNOME's window menu itself; the ruler names Alt+Space instead.

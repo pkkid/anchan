@@ -409,7 +409,8 @@ Behaviour:
   the ruler (an `open_tool` window request), and returns `{ ruler, previous }`. `ruler.hide`
   (Esc) asks it to close the ruler (`close_tool`) and ends any resize drag, and
   `ruler.keep_on_top` asks it to show the compositor's window menu for it (`show_window_menu`),
-  where GNOME offers Always on Top. Both return `{ tool: "ruler" }`. These
+  where GNOME offers Always on Top (the egui UI cannot open that menu for a child window yet,
+  so it shows a toast naming Alt+Space, the GNOME shortcut that does). Both return `{ tool: "ruler" }`. These
   three need the UI and answer `unsupported` headless, changing nothing.
 - `ruler.rotate` (R) swaps horizontal and vertical and keeps the length.
 - `ruler.length.set` calls sent with the same `coalesce` key in a row (one resize drag) are one
