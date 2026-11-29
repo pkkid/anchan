@@ -132,3 +132,16 @@ fn missing_script_is_a_usage_error() -> TestResult {
     assert!(out.stdout.is_empty());
     Ok(())
 }
+
+#[test]
+fn undo_and_redo_with_empty_history_match_the_session() -> TestResult {
+    // Nothing to undo yet, so each step is `disabled`; the palette workflow (#17) will undo
+    // real edits.
+    let steps = [
+        ("palette.undo", Value::Null),
+        ("palette.redo", Value::Null),
+        ("pick.undo", Value::Null),
+        ("pick.redo", Value::Null),
+    ];
+    check_script(&steps, &["--keep-going"], steps.len(), 1)
+}
