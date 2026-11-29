@@ -230,9 +230,13 @@ impl TextEngine {
             };
             for glyph in run.glyphs {
                 let physical = glyph.physical((x + dx, y + run.line_y), 1.0);
+                // The bundled faces only give alpha masks; skip anything else.
                 let Some(image) = self.glyphs.get_image(&mut self.fonts, physical.cache_key) else {
                     continue;
                 };
+                if image.content != SwashContent::Mask {
+                    continue;
+                }
                 let left = i64::from(physical.x) + i64::from(image.placement.left);
                 let top = i64::from(physical.y) - i64::from(image.placement.top);
                 let (w, h) = (
