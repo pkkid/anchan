@@ -40,7 +40,8 @@ key to its default and is not Destructive. An unknown key is `not_found`, a valu
 type is `bad_params`.
 
 Settings live in `settings.toml` in the config dir (`[general] style = "dark"`). Keys Shade does
-not know, comments and layout are kept when it saves. A stored value of the wrong type reads as
+not know, comments and layout are kept when it saves. A stored value of the wrong type (including
+a list naming an unknown format id) reads as
 the default. A file that is not valid TOML reads as defaults (`settings.get` reports a
 `problem`) and is never overwritten, so changes fail with `io` until it is fixed.
 
@@ -57,7 +58,7 @@ the default. A file that is not valid TOML reads as defaults (`settings.get` rep
 | `snap.default_look` | text: a Look name, empty for none | "" |
 | `snap.upload_command` | text: a command line, empty for none | "" |
 | `pick.after_pick` | copy-show \| copy \| show | copy-show |
-| `pick.starred_formats` | list of up to 3 distinct: hex, rgb, rgb-percent, rgb-float, hsl, hsv, oklch, cmyk | [hex, rgb, hsl] |
+| `pick.starred_formats` | list of up to 3 distinct format ids: hex, rgb, rgb_percent, rgb_unit, hsl, hsv, oklch, cmyk | [hex, rgb, hsl] |
 | `ruler.orientation` | horizontal \| vertical | horizontal |
 | `ruler.length` | int 16 to 16384 (px) | 600 |
 | `ruler.thickness` | int 16 to 256 (px) | 40 |
