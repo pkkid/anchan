@@ -60,6 +60,7 @@ Carried from M0-M1:
 - The palettes library binds palette undo while it has focus (it has no default key).
 - After the Pick undo stack is cleared, a later drag with the same coalesce key keeps a stale "Was". Let the history module say whether the next step joins the current drag.
 - The Fixture can script a cancelled capture or pick.
+- Review the color name list (pop-culture names such as "Pink Floyd") once the Pick UI shows names.
 
 ## M3. Snap
 

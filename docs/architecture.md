@@ -21,7 +21,7 @@ shade/
   rust-toolchain.toml   pinned stable toolchain
   rustfmt.toml          formatting rules
   clippy.toml           unwrap/expect/panic allowed in tests only
-  LICENSE-MIT, LICENSE-APACHE   MIT OR Apache-2.0
+  LICENSE-MIT           MIT
   crates/               each package is named shade-<folder>, e.g. shade-core
     core                ids, geometry (f64, physical px + scale factor), color types, errors
     fs                  the only crate that writes files: atomic writes, data/config dirs, trash
