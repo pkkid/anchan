@@ -305,15 +305,17 @@ fn ase_reads_every_color_model() {
 }
 
 #[test]
-fn ase_skips_unknown_blocks_and_tolerates_a_short_count() {
+fn ase_skips_unknown_blocks_and_fails_on_missing_ones() {
     let mut file = Ase::new()
         .block(0x0042, vec![1, 2, 3])
         .color("x", b"RGB ", &[1.0, 1.0, 1.0])
         .bytes();
-    // Claim more blocks than there are.
-    file[8..12].copy_from_slice(&99u32.to_be_bytes());
     let p = back!(PaletteFormat::Ase, &file);
     assert_eq!(bytes8(&p), [[255, 255, 255, 255]]);
+    // A file cut between blocks is not a shorter palette.
+    file[8..12].copy_from_slice(&3u32.to_be_bytes());
+    let e = palette::read(PaletteFormat::Ase, &file).unwrap_err();
+    assert!(e.to_string().contains("ends early"), "{e}");
 }
 
 #[test]
@@ -570,6 +572,19 @@ fn caps_are_enforced() {
     json_many["version"] = json!(1);
     let e = palette::read(PaletteFormat::Json, json_many.to_string().as_bytes());
     assert_eq!(e, Err(PaletteError::TooManyColors));
+}
+
+#[test]
+fn gpl_stays_byte_stable_with_long_names() {
+    // The cut lands right after the space.
+    let long = format!("{} tail", "n".repeat(MAX_NAME_CHARS - 1));
+    let p = Palette::new(long.clone(), vec![PaletteEntry::new(long, Color::BLACK)]);
+    let once = out!(PaletteFormat::Gpl, &p);
+    let again = out!(PaletteFormat::Gpl, &back!(PaletteFormat::Gpl, &once));
+    assert_eq!(again, once);
+    // The cut at a space leaves no trailing space.
+    let first = back!(PaletteFormat::Gpl, &once);
+    assert_eq!(first.name, "n".repeat(MAX_NAME_CHARS - 1));
 }
 
 #[test]

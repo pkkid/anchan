@@ -298,21 +298,25 @@ pub fn write(format: PaletteFormat, palette: &Palette) -> Result<Vec<u8>, Palett
     })
 }
 
-/// Cuts a name to [`MAX_NAME_CHARS`] characters.
+/// Cuts a name to [`MAX_NAME_CHARS`] characters, dropping whitespace the cut leaves at the end.
 fn cut_name(name: &mut String) {
     if let Some((i, _)) = name.char_indices().nth(MAX_NAME_CHARS) {
         name.truncate(i);
+        name.truncate(name.trim_end().len());
     }
 }
 
 /// A name made safe for a one-line text format: control characters (newlines and tabs among
-/// them) become spaces, and the ends are trimmed.
+/// them) become spaces, the ends are trimmed, and it is cut as the readers cut it, so writing
+/// what was read gives the same bytes.
 fn one_line(name: &str) -> String {
     let s: String = name
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    s.trim().to_owned()
+    let mut s = s.trim().to_owned();
+    cut_name(&mut s);
+    s
 }
 
 /// Reads hex digits (3, 4, 6 or 8, with an optional `#` or `0x`) as a color.

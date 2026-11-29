@@ -120,10 +120,6 @@ pub(super) fn read(bytes: &[u8]) -> Result<Palette, PaletteError> {
     let mut palette = Palette::default();
     let mut groups = Vec::new();
     for _ in 0..blocks {
-        // Some writers count blocks loosely; a clean end of file is the end of the list.
-        if r.pos == bytes.len() {
-            break;
-        }
         let kind = r.u16()?;
         let len = usize::try_from(r.u32()?).map_err(|_| r.err("a block is too long"))?;
         let start = r.pos;
