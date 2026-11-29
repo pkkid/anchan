@@ -81,7 +81,7 @@ impl ShadeApp {
             mini: false,
             ruler: false,
             pick: PickScreen::default(),
-            snap: SnapScreen,
+            snap: SnapScreen::default(),
             shell: ShellState::default(),
             mini_state: MiniState::default(),
             layout: ButtonLayout::gnome_default(),

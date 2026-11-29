@@ -11,7 +11,8 @@ commands, and never touches the platform, files or color math itself (a test gre
 | `screen` | The `Screen` trait (title, subtitle, header actions, rail, stage, inspector tabs, tray) and `placeholder`, the dim caption stubs draw. |
 | `shell` | `show`: the shared Snap and Pick layout: 48 px header bar with the Snap / Pick / Ruler switcher (it runs `app.open`), floating rail, stage, 340 px inspector with its tab row, 64 px palette tray; under 900 px the inspector is an overlay toggled by "Inspector" and the tray is compact. |
 | `pick` | `PickScreen`: "Pick color" (`pick.sample`), a rail switching the stage between the editor and the palettes library, and the Adjust and Formats tabs (Mix hidden). |
-| `palette_tray`, `mini`, `loupe`, `snap`, `ruler` | Stubs for later stories (below). |
+| `snap` | `SnapScreen`: with no image, the start screen (`snap/start.rs`: Area, Window and Screen cards run `snap.capture` with the delay and pointer options, hiding the main window until it finished; the inspector sets the default Look and `snap.after_capture.*`). With an image: New capture (`snap.new`) and Open (`app.choose_file`, then `snap.open`), the tool rail (`snap.tool.set`) and the Style, Frame and Layers tabs, each a stub below. |
+| `palette_tray`, `mini`, `loupe`, `ruler` | Stubs for later stories (below). |
 
 ## Slots for later stories
 
@@ -29,7 +30,14 @@ draw with `cx.tokens`.
 | `palette_tray.rs` | `palette_tray::show(ui, cx, compact)` | The tray strip (left-to-right, padded); `compact` in the narrow layout |
 | `mini/mod.rs` | `mini::show(ui, rect, cx, state, layout)` returns the window button clicked | The whole mini picker window (`mini::SIZE`, 360 × 556); keys in `pick` |
 | `loupe.rs` | `loupe::show(ui, rect, cx)` | The whole full-screen loupe window while `session.loupe()` is `Some`; keys in `loupe`; closing it runs `pick.loupe.cancel` |
-| `snap/mod.rs` | `SnapScreen`, a `Screen` | M3 replaces it with the Snap editor |
+| `snap/stage.rs` | `stage::show(ui, cx, &mut view)` | The stage with an image (margins applied); fills `StageView` |
+| `snap/overlay.rs` | `overlay::show(ui, cx, &view)` | The same stage after `stage`: canvas handles and input |
+| `snap/style.rs` | `style::show(ui, cx)` | The inspector's scroll area, Style tab |
+| `snap/frame.rs` | `frame::show(ui, cx)` | The inspector's scroll area, Frame tab |
+| `snap/looks.rs` | `looks::show(ui, cx)` | The Frame tab, under `frame` |
+| `snap/layers.rs` | `layers::show(ui, cx)` | The inspector's scroll area, Layers tab |
+| `snap/export.rs` | `export::header(ui, cx, &mut state)` | The header's end (right to left) with an image: the Copy split button |
+| `snap/close.rs` | `close::show(ui, cx, &mut state)` | The stage, every frame: the "Keep this screenshot?" dialog while `state.asking` |
 | `ruler/mod.rs` | `ruler::show(ui, rect, cx)` | The whole undecorated ruler window; keys in `ruler`. M4 replaces it |
 
 A screen that needs a rail lists `RailItem`s in `Screen::rail` and handles `rail_clicked`;
