@@ -1,5 +1,52 @@
 # shade-ui
 
-The egui/eframe frontend for every platform.
+The egui/eframe frontend for every platform. It is thin: it reads the `Session` and runs
+commands, and never touches the platform, files or color math itself (a test greps for it).
 
-Test it alone with `cargo test -p shade-ui`.
+| Module | What it holds |
+|---|---|
+| `app` | `ShadeApp`, the eframe app: owns the `Session`, opens a window per tool from the `app.open` window requests (main window with the shell, mini picker, ruler, loupe while the session has one), applies the `app.appearance` tokens every frame, and runs `app.quit` when the last window closes. `run` and `native_options` start it. |
+| `dispatch` | `Dispatcher` and `Cx`, the only path to `Session::execute`. `Cx::run` runs a command; a failure becomes a toast (not `cancelled`). Commands that can block on the desktop (`System` + `Display`) are queued: the header shows a busy spinner for a frame, then `Dispatcher::pump` runs them, and `Cx::finished(ticket)` hands back the result. `Cx::query` runs `Query` commands for data to show, with no toast. |
+| `keys` | `handle`: each key press becomes an accelerator (`Ctrl+Shift+Z`) and resolves through the engine `Keymap` in the window's context, or `text_input` while a text field has focus. Bound presses run their command and are taken out of the input. |
+| `screen` | The `Screen` trait (title, subtitle, header actions, rail, stage, inspector tabs, tray) and `placeholder`, the dim caption stubs draw. |
+| `shell` | `show`: the shared Snap and Pick layout: 48 px header bar with the Snap / Pick / Ruler switcher (it runs `app.open`), floating rail, stage, 340 px inspector with its tab row, 64 px palette tray; under 900 px the inspector is an overlay toggled by "Inspector" and the tray is compact. |
+| `pick` | `PickScreen`: "Pick color" (`pick.sample`), a rail switching the stage between the editor and the palettes library, and the Adjust and Formats tabs (Mix hidden). |
+| `palette_tray`, `mini`, `loupe`, `snap`, `ruler` | Stubs for later stories (below). |
+
+## Slots for later stories
+
+Each slot is a function the shell or app already calls. A story replaces the body of its own
+file and its snapshot baselines; it does not touch the shell. Every function gets a `Cx`:
+read with `cx.session()` or `cx.query(id, params)`, change anything with `cx.run(id, params)`,
+draw with `cx.tokens`.
+
+| File | Called as | Area it gets |
+|---|---|---|
+| `pick/stage.rs` | `stage::show(ui, cx)` | The stage inside its margins (top-down), Pick editor view |
+| `pick/library.rs` | `library::show(ui, cx)` | The stage, palettes library view (keys in `palettes`) |
+| `pick/adjust.rs` | `adjust::show(ui, cx)` | The inspector's scroll area, Adjust tab |
+| `pick/formats.rs` | `formats::show(ui, cx)` | The inspector's scroll area, Formats tab |
+| `palette_tray.rs` | `palette_tray::show(ui, cx, compact)` | The tray strip (left-to-right, padded); `compact` in the narrow layout |
+| `mini/mod.rs` | `mini::show(ui, rect, cx, state, layout)` returns the window button clicked | The whole mini picker window (`mini::SIZE`, 360 × 556); keys in `pick` |
+| `loupe.rs` | `loupe::show(ui, rect, cx)` | The whole full-screen loupe window while `session.loupe()` is `Some`; keys in `loupe`; closing it runs `pick.loupe.cancel` |
+| `snap/mod.rs` | `SnapScreen`, a `Screen` | M3 replaces it with the Snap editor |
+| `ruler/mod.rs` | `ruler::show(ui, rect, cx)` | The whole undecorated ruler window; keys in `ruler`. M4 replaces it |
+
+A screen that needs a rail lists `RailItem`s in `Screen::rail` and handles `rail_clicked`;
+inspector tabs are `Screen::tabs` (the shell keeps which one is open).
+
+## Tests
+
+Test it alone with `cargo test -p shade-ui`. The harness tests in `tests/ui/` drive a real
+`ShadeApp` on a Fixture session with `shade_ui_kit::testing::TestUi`; other windows are
+embedded as egui windows there, so nothing opens on the desktop. `tests/ui/support.rs` has
+the helpers. Snapshot baselines live in `tests/ui/snapshots/`; rewrite them with
+`SHADE_UPDATE_SNAPSHOTS=1` (docs/development.md).
+
+## Known limits
+
+- Blocking commands run on the UI thread one frame after the busy state shows. A real worker
+  needs `Session: Send`, which needs `shade_engine::history::Change: Send` (one bound; the
+  whole workspace compiles with it). `Dispatcher::pump` is the only place to change.
+- Real-window behaviour (hidden main window still painting the mini picker, dragging the header
+  bar, compositor close) is checked by hand on GNOME, not in the harness.

@@ -3062,6 +3062,10 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "egui_kittest",
+ "serde_json",
+ "shade-core",
+ "shade-engine",
  "shade-ui-kit",
 ]
 

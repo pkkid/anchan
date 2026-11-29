@@ -63,8 +63,15 @@ This file holds the rules behind them.
   - In Snap, clicking a swatch recolors the selection or sets the tool color, and the
     eyedropper at the right picks from the image.
   - In Pick, clicking loads the color and "+" adds the current color.
-- **Narrow windows** (under about 900 px): the inspector becomes an overlay sidebar toggled from
-  the header, and the tray collapses to the active palette only.
+- **Narrow windows** (under 900 px): the inspector becomes an overlay sidebar toggled by an
+  "Inspector" button in the header, and the tray collapses to the active palette only.
+- **Switching tools:** Snap and Pick share the main window, so the switcher swaps the screen in
+  place. Ruler opens its own window and the switcher stays on the current tool.
+- **Busy and errors:** while a command waits on a desktop dialog (eyedropper, file chooser,
+  capture), the header shows a spinner with the command's name. A command that fails shows its
+  message as a toast; a dismissed dialog shows nothing.
+- **Closing:** Shade quits when its last window closes. Closing the main window while the mini
+  picker or the ruler is open only hides it.
 
 ## 3. Mini windows
 
