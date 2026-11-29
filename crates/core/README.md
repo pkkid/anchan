@@ -1,7 +1,31 @@
 # shade-core
 
-Shared ids, geometry (f64, physical px plus scale factor), color types and errors.
+Shared ids, geometry (f64, physical px plus scale factor), color types and errors. This is the
+vocabulary every other Shade crate builds on. It does no I/O and has no platform code.
 
-The `app` module holds the app identity: id, D-Bus name and path, name, binary and version.
+| Module | What it holds |
+|---|---|
+| `app` | The app identity: id, D-Bus name and path, name, binary and version. |
+| `geometry` | `Point`, `Size`, `Rect` in f64 physical pixels, `PixelRect` on the integer grid, and `ScaleFactor` for logical to physical conversion. |
+| `color` | `Color`: f64 sRGB channels plus straight alpha, each in `0.0..=1.0`. |
+| `ids` | Typed ids: `AnnotationId`, `PaletteId`, `ColorEntryId`. |
+| `error` | The shared `Error` (`code` plus `message`), `ErrorCode` with the codes from docs/architecture.md §3, and `ValueError` for rejected values. |
+| `clock` | The `Clock` trait, `SystemClock`, and `ManualClock` for tests. |
+| `testing` | Test support shared by every crate, such as the property-test case count. |
+
+## Rules the types enforce
+
+- Values are checked when built and when deserialized, so an invalid value cannot exist.
+  Fields are private; read them through getters.
+- Geometry rejects NaN and infinities, magnitudes above `MAX_COORD` (2^30 px) and negative
+  sizes. Scale factors lie in `0.125..=16`. These bounds keep every edge finite and make
+  `Rect::to_pixel_rect` infallible.
+- `Color` rejects NaN and clamps everything else (infinities included) to `0.0..=1.0`.
+  Conversions to other color models live in `shade-color`.
+- Ids are capped at 2^53 - 1 so they survive JSON clients that read numbers as f64. The owner
+  of a collection allocates them with `next()`.
+- Every type is serde-friendly with `deny_unknown_fields`, and has a `schemars` schema for
+  command params and MCP.
+- Checked constructors return `ValueError`, which converts into `Error` with `bad_params`.
 
 Test it alone with `cargo test -p shade-core`.
