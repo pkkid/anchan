@@ -98,20 +98,43 @@ More keys (per-tool styles) arrive with the features that use them.
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
-| `snap.capture` | Take screenshot | `{ mode: area \| window \| screen, delay_ms?, pointer? }` | S | Dp | planned |
-| `snap.open` | Open image | `{ path }` | W | H | planned |
-| `snap.paste` | Paste image | `{}` | S | Dp | planned |
-| `snap.new` | Close current image | `{}` | W | H | planned |
+| `snap.capture` | Take screenshot | `{ mode: area \| window \| screen, delay_ms?, pointer? }` | S | Dp | available |
+| `snap.open` | Open image | `{ path }` | W | H | available |
+| `snap.paste` | Paste image | `{}` | S | Dp | available |
+| `snap.new` | Close current image | `{}` | W | H | available |
 | `snap.export` | Save as | `{ path, format?: png \| jpeg \| webp, scale?, quality? }` | W (D if overwriting) | H | planned |
 | `snap.save` | Save | `{}` | W | H | planned |
 | `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp | planned |
 | `snap.upload` | Upload with command | `{}` | S | H | planned |
 | `snap.render` | Render preview | `{ scale?, path? }` | Q | H | planned |
-| `snap.inspect` | Describe document | `{}` | Q | H | planned |
-| `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H | planned |
-| `snap.crop.set` | Crop | `{ target: shot \| image, rect?, aspect? }` | W | H | planned |
-| `snap.crop.reset` | Reset crop | `{}` | W | H | planned |
-| `snap.rotate` | Rotate | `{ quarter_turns }` | W | H | planned |
+| `snap.inspect` | Describe document | `{}` | Q | H | available |
+| `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H | available |
+| `snap.crop.set` | Crop | `{ target: shot \| image, rect?, aspect? }` | W | H | available |
+| `snap.crop.reset` | Reset crop | `{}` (both crops) | W | H | available |
+| `snap.rotate` | Rotate | `{ quarter_turns }` | W | H | available |
+
+- The document lives in the session. `snap.capture`, `snap.open`, `snap.paste` and `snap.new`
+  replace it and `snap.crop.*` and `snap.rotate` edit it; each is one step on the Doc undo
+  stack, so replacing unsaved work is undoable. Each returns the state `snap.inspect`
+  describes: `{ open: false }` with no document, else `{ open, width, height, path, format,
+  dirty, rotation, crop: { shot, image }, frame, annotations }`. `snap.inspect` adds
+  `can_undo` and `can_redo`.
+- `snap.capture` waits `delay_ms` (at most 3600000) on the session clock, then captures.
+  A cancelled selection answers `cancelled` and changes nothing. Then, per the
+  `snap.after_capture.*` settings, it copies the image (best effort: the result's
+  `after.copied`, with `copy_error` on failure) and asks the UI to open the Snap window
+  (`after.opened`). `snap.after_capture.save` arrives with `snap.save`. The result adds the
+  screen `scale`. A capture or paste starts `dirty`, with no `path`.
+- `snap.open` reads PNG, JPEG, WebP (first frame) and `.shade` through `shade-fs`, by content
+  rather than name, which also picks the cap: image files at 256 MiB, `.shade` files at
+  1 GiB, images at 2^28 pixels; over a cap or not one of the formats is `bad_params`, a missing file
+  `not_found`. The document starts clean with `path` and `format` set.
+- `snap.paste` takes an image from the clipboard, or the first file in it that opens. It never
+  keeps the file's path. A clipboard with neither is `not_found`.
+- `snap.crop.set` with `aspect` (`"16:9"`) shrinks `rect` to the largest centred fit; a `shot`
+  crop with an aspect and no `rect` starts from the whole image. An `image` crop needs a
+  `rect`. `snap.crop.reset` is disabled when nothing is cropped. `snap.new`, crops and
+  rotation are disabled with no document. A rotation by a multiple of 4 records no step.
 
 ### snap.annot
 
@@ -370,3 +393,6 @@ Contexts: `global`, `snap`, `pick`, `ruler`, `palettes` (the palettes library ha
 | ruler | Escape | `ruler.hide` | `{}` |
 | ruler | R | `ruler.rotate` | `{}` |
 | ruler | L | `ruler.lock.set` | `{}` |
+| snap | Ctrl+Z | `snap.undo` | `{}` |
+| snap | Ctrl+Shift+Z | `snap.redo` | `{}` |
+| snap | Ctrl+V | `snap.paste` | `{}` |

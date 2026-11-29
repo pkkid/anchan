@@ -1,7 +1,8 @@
 //! Wall-clock time behind a trait, so code that stamps or compares times is testable.
 //!
 //! Production code takes a `&dyn Clock` (or a generic `C: Clock`) and is given a
-//! [`SystemClock`]. Tests give it a [`ManualClock`] and move time by hand.
+//! [`SystemClock`]. Tests give it a [`ManualClock`] and move time by hand. Waits go through
+//! [`Clock::sleep`] too, so a [`ManualClock`] turns a 5 s capture delay into an instant jump.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,6 +11,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub trait Clock: Send + Sync {
     /// The current wall-clock time.
     fn now(&self) -> SystemTime;
+    /// Waits for `d`. The system clock blocks the thread; a [`ManualClock`] moves forward by
+    /// `d` and returns at once.
+    fn sleep(&self, d: Duration);
 }
 
 /// The real system clock.
@@ -19,6 +23,10 @@ pub struct SystemClock;
 impl Clock for SystemClock {
     fn now(&self) -> SystemTime {
         SystemTime::now()
+    }
+
+    fn sleep(&self, d: Duration) {
+        std::thread::sleep(d);
     }
 }
 
@@ -65,6 +73,10 @@ impl Clock for ManualClock {
     fn now(&self) -> SystemTime {
         UNIX_EPOCH + Duration::from_nanos(self.nanos.load(Ordering::SeqCst))
     }
+
+    fn sleep(&self, d: Duration) {
+        self.advance(d);
+    }
 }
 
 #[cfg(test)]
@@ -97,6 +109,22 @@ mod tests {
             clock.set(before);
             assert_eq!(clock.now(), UNIX_EPOCH);
         }
+    }
+
+    #[test]
+    fn manual_sleep_advances_without_waiting() {
+        let clock = ManualClock::default();
+        let started = std::time::Instant::now();
+        clock.sleep(Duration::from_secs(3600));
+        assert_eq!(clock.now(), UNIX_EPOCH + Duration::from_secs(3600));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn system_sleep_waits() {
+        let started = std::time::Instant::now();
+        SystemClock.sleep(Duration::from_millis(5));
+        assert!(started.elapsed() >= Duration::from_millis(5));
     }
 
     #[test]

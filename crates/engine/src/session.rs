@@ -1,9 +1,11 @@
 //! The [`Session`] and its execute contract (docs/architecture.md §3).
 
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
-use shade_core::{Error, ErrorCode};
+use shade_core::{Clock, Error, ErrorCode, ManualClock};
 use shade_platform::Platform;
 
 use crate::config::Config;
@@ -14,6 +16,7 @@ use crate::pick::PickState;
 use crate::registry::Registry;
 use crate::ruler::RulerDrag;
 use crate::settings::{Settings, SettingsMut};
+use crate::snap::SnapState;
 use crate::spec::{CmdError, Effect, Needs};
 use crate::view::{Outbox, WindowRequest};
 
@@ -32,8 +35,21 @@ pub struct Session {
     config: Config,
     pick: PickState,
     loupe: Option<Loupe>,
+    snap: SnapState,
+    clock: SharedClock,
     outbox: Outbox,
     ruler: RulerDrag,
+}
+
+/// The session's clock. Its Debug view names no time, so a session's Debug output only
+/// changes when its state does.
+#[derive(Clone)]
+struct SharedClock(Arc<dyn Clock>);
+
+impl fmt::Debug for SharedClock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Clock")
+    }
 }
 
 impl Session {
@@ -53,9 +69,24 @@ impl Session {
             config: Config::in_memory(),
             pick: PickState::default(),
             loupe: None,
+            snap: SnapState::default(),
+            clock: SharedClock(Arc::new(ManualClock::default())),
             outbox: Outbox::default(),
             ruler: RulerDrag::default(),
         }
+    }
+
+    /// Replaces the clock, such as `Arc::new(SystemClock)` in a real surface. A new session
+    /// starts on a [`ManualClock`] at the Unix epoch, so a capture delay in a test or a
+    /// headless fixture run takes no real time.
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Session {
+        self.clock = SharedClock(clock);
+        self
+    }
+
+    /// The clock commands read the time from and wait on.
+    pub fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock.0)
     }
 
     /// Replaces the desktop services, such as a fixture with a screen or a real backend. A
@@ -118,6 +149,15 @@ impl Session {
 
     pub(crate) fn loupe_mut(&mut self) -> &mut Option<Loupe> {
         &mut self.loupe
+    }
+
+    /// The Snap document, its path and dirty flag. Change it only through `snap.*`.
+    pub fn snap(&self) -> &SnapState {
+        &self.snap
+    }
+
+    pub(crate) fn snap_mut(&mut self) -> &mut SnapState {
+        &mut self.snap
     }
 
     /// The commands this session runs.

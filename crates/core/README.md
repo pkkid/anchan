@@ -12,7 +12,7 @@ platform code.
 | `image` | `RgbaImage`: 8-bit straight-alpha RGBA, capped at 2^28 px (`MAX_PIXELS`), with PNG decode and encode in memory. `shade-platform` re-exports it. |
 | `ids` | Typed ids: `AnnotationId`, `PaletteId`, `ColorEntryId`. |
 | `error` | The shared `Error` (`code` plus `message`), `ErrorCode` with the codes from docs/architecture.md §3, and `ValueError` for rejected values. |
-| `clock` | The `Clock` trait, `SystemClock`, and `ManualClock` for tests. |
+| `clock` | The `Clock` trait (`now` and `sleep`), `SystemClock`, and `ManualClock` for tests, whose `sleep` advances it at once. |
 | `testing` | Test support shared by every crate, such as the property-test case count. |
 
 ## Rules the types enforce
