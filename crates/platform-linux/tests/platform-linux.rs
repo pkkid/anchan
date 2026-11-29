@@ -20,3 +20,7 @@ mod settings;
 #[cfg(unix)]
 #[path = "platform-linux/file_chooser.rs"]
 mod file_chooser;
+
+#[cfg(unix)]
+#[path = "platform-linux/launcher.rs"]
+mod launcher;

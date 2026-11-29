@@ -1,5 +1,5 @@
 //! Platform traits (screen, color sampler, clipboard, shortcuts, tray, notifier, appearance,
-//! file chooser, single instance) and the Fixture backend.
+//! file chooser, single instance, launcher) and the Fixture backend.
 //!
 //! The engine reaches the desktop only through these traits, bundled in a [`Platform`]. Real
 //! backends live in the `platform-*` crates; [`Fixture`] serves every trait from files and
@@ -18,6 +18,7 @@ pub use image::RgbaImage;
 pub use platform::{Platform, Services};
 pub use traits::{
     Appearance, CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, ColorScheme,
-    FileChooser, FileFilter, FileRequest, Incoming, Instance, InstanceRequest, Notification,
-    Notifier, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayItem, TrayMenu,
+    FileChooser, FileFilter, FileRequest, Incoming, Instance, InstanceRequest, Launcher,
+    MAX_RUN_OUTPUT, Notification, Notifier, RUN_TIMEOUT, Role, ScreenSource, Screenshot, Shortcut,
+    Shortcuts, Tray, TrayItem, TrayMenu,
 };

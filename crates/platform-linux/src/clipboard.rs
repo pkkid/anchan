@@ -1,4 +1,4 @@
-//! The Linux clipboard: text and images through the X11 `CLIPBOARD` selection.
+//! The Linux clipboard: text, images and files through the X11 `CLIPBOARD` selection.
 //!
 //! [`LinuxClipboard`] implements [`Clipboard`] over a [`Selection`], the small seam that moves
 //! named formats and their bytes. Everything between Shade's [`ClipboardData`] and those bytes
@@ -13,6 +13,7 @@
 //! A write hands the data to a background thread that owns the selection and answers paste
 //! requests until another app takes the clipboard or Shade exits.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use shade_core::{Error, ErrorCode};
@@ -38,11 +39,21 @@ pub mod format {
     pub const TEXT_PLAIN: &str = "text/plain";
     /// Latin-1 text, the X11 name; Shade offers it only for ASCII.
     pub const STRING: &str = "STRING";
-    /// Files copied in a GNOME file manager.
+    /// Files copied in a GNOME file manager: `copy` or `cut`, then one `file://` URI per line.
     pub const GNOME_FILES: &str = "x-special/gnome-copied-files";
+    /// A list of URIs (RFC 2483), one per line, the format most apps paste files from.
+    pub const URI_LIST: &str = "text/uri-list";
 
     /// Every format [`super::LinuxClipboard::read`] looks for.
-    pub const KNOWN: [&str; 6] = [PNG, UTF8_STRING, TEXT_UTF8, TEXT_PLAIN, STRING, GNOME_FILES];
+    pub const KNOWN: [&str; 7] = [
+        PNG,
+        UTF8_STRING,
+        TEXT_UTF8,
+        TEXT_PLAIN,
+        STRING,
+        GNOME_FILES,
+        URI_LIST,
+    ];
 }
 
 /// One format on offer and its bytes.
@@ -81,11 +92,12 @@ pub trait Selection: Send {
 /// [`Clipboard`] for Linux over any [`Selection`].
 ///
 /// - `write`: text is offered as UTF-8 (`UTF8_STRING`, `text/plain;charset=utf-8`, plus
-///   `text/plain` and `STRING` when it is ASCII); an image as `image/png`. Files answer
-///   `unsupported` for now.
-/// - `read`: an image when `image/png` is on offer, else text. A GNOME file manager copy reads
-///   as `None`, nothing Shade reads yet. Data over [`MAX_BYTES`], a broken PNG or
-///   an image over [`MAX_PIXELS`] fail with `io`.
+///   `text/plain` and `STRING` when it is ASCII); an image as `image/png`; files as
+///   `x-special/gnome-copied-files` and `text/uri-list`, with their paths as text.
+/// - `read`: files when a GNOME file manager copy is on offer, or a `text/uri-list` with no
+///   text beside it; else an image when `image/png` is on offer; else text. Only local
+///   (`file://`) files are kept; a copy with none reads as `None`. Data over [`MAX_BYTES`], a
+///   broken PNG or an image over [`MAX_PIXELS`] fail with `io`.
 #[derive(Debug)]
 pub struct LinuxClipboard<S> {
     selection: S,
@@ -139,7 +151,11 @@ impl<S: Selection> Clipboard for LinuxClipboard<S> {
         if bytes.len() > MAX_BYTES {
             return Err(too_big());
         }
-        decode(format, &bytes).map(Some)
+        match decode(format, &bytes)? {
+            // A file copy of only remote files holds nothing Shade reads.
+            ClipboardData::Files(files) if files.is_empty() => Ok(None),
+            data => Ok(Some(data)),
+        }
     }
 
     fn write(&mut self, data: ClipboardData) -> Result<(), Error> {
@@ -151,20 +167,21 @@ impl<S: Selection> Clipboard for LinuxClipboard<S> {
 /// The format [`LinuxClipboard::read`] takes from `formats`, or `None` when it reads none.
 pub fn choose(formats: &[String]) -> Option<&'static str> {
     let has = |f: &str| formats.iter().any(|g| g == f);
-    // Only the GNOME file-copy format marks a file copy: browsers offer `text/uri-list`
-    // next to plain text for a copied link.
-    if has(format::GNOME_FILES) {
-        return None;
-    }
-    [
-        format::PNG,
+    const TEXT: [&str; 4] = [
         format::UTF8_STRING,
         format::TEXT_UTF8,
         format::TEXT_PLAIN,
         format::STRING,
-    ]
-    .into_iter()
-    .find(|f| has(f))
+    ];
+    if has(format::GNOME_FILES) {
+        return Some(format::GNOME_FILES);
+    }
+    // Browsers offer `text/uri-list` next to plain text for a copied link, which is text. A
+    // list on its own (or with only an image) is a file copy.
+    if has(format::URI_LIST) && !TEXT.iter().any(|f| has(f)) {
+        return Some(format::URI_LIST);
+    }
+    std::iter::once(format::PNG).chain(TEXT).find(|f| has(f))
 }
 
 /// What [`LinuxClipboard::write`] offers for `data`.
@@ -182,16 +199,118 @@ pub fn encode(data: &ClipboardData) -> Result<Vec<Offer>, Error> {
                 .collect())
         }
         ClipboardData::Image(image) => Ok(vec![Offer::new(format::PNG, image.to_png()?)]),
-        ClipboardData::Files(_) => Err(Error::new(
-            ErrorCode::Unsupported,
-            "copying files is not supported on Linux yet",
-        )),
+        ClipboardData::Files(paths) => {
+            if paths.is_empty() {
+                return Err(Error::bad_params("there are no files to copy"));
+            }
+            let uris = paths
+                .iter()
+                .map(|p| file_uri(p))
+                .collect::<Result<Vec<_>, _>>()?;
+            let gnome = format!("copy\n{}", uris.join("\n"));
+            // RFC 2483 ends every line with CRLF.
+            let list: String = uris.iter().map(|u| format!("{u}\r\n")).collect();
+            let text = paths
+                .iter()
+                .map(|p| p.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let text: Arc<[u8]> = Arc::from(text.as_bytes());
+            Ok(vec![
+                Offer::new(format::GNOME_FILES, gnome.into_bytes()),
+                Offer::new(format::URI_LIST, list.into_bytes()),
+                Offer::new(format::UTF8_STRING, Arc::clone(&text)),
+                Offer::new(format::TEXT_UTF8, text),
+            ])
+        }
     }
 }
 
-/// Turns clipboard bytes in `format` back into [`ClipboardData`].
+/// The `file://` URI of an absolute local path, with every byte outside the URI's unreserved
+/// set and `/` written as `%XX`. A relative path is `bad_params`.
+pub fn file_uri(path: &Path) -> Result<String, Error> {
+    if !path.is_absolute() {
+        return Err(Error::bad_params(format!(
+            "{} is not an absolute path, so it cannot go on the clipboard",
+            path.display()
+        )));
+    }
+    let mut uri = String::from("file://");
+    for &b in path_bytes(path).iter() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~') {
+            uri.push(char::from(b));
+        } else {
+            uri.push_str(&format!("%{b:02X}"));
+        }
+    }
+    Ok(uri)
+}
+
+/// The local files in a list of URIs, one per line, in either clipboard file format. Blank
+/// lines, `#` comments (RFC 2483) and a GNOME `copy` or `cut` line are skipped, and so is any
+/// URI that is not a local file (`sftp://`, `smb://`, ...) or does not decode.
+pub fn files_of(text: &str) -> Vec<PathBuf> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && *l != "copy" && *l != "cut")
+        .filter_map(local_path)
+        .collect()
+}
+
+/// The local path of a `file://` URI (`file:///p` or `file://localhost/p`), `%XX` decoded.
+fn local_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !rest.starts_with('/') {
+        return None;
+    }
+    let mut out = Vec::with_capacity(rest.len());
+    let mut it = rest.bytes();
+    while let Some(b) = it.next() {
+        if b == b'%' {
+            let hi = char::from(it.next()?).to_digit(16)?;
+            let lo = char::from(it.next()?).to_digit(16)?;
+            out.push(u8::try_from(hi << 4 | lo).ok()?);
+        } else {
+            out.push(b);
+        }
+    }
+    // A NUL cannot be in a path.
+    if out.contains(&0) {
+        return None;
+    }
+    Some(path_from_bytes(out))
+}
+
+#[cfg(unix)]
+fn path_bytes(path: &Path) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str().as_bytes().to_vec()
+}
+
+#[cfg(not(unix))]
+fn path_bytes(path: &Path) -> Vec<u8> {
+    path.to_string_lossy().replace('\\', "/").into_bytes()
+}
+
+#[cfg(unix)]
+fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    PathBuf::from(std::ffi::OsString::from_vec(bytes))
+}
+
+#[cfg(not(unix))]
+fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Turns clipboard bytes in `format` back into [`ClipboardData`]. A file copy keeps only its
+/// local files, so it can come back as an empty `Files`.
 pub fn decode(format: &str, bytes: &[u8]) -> Result<ClipboardData, Error> {
     match format {
+        format::GNOME_FILES | format::URI_LIST => Ok(ClipboardData::Files(files_of(
+            &String::from_utf8_lossy(bytes),
+        ))),
         format::PNG => RgbaImage::from_png(bytes)
             .map(ClipboardData::Image)
             .map_err(|e| io(format!("the clipboard image is unreadable: {}", e.message))),

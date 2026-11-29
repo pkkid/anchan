@@ -237,3 +237,24 @@ pub trait Instance: Send {
     /// In the primary: requests other processes forwarded since the last call, oldest first.
     fn take_requests(&mut self) -> Vec<Incoming>;
 }
+
+/// How long [`Launcher::run_command`] lets a command run by default before it is killed.
+pub const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The most standard output [`Launcher::run_command`] takes by default. A command that prints
+/// more fails with `io`: an upload command prints a URL, not a file.
+pub const MAX_RUN_OUTPUT: usize = 1 << 20;
+
+/// Runs the user's upload command and hands files to other apps ("Upload with command..." and
+/// "Open with...").
+pub trait Launcher: Send {
+    /// Runs the shell command line `cmdline` on `file` and returns what it printed on standard
+    /// output. The command gets the file as `$1` and in `$SHADE_FILE`, and no standard input.
+    /// A command that exits non-zero, is killed, runs past the backend's timeout or prints
+    /// more than its output cap fails with `io`, carrying the command's standard error when it
+    /// wrote any.
+    fn run_command(&mut self, cmdline: &str, file: &std::path::Path) -> Result<String, Error>;
+    /// Asks the desktop which app should open `file`, and opens it there. A dismissed chooser
+    /// answers `cancelled`.
+    fn open_with(&mut self, file: &std::path::Path) -> Result<(), Error>;
+}

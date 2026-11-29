@@ -1,13 +1,15 @@
 //! `LinuxClipboard` over a fake `Selection`: conversion, size caps and error codes.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use shade_core::{Color, Error, ErrorCode};
 use shade_platform::image::MAX_PIXELS;
 use shade_platform::{Clipboard, ClipboardData, RgbaImage};
-use shade_platform_linux::clipboard::{MAX_BYTES, choose, decode, encode, format};
+use shade_platform_linux::clipboard::{
+    MAX_BYTES, choose, decode, encode, file_uri, files_of, format,
+};
 use shade_platform_linux::{LinuxClipboard, Offer, Selection};
 
 /// An in-memory selection. Clones share state, like two apps on one desktop.
@@ -180,13 +182,117 @@ fn image_wins_over_text_when_both_are_offered() {
 }
 
 #[test]
-fn a_file_manager_copy_reads_none_until_files_land() {
+fn a_file_manager_copy_reads_as_files() {
     let fake = Fake::holding(&[
-        (format::GNOME_FILES, b"copy\nfile:///tmp/a.png"),
-        ("text/uri-list", b"file:///tmp/a.png"),
-        (format::UTF8_STRING, b"/tmp/a.png"),
+        (
+            format::GNOME_FILES,
+            b"copy\nfile:///tmp/a.png\nfile:///tmp/my%20shot.png",
+        ),
+        (
+            format::URI_LIST,
+            b"file:///tmp/a.png\r\nfile:///tmp/my%20shot.png\r\n",
+        ),
+        (format::UTF8_STRING, b"/tmp/a.png\n/tmp/my shot.png"),
+    ]);
+    assert_eq!(
+        clipboard(&fake).read().unwrap(),
+        Some(ClipboardData::Files(vec![
+            PathBuf::from("/tmp/a.png"),
+            PathBuf::from("/tmp/my shot.png"),
+        ]))
+    );
+}
+
+#[test]
+fn files_round_trip_through_the_selection() {
+    let fake = Fake::default();
+    let files = ClipboardData::Files(vec![
+        PathBuf::from("/tmp/shade M3.3/shot #1.png"),
+        PathBuf::from("/home/u/caf\u{e9}%.png"),
+    ]);
+    clipboard(&fake).write(files.clone()).unwrap();
+    let offers = fake.offers();
+    assert_eq!(
+        // The fake keeps offers sorted by name.
+        offers.keys().map(String::as_str).collect::<Vec<_>>(),
+        [
+            format::UTF8_STRING,
+            format::TEXT_UTF8,
+            format::URI_LIST,
+            format::GNOME_FILES,
+        ]
+    );
+    assert_eq!(
+        offers[format::GNOME_FILES],
+        b"copy\nfile:///tmp/shade%20M3.3/shot%20%231.png\nfile:///home/u/caf%C3%A9%25.png"
+    );
+    assert_eq!(
+        offers[format::URI_LIST],
+        b"file:///tmp/shade%20M3.3/shot%20%231.png\r\nfile:///home/u/caf%C3%A9%25.png\r\n"
+    );
+    assert_eq!(
+        offers[format::UTF8_STRING],
+        "/tmp/shade M3.3/shot #1.png\n/home/u/caf\u{e9}%.png".as_bytes()
+    );
+    // A second app reads the same files back.
+    assert_eq!(clipboard(&fake.clone()).read().unwrap(), Some(files));
+}
+
+#[test]
+fn a_bare_uri_list_reads_as_files() {
+    let fake = Fake::holding(&[(
+        format::URI_LIST,
+        b"# a comment\r\nfile://localhost/tmp/a.png\r\n\r\nfile:///tmp/b.png",
+    )]);
+    assert_eq!(
+        clipboard(&fake).read().unwrap(),
+        Some(ClipboardData::Files(vec![
+            PathBuf::from("/tmp/a.png"),
+            PathBuf::from("/tmp/b.png"),
+        ]))
+    );
+}
+
+#[test]
+fn remote_and_broken_uris_are_skipped_and_a_copy_of_none_reads_none() {
+    let fake = Fake::holding(&[(
+        format::GNOME_FILES,
+        b"cut\nsftp://host/a.png\nfile:///tmp/bad%zz\nfile:///tmp/nul%00\nfile:relative\nfile:///tmp/ok.png",
+    )]);
+    assert_eq!(
+        clipboard(&fake).read().unwrap(),
+        Some(ClipboardData::Files(vec![PathBuf::from("/tmp/ok.png")]))
+    );
+    let fake = Fake::holding(&[
+        (format::GNOME_FILES, b"copy\nsmb://server/share/a.png"),
+        (format::UTF8_STRING, b"smb://server/share/a.png"),
     ]);
     assert_eq!(clipboard(&fake).read().unwrap(), None);
+}
+
+#[test]
+fn files_win_over_an_image_offered_beside_them() {
+    let png = image().unwrap().to_png().unwrap();
+    let fake = Fake::holding(&[
+        (format::URI_LIST, b"file:///tmp/a.png"),
+        (format::PNG, &png),
+    ]);
+    assert_eq!(
+        clipboard(&fake).read().unwrap(),
+        Some(ClipboardData::Files(vec![PathBuf::from("/tmp/a.png")]))
+    );
+}
+
+#[test]
+fn file_uris_escape_reserved_bytes() {
+    assert_eq!(
+        file_uri(Path::new("/a b/c?d#e%f")).unwrap(),
+        "file:///a%20b/c%3Fd%23e%25f"
+    );
+    assert_eq!(
+        files_of("copy\nfile:///a%20b/c%3Fd%23e%25f"),
+        [PathBuf::from("/a b/c?d#e%f")]
+    );
 }
 
 #[test]
@@ -200,12 +306,14 @@ fn a_copied_link_reads_as_text() {
 }
 
 #[test]
-fn writing_files_is_unsupported_and_leaves_the_clipboard() {
+fn writing_no_files_or_a_relative_path_is_bad_params_and_leaves_the_clipboard() {
     let fake = Fake::holding(&[(format::UTF8_STRING, b"keep")]);
-    let err = clipboard(&fake)
-        .write(ClipboardData::Files(vec![PathBuf::from("/tmp/a.png")]))
-        .unwrap_err();
-    assert_eq!(err.code, ErrorCode::Unsupported);
+    for files in [vec![], vec![PathBuf::from("shot.png")]] {
+        let err = clipboard(&fake)
+            .write(ClipboardData::Files(files))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadParams);
+    }
     assert_eq!(fake.offers()[format::UTF8_STRING], b"keep");
 }
 
@@ -319,6 +427,19 @@ fn choose_prefers_png_then_utf8() {
         Some(format::PNG)
     );
     assert_eq!(choose(&names(&[format::STRING])), Some(format::STRING));
+    // A copied link is text; a list alone or a GNOME file copy is files.
+    assert_eq!(
+        choose(&names(&[format::URI_LIST, format::UTF8_STRING])),
+        Some(format::UTF8_STRING)
+    );
+    assert_eq!(
+        choose(&names(&[format::URI_LIST, format::PNG])),
+        Some(format::URI_LIST)
+    );
+    assert_eq!(
+        choose(&names(&[format::UTF8_STRING, format::GNOME_FILES])),
+        Some(format::GNOME_FILES)
+    );
 }
 
 #[test]

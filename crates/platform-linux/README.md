@@ -10,10 +10,12 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 | `pick_color` | `PortalSampler` (`ColorSampler` on the PickColor portal). |
 | `settings` | `PortalAppearance` (`Appearance` on the Settings portal), cached and kept current by the change signal over a `SettingsBackend` seam, with `DesktopSettings`, the real one. |
 | `file_chooser` | `PortalFileChooser` (`FileChooser` on the FileChooser portal) over a `FileChooserBackend` seam, with `DesktopFileChooser`, the real one. |
+| `launcher` | `LinuxLauncher` (`Launcher`): `run`, the upload command through `/bin/sh` with a timeout and output cap, and "Open with..." over the `Opener` seam, with `DesktopOpener` (the OpenURI portal) the real one. |
 
 `shade_platform_linux::platform()` builds the Linux `Platform`: the portals (Screenshot,
-PickColor, Settings, FileChooser) and the X11 clipboard, with `Fixture` services for what is
-not built yet (shortcuts, tray, notifier, single instance). Building it touches no desktop; each service
+PickColor, Settings, FileChooser), the X11 clipboard and the launcher, with `Fixture` services
+for what is not built yet (shortcuts, tray, notifier, single instance). Building it touches no
+desktop; each service
 connects when first called.
 
 ## Portals
@@ -103,12 +105,17 @@ tested with a fake selection and no display (`tests/platform-linux/clipboard.rs`
 `X11Clipboard` is `LinuxClipboard<X11Selection>`, the real one.
 
 - **Write.** Text is offered as `UTF8_STRING` and `text/plain;charset=utf-8`, plus `text/plain`
-  and `STRING` when it is ASCII. An image is offered as `image/png`. `Files` answers
-  `unsupported` until M3.3.
-- **Read.** An image when `image/png` is on offer, else text (UTF-8 names first, then
-  `text/plain`, then Latin-1 `STRING`). A GNOME file manager copy
-  (`x-special/gnome-copied-files` on offer) reads as `None` until M3.3 reads `Files`; a copied
-  link (`text/uri-list` with text) reads as text.
+  and `STRING` when it is ASCII. An image is offered as `image/png`. `Files` are offered as
+  `x-special/gnome-copied-files` (`copy`, then one `file://` URI per line, what Nautilus
+  pastes), `text/uri-list` (CRLF lines) and their paths as UTF-8 text, one per line. Paths must
+  be absolute; no files or a relative path is `bad_params`. URIs escape every byte outside
+  `A-Z a-z 0-9 / - . _ ~` as `%XX`.
+- **Read.** Files when `x-special/gnome-copied-files` is on offer, or `text/uri-list` with no
+  text beside it; else an image when `image/png` is on offer; else text (UTF-8 names first,
+  then `text/plain`, then Latin-1 `STRING`). A copied link (`text/uri-list` with text) reads as
+  text. Only local files are kept (`file:///p` and `file://localhost/p`, `%XX` decoded);
+  comments, remote URIs (`sftp://`, `smb://`) and broken escapes are skipped, and a file copy
+  with no local file reads as `None`.
 - **Caps.** At most `MAX_BYTES` (a `MAX_PIXELS` image stored raw, plus 1 MiB) is read; the size
   is checked before the data is fetched. A PNG over `MAX_PIXELS`, a broken PNG or data that is
   not a PNG fail with `io`.
@@ -144,5 +151,24 @@ Mutter stalls a Wayland paste when an `INCR` chunk arrives while that paste is w
 (it drops the pending read). With BIG-REQUESTS, Shade uses `INCR` only for data over about
 16 MB, so only a Wayland paste of something that large can still stall while Shade owns the
 clipboard. Mutter's own copy reads every size correctly, and Shade reads `INCR` from Mutter.
+
+## Launcher
+
+- **Upload command.** `run(cmdline, file, timeout, max_output)` runs `/bin/sh -c cmdline shade
+  file` with `SHADE_FILE` set, standard input from `/dev/null`, and the shell leading its own
+  process group. Standard output comes back as UTF-8 (bad bytes become U+FFFD). A non-zero
+  exit or a signal is `io` with up to `MAX_STDERR` (4 KiB) of standard error; the rest is
+  drained so a chatty command never blocks. Past the timeout, or once it prints more than the
+  cap, the whole group is killed (`/bin/sh`'s `kill` builtin with `-<pgid>`, since the crate
+  forbids `unsafe` and so has no `libc`) and the call is `io`. A background job that keeps
+  standard output open counts as still running; one that keeps only standard error open does
+  not delay the answer (at most 200 ms) and its group is killed. A job that closes or
+  redirects both streams is left running. An empty command line is `bad_params`. `LinuxLauncher` uses `RUN_TIMEOUT` and
+  `MAX_RUN_OUTPUT` unless built `with_limits`.
+- **Open with.** The file must exist (else `io`). `DesktopOpener` opens it and passes the file
+  descriptor to OpenURI's `OpenFile` with `ask` set, so GNOME always shows its app chooser over
+  the window set with `set_parent`. Errors map like every portal: dismissed is `cancelled`,
+  refused `permission_denied`, no portal `unsupported`, anything else `io`. The tests use a
+  fake `Opener` (`tests/platform-linux/launcher.rs`) and run only scripted `sh` commands.
 
 Test it alone with `cargo test -p shade-platform-linux`. No display or session bus is needed.

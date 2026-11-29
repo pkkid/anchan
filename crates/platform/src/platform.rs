@@ -4,8 +4,8 @@ use std::fmt;
 
 use crate::fixture::Fixture;
 use crate::traits::{
-    Appearance, Clipboard, ColorSampler, FileChooser, Instance, Notifier, ScreenSource, Shortcuts,
-    Tray,
+    Appearance, Clipboard, ColorSampler, FileChooser, Instance, Launcher, Notifier, ScreenSource,
+    Shortcuts, Tray,
 };
 
 /// The desktop services a session uses, each behind its trait. A backend crate
@@ -23,6 +23,7 @@ pub struct Platform {
     appearance: Box<dyn Appearance>,
     files: Box<dyn FileChooser>,
     instance: Box<dyn Instance>,
+    launcher: Box<dyn Launcher>,
 }
 
 impl fmt::Debug for Platform {
@@ -63,7 +64,9 @@ pub struct Services {
 }
 
 impl Platform {
-    /// A platform named `name` (for logs and `app.about`) over the given services.
+    /// A platform named `name` (for logs and `app.about`) over the given services. The
+    /// launcher starts as a fresh [`Fixture`] (it runs no commands); set a real one with
+    /// [`Platform::with_launcher`].
     pub fn new(name: impl Into<String>, services: Services) -> Platform {
         Platform {
             name: name.into(),
@@ -76,7 +79,14 @@ impl Platform {
             appearance: services.appearance,
             files: services.files,
             instance: services.instance,
+            launcher: Box::new(Fixture::new()),
         }
+    }
+
+    /// The same platform with `launcher` running commands and "Open with...".
+    pub fn with_launcher(mut self, launcher: Box<dyn Launcher>) -> Platform {
+        self.launcher = launcher;
+        self
     }
 
     /// Every service served by clones of one [`Fixture`]. Keep another clone to script it.
@@ -95,6 +105,7 @@ impl Platform {
                 instance: Box::new(fixture.clone()),
             },
         )
+        .with_launcher(Box::new(fixture.clone()))
     }
 
     /// The backend's name, such as `"fixture"` or `"linux"`.
@@ -145,5 +156,10 @@ impl Platform {
     /// Single instance and request forwarding.
     pub fn instance(&mut self) -> &mut dyn Instance {
         self.instance.as_mut()
+    }
+
+    /// The upload command and "Open with...".
+    pub fn launcher(&mut self) -> &mut dyn Launcher {
+        self.launcher.as_mut()
     }
 }
