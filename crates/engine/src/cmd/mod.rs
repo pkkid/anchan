@@ -19,6 +19,7 @@ areas! {
     app,
     pick,
     palette,
+    settings,
 }
 
 /// Every built-in command, area by area.

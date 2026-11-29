@@ -11,9 +11,11 @@ pub mod envelope;
 pub mod history;
 pub mod registry;
 pub mod session;
+pub mod settings;
 pub mod spec;
 
 pub use envelope::{Envelope, Failure};
 pub use registry::Registry;
 pub use session::Session;
+pub use settings::Settings;
 pub use spec::{CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, ParamsSpec};

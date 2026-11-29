@@ -27,27 +27,43 @@ UI.
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
-| `settings.get` | Get setting | `{ key? }` | Q | H | planned |
-| `settings.set` | Set setting | `{ key, value }` | W | H | planned |
-| `settings.reset` | Reset setting | `{ key }` | W | H | planned |
+| `settings.get` | Get setting | `{ key? }` | Q | H | available |
+| `settings.set` | Set setting | `{ key, value }` | W | H | available |
+| `settings.reset` | Reset setting | `{ key }` | W | H | available |
 
-Keys include:
+`settings.get` without a key lists every setting. Each entry is
+`{ key, value, default, is_default, accepts }`, where `accepts` describes the type (`bool`,
+`choice` with `values`, `text` with `max`, `int` with `min`/`max`, `list` with `values`/`max`).
+`settings.set` and `settings.reset` return `{ key, value, previous }`, so a change is undone by
+setting `previous` again; settings have no undo stack of their own. `settings.reset` resets one
+key to its default and is not Destructive. An unknown key is `not_found`, a value of the wrong
+type is `bad_params`.
 
-| Key | Values |
-|---|---|
-| `general.background` | bool |
-| `general.tray` | bool |
-| `general.autostart` | bool |
-| `general.style` | system \| light \| dark |
-| `snap.after_capture.copy` | |
-| `snap.after_capture.save` | |
-| `snap.after_capture.open_editor` | |
-| `snap.close_behaviour` | ask \| copy-close \| close |
-| `snap.default_look` | |
-| `snap.upload_command` | |
-| `pick.after_pick` | copy-show \| copy \| show |
-| `pick.starred_formats` | |
-| `ruler.*` | |
+Settings live in `settings.toml` in the config dir (`[general] style = "dark"`). Keys Shade does
+not know, comments and layout are kept when it saves. A stored value of the wrong type reads as
+the default. A file that is not valid TOML reads as defaults (`settings.get` reports a
+`problem`) and is never overwritten, so changes fail with `io` until it is fixed.
+
+| Key | Values | Default |
+|---|---|---|
+| `general.background` | bool | false |
+| `general.tray` | bool | true |
+| `general.autostart` | bool | false |
+| `general.style` | system \| light \| dark | system |
+| `snap.after_capture.copy` | bool | true |
+| `snap.after_capture.save` | bool | false |
+| `snap.after_capture.open_editor` | bool | true |
+| `snap.close_behaviour` | ask \| copy-close \| close | ask |
+| `snap.default_look` | text: a Look name, empty for none | "" |
+| `snap.upload_command` | text: a command line, empty for none | "" |
+| `pick.after_pick` | copy-show \| copy \| show | copy-show |
+| `pick.starred_formats` | list of up to 3 distinct: hex, rgb, rgb-percent, rgb-float, hsl, hsv, oklch, cmyk | [hex, rgb, hsl] |
+| `ruler.orientation` | horizontal \| vertical | horizontal |
+| `ruler.length` | int 16 to 16384 (px) | 600 |
+| `ruler.thickness` | int 16 to 256 (px) | 40 |
+| `ruler.preset` | paper \| ink \| highlighter \| glass | paper |
+
+More keys (per-tool styles, ruler colors and position) arrive with the features that use them.
 
 ## snap
 
