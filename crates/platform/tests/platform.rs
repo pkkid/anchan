@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use shade_core::{Color, ErrorCode, PixelRect, ScaleFactor};
 use shade_platform::{
-    CaptureMode, CaptureRequest, ClipboardData, Fixture, Notification, Platform, RgbaImage,
-    Shortcut, TrayItem, TrayMenu,
+    CaptureMode, CaptureRequest, ClipboardData, ColorScheme, FileFilter, FileRequest, Fixture,
+    InstanceRequest, Notification, Platform, RgbaImage, Role, Service, Shortcut, TrayItem,
+    TrayMenu,
 };
 
 #[cfg(test)]
@@ -193,4 +194,181 @@ fn platform_is_send() {
     fn send<T: Send>() {}
     send::<Platform>();
     send::<Fixture>();
+}
+
+#[test]
+fn appearance_reports_the_scripted_scheme_and_accent() {
+    let fx = Fixture::new();
+    let mut p = Platform::fixture(&fx);
+    assert_eq!(
+        p.appearance().color_scheme().unwrap(),
+        ColorScheme::NoPreference
+    );
+    assert_eq!(p.appearance().accent().unwrap(), None);
+    let blue = Color::from_rgba8(53, 132, 228, 255);
+    fx.set_appearance(ColorScheme::Dark, Some(blue));
+    assert_eq!(p.appearance().color_scheme().unwrap(), ColorScheme::Dark);
+    assert_eq!(p.appearance().accent().unwrap(), Some(blue));
+}
+
+fn file_request() -> FileRequest {
+    FileRequest {
+        title: "Export palette".into(),
+        filters: vec![FileFilter {
+            name: "GIMP palette".into(),
+            patterns: vec!["*.gpl".into()],
+        }],
+        suggested_name: Some("Blues.gpl".into()),
+    }
+}
+
+#[test]
+fn file_chooser_answers_the_scripted_path_or_cancelled() {
+    let fx = Fixture::new();
+    let mut p = Platform::fixture(&fx);
+    // Nothing scripted: the user dismissed the dialog.
+    let err = p.files().open(file_request()).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+    let path = PathBuf::from("/home/me/Blues.gpl");
+    fx.set_chosen_file(Some(path.clone()));
+    assert_eq!(p.files().save(file_request()).unwrap(), path);
+    assert_eq!(p.files().open(FileRequest::default()).unwrap(), path);
+    assert_eq!(
+        fx.file_requests(),
+        [file_request(), file_request(), FileRequest::default()]
+    );
+}
+
+#[test]
+fn fail_next_scripts_one_failure_per_call() {
+    let fx = Fixture::with_screen(screen());
+    fx.set_chosen_file(Some(PathBuf::from("/tmp/x.png")));
+    let mut p = Platform::fixture(&fx);
+    fx.fail_next(Service::Screen, ErrorCode::Cancelled);
+    fx.fail_next(Service::Sampler, ErrorCode::Cancelled);
+    fx.fail_next(Service::Files, ErrorCode::Cancelled);
+    fx.fail_next(Service::Files, ErrorCode::PermissionDenied);
+    let err = p.screen().capture(req(CaptureMode::Area)).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+    assert!(err.message.contains("scripted"), "{}", err.message);
+    assert_eq!(p.sampler().pick().unwrap_err().code, ErrorCode::Cancelled);
+    assert_eq!(
+        p.files().open(file_request()).unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+    assert_eq!(
+        p.files().save(file_request()).unwrap_err().code,
+        ErrorCode::PermissionDenied
+    );
+    // Each failure fires once; then the services work again.
+    assert!(p.screen().capture(req(CaptureMode::Area)).is_ok());
+    assert!(p.sampler().pick().is_ok());
+    assert!(p.files().open(file_request()).is_ok());
+    // Scripted requests that failed are not recorded as shown dialogs.
+    assert_eq!(fx.file_requests().len(), 1);
+}
+
+#[test]
+fn fail_next_covers_every_service() {
+    let fx = Fixture::new();
+    let mut p = Platform::fixture(&fx);
+    let code = ErrorCode::PermissionDenied;
+    for service in [
+        Service::Clipboard,
+        Service::Clipboard,
+        Service::Shortcuts,
+        Service::Shortcuts,
+        Service::Tray,
+        Service::Tray,
+        Service::Notifier,
+        Service::Appearance,
+        Service::Appearance,
+        Service::Instance,
+        Service::Instance,
+    ] {
+        fx.fail_next(service, code);
+    }
+    let shortcut = Shortcut {
+        command: "pick.sample".into(),
+        accel: "<Super>p".into(),
+    };
+    let note = Notification {
+        title: "t".into(),
+        body: "b".into(),
+    };
+    let request = InstanceRequest {
+        id: "app.about".into(),
+        params: "{}".into(),
+    };
+    assert_eq!(p.clipboard().read().unwrap_err().code, code);
+    let text = ClipboardData::Text("x".into());
+    assert_eq!(p.clipboard().write(text).unwrap_err().code, code);
+    assert_eq!(p.shortcuts().bind(shortcut).unwrap_err().code, code);
+    assert_eq!(p.shortcuts().unbind("pick.sample").unwrap_err().code, code);
+    assert_eq!(p.tray().show(TrayMenu::default()).unwrap_err().code, code);
+    assert_eq!(p.tray().hide().unwrap_err().code, code);
+    assert_eq!(p.notifier().notify(note).unwrap_err().code, code);
+    assert_eq!(p.appearance().color_scheme().unwrap_err().code, code);
+    assert_eq!(p.appearance().accent().unwrap_err().code, code);
+    assert_eq!(p.instance().acquire().unwrap_err().code, code);
+    assert_eq!(p.instance().forward(request).unwrap_err().code, code);
+    // A failed forward queued nothing.
+    assert!(p.instance().take_requests().is_empty());
+    assert!(p.clipboard().read().is_ok());
+    assert_eq!(fx.notifications(), []);
+}
+
+#[test]
+fn the_first_instance_is_primary_and_later_ones_forward_to_it() {
+    let fx = Fixture::new();
+    let mut primary = Platform::fixture(&fx);
+    let mut second = Platform::fixture(&fx);
+    assert_eq!(primary.instance().acquire().unwrap(), Role::Primary);
+    assert_eq!(second.instance().acquire().unwrap(), Role::Secondary);
+    assert!(primary.instance().take_requests().is_empty());
+
+    let request = InstanceRequest {
+        id: "pick.sample".into(),
+        params: r#"{"multi":false}"#.into(),
+    };
+    let sent = request.clone();
+    let waiting = std::thread::spawn(move || second.instance().forward(sent));
+    // The primary's frame loop: take queued requests and answer each.
+    let incoming = loop {
+        let mut taken = primary.instance().take_requests();
+        if let Some(one) = taken.pop() {
+            assert!(taken.is_empty());
+            break one;
+        }
+        std::thread::yield_now();
+    };
+    assert_eq!(incoming.request, request);
+    incoming.reply(r#"{"ok":true,"result":{}}"#.into());
+    let envelope = waiting.join().unwrap().unwrap();
+    assert_eq!(envelope, r#"{"ok":true,"result":{}}"#);
+}
+
+#[test]
+fn a_request_dropped_unanswered_fails_the_forward_with_io() {
+    let fx = Fixture::new();
+    fx.set_other_instance(true);
+    let mut p = Platform::fixture(&fx);
+    assert_eq!(p.instance().acquire().unwrap(), Role::Secondary);
+    let mut other = Platform::fixture(&fx);
+    let waiting = std::thread::spawn(move || {
+        other.instance().forward(InstanceRequest {
+            id: "app.quit".into(),
+            params: "{}".into(),
+        })
+    });
+    loop {
+        let taken = p.instance().take_requests();
+        if !taken.is_empty() {
+            drop(taken);
+            break;
+        }
+        std::thread::yield_now();
+    }
+    let err = waiting.join().unwrap().unwrap_err();
+    assert_eq!(err.code, ErrorCode::Io);
 }
