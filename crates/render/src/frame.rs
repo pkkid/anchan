@@ -668,31 +668,30 @@ fn box_pass(data: &[u8], tmp: &mut [u8], w: usize, h: usize, r: usize, horizonta
     }
 }
 
-/// Draws the blurred shadow of the content box.
-/// Fails with `bad_params` when the blur buffer (the shadow's reach, clipped to the output plus
-/// a halo) would be over [`MAX_SHADOW_PIXELS`].
-pub(crate) fn draw_shadow(
-    out: &mut Pixmap,
+/// The shadow's blur region in output pixels for an output of `size`: its rect, box blur
+/// radius, and `(left, top, right, bottom)` of the buffer. `None` when there is no shadow.
+/// Fails with `bad_params` when the buffer (the shadow's reach, clipped to the output plus a
+/// halo) would be over [`MAX_SHADOW_PIXELS`]. The render calls this before allocating.
+pub(crate) fn shadow_region(
     frame: &Frame<'_>,
     layout: &Layout,
     scale: f64,
-) -> Result<(), Error> {
+    size: (u32, u32),
+) -> Result<Option<(Rect, usize, [f32; 4])>, Error> {
     let s = frame.shadow;
     if s.size <= 0.0 || s.opacity <= 0.0 {
-        return Ok(());
+        return Ok(None);
     }
     let to_out = layout.canvas_to_output(scale);
-    let Some(rect) = out_rect(layout.content, to_out) else {
-        return Ok(());
-    };
-    let Some(rect) = rect.transform(Transform::from_translate(0.0, (s.offset * scale) as f32))
+    let Some(rect) = out_rect(layout.content, to_out)
+        .and_then(|r| r.transform(Transform::from_translate(0.0, (s.offset * scale) as f32)))
     else {
-        return Ok(());
+        return Ok(None);
     };
     let spread = (s.size * scale).max(1.0);
     let box_r = ((spread / 3.0).round() as usize).max(1);
     let margin = (3 * box_r + 2) as f32;
-    let (ow, oh) = (out.width() as f32, out.height() as f32);
+    let (ow, oh) = (size.0 as f32, size.1 as f32);
     // Blur over the output plus a halo, so shadow outside an export crop still bleeds in and a
     // crop matches the same part of the full render.
     let l = (rect.left() - margin).floor().max(-margin);
@@ -700,13 +699,29 @@ pub(crate) fn draw_shadow(
     let r = (rect.right() + margin).ceil().min(ow + margin);
     let b = (rect.bottom() + margin).ceil().min(oh + margin);
     if r <= l || b <= t {
-        return Ok(());
+        return Ok(None);
     }
     if f64::from(r - l) * f64::from(b - t) > MAX_SHADOW_PIXELS as f64 {
         return Err(Error::bad_params(format!(
             "the frame shadow would need over {MAX_SHADOW_PIXELS} px; use a smaller shadow or scale"
         )));
     }
+    Ok(Some((rect, box_r, [l, t, r, b])))
+}
+
+/// Draws the blurred shadow of the content box. See [`shadow_region`] for its limit.
+pub(crate) fn draw_shadow(
+    out: &mut Pixmap,
+    frame: &Frame<'_>,
+    layout: &Layout,
+    scale: f64,
+) -> Result<(), Error> {
+    let s = frame.shadow;
+    let Some((rect, box_r, [l, t, r, b])) =
+        shadow_region(frame, layout, scale, (out.width(), out.height()))?
+    else {
+        return Ok(());
+    };
     let (rw, rh) = ((r - l) as u32, (b - t) as u32);
     let Some(mut mask) = Mask::new(rw, rh) else {
         return Ok(());

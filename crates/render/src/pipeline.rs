@@ -159,6 +159,7 @@ impl Renderer {
     pub fn render_pixmap(&mut self, scene: &Scene<'_>, scale: f64) -> Result<Pixmap, Error> {
         let layout = Renderer::layout(scene)?;
         let (w, h) = output_size(&layout, scale)?;
+        frame::shadow_region(scene.frame, &layout, scale, (w, h))?;
         let mut out =
             Pixmap::new(w, h).ok_or_else(|| Error::bad_params("the render size is not valid"))?;
         let source = to_pixmap(scene.source)?;
