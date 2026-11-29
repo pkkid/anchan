@@ -261,3 +261,43 @@ fn unknown_scripts_fall_back_without_panicking() {
         2.0,
     );
 }
+
+#[test]
+fn right_to_left_lines_stay_inside_the_box() {
+    let mut engine = TextEngine::new();
+    let ink_span = |p: &Pixmap| {
+        let xs: Vec<u32> = p
+            .pixels()
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.alpha() > 0)
+            .map(|(i, _)| i as u32 % p.width())
+            .collect();
+        (*xs.iter().min().unwrap(), *xs.iter().max().unwrap())
+    };
+    let mut spans = Vec::new();
+    for align in [Align::Left, Align::Center, Align::Right] {
+        let mut p = Pixmap::new(300, 40).unwrap();
+        let s = TextStyle { align, ..style() };
+        draw(
+            &mut engine,
+            &mut p,
+            "\u{0645}\u{0631}\u{062d}\u{0628}\u{0627}",
+            &s,
+            Some(200.0),
+            50.0,
+            5.0,
+        );
+        spans.push(ink_span(&p));
+    }
+    let (left, center, right) = (spans[0], spans[1], spans[2]);
+    assert!(
+        left.0 >= 50 && left.0 < 60,
+        "left starts at the box: {left:?}"
+    );
+    assert!(
+        right.1 <= 250 && right.1 > 240,
+        "right ends at the box: {right:?}"
+    );
+    assert!(center.0 > left.0 && center.1 < right.1, "{center:?}");
+}

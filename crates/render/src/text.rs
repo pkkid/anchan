@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use cosmic_text::fontdb::{Database, Source};
 use cosmic_text::{
-    Attrs, Buffer, Family as CtFamily, FontSystem, Metrics, Shaping, Style, SwashCache,
-    SwashContent, Weight, Wrap,
+    Align as CtAlign, Attrs, Buffer, Family as CtFamily, FontSystem, Metrics, Shaping, Style,
+    SwashCache, SwashContent, Weight, Wrap,
 };
 use shade_core::{Color, Error};
 use tiny_skia::{PixmapMut, PremultipliedColorU8};
@@ -194,7 +194,8 @@ impl TextEngine {
             } else {
                 Style::Normal
             });
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        // Lines are aligned in `draw`, so cosmic-text lays every line (RTL too) out flush left.
+        buffer.set_text(text, &attrs, Shaping::Advanced, Some(CtAlign::Left));
         buffer.shape_until_scroll(&mut self.fonts, false);
 
         let mut widest = 0.0f32;
@@ -249,23 +250,10 @@ impl TextEngine {
                             continue;
                         }
                         let i = (gy * w + gx) as usize;
-                        let src = match image.content {
-                            SwashContent::Mask => match image.data.get(i) {
-                                Some(&c) => [r, g, b, mul(a, c)],
-                                None => continue,
-                            },
-                            SwashContent::SubpixelMask | SwashContent::Color => {
-                                match image.data.get(i * 4..i * 4 + 4) {
-                                    Some(&[cr, cg, cb, ca])
-                                        if image.content == SwashContent::Color =>
-                                    {
-                                        [cr, cg, cb, mul(a, ca)]
-                                    }
-                                    Some(&[cr, cg, cb, _]) => [r, g, b, mul(a, cr.max(cg).max(cb))],
-                                    _ => continue,
-                                }
-                            }
+                        let Some(&coverage) = image.data.get(i) else {
+                            continue;
                         };
+                        let src = [r, g, b, mul(a, coverage)];
                         if let Some(dst) = pixels.get_mut((py * width + px) as usize) {
                             *dst = over(src, *dst);
                         }
