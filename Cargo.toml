@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 shade-color = { path = "crates/color" }
 shade-core = { path = "crates/core" }
+shade-doc = { path = "crates/doc" }
 shade-engine = { path = "crates/engine" }
 shade-fs = { path = "crates/fs" }
 shade-platform = { path = "crates/platform" }
@@ -22,6 +23,7 @@ shade-mcp = { path = "crates/mcp" }
 shade-ui-kit = { path = "crates/ui-kit" }
 base64 = "0.22"
 getrandom = "0.4"
+image-webp = "0.2"
 png = "0.18"
 # The UI stack (docs/architecture.md §2): wgpu renderer only (no glow), Wayland and X11, and
 # AccessKit. egui_kittest drives headless UI tests without its wgpu feature; tiny-skia
@@ -35,6 +37,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 proptest = { version = "1.11", default-features = false, features = ["std"] }
 sha2 = { version = "0.10", default-features = false }
+zune-core = "0.5"
+zune-jpeg = "0.5"
 toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }
 x11rb-protocol = { version = "0.13", default-features = false, features = ["std"] }
 

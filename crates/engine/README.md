@@ -12,6 +12,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `session` | `Session` and the execute contract. |
 | `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
 | `loupe` | `Loupe`: the eyedropper's frozen screen (`Session::loupe`) and the colors a multi-pick has collected. |
+| `snap` | `SnapState`: the Snap document (a `shade_doc::Document`), the file it came from, its format and dirty flag; `DocChange`, its step on the Doc stack (a whole-state swap, or one `shade_doc::Op` with its exact inverse); and the PNG, JPEG (zune-jpeg), WebP (image-webp) and `.shade` readers, capped before any pixels are allocated. |
 | `config` | `Config`, the one JSON config file (`shade.json`): sections, safe saves, backups. |
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `ruler` | The ruler's fields (its `ruler.*` settings), the presets, and `RulerDrag`, which groups a resize drag's `ruler.length.set` calls. |
@@ -19,7 +20,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
 | `view` | `WindowRequest` (`OpenTool`, `CloseTool`, `ShowWindowMenu`, `Toast`) and `Tool`: the window outbox commands push onto and the UI drains each frame with `Session::take_window_requests`. Without a window, pushes are dropped (there is no UI to act). |
 | `keymap` | `Keymap`: resolves `(Context, accel)` to a `Binding { id, params }` from each spec's `keys` plus the `EXTRA` table (bindings with params or in another context), context first, then global. Building fails on two bindings for one accel in one context. docs/commands.md (Keys) lists every binding. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library) and `cmd/ruler.rs`, and later `snap`. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library), `cmd/ruler.rs`, and `cmd/snap.rs` (the Snap engine core: capture, open, paste, new, inspect, undo, crop, rotate). |
 
 ## The execute contract
 
@@ -110,6 +111,16 @@ The Pick color is `session.pick()`, a `PickState`; only the `pick.*` edits chang
 records a `PickChange` with the whole state before and after. `pick.sample_image` reads the
 file with `shade_fs::read` and decodes it with `shade_platform::RgbaImage::from_png`, the PNG
 decoder the Fixture platform already uses, so the engine adds no image dependency.
+
+The Snap document is `session.snap()`, a `SnapState`. Capture, open, paste and new call
+`snap::replace`, which swaps the whole state and records the old one, so undo puts back even
+an unsaved document. Crop and rotate call `snap::apply` with a `shade_doc::Op`; the inverse
+`Document::apply` returns is what undo applies, so it is exact. Later Snap edits
+(annotations, frame) go through `snap::apply` too.
+
+The session has a clock, `session.clock()`. A new session holds a `ManualClock` at the epoch,
+so `snap.capture`'s `delay_ms` waits by moving it forward and takes no real time in tests and
+headless fixture runs; a real surface passes `Session::with_clock(Arc::new(SystemClock))`.
 
 The palettes are `palettes::Store::read(session.config())`, which also lists any palette it
 had to skip. The `palette.*` commands change them with `palettes::edit(session, |store| ...)`:

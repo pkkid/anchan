@@ -22,6 +22,7 @@ areas! {
     palette,
     settings,
     ruler,
+    snap,
 }
 
 /// Every built-in command, area by area.
