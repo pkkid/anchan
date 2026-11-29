@@ -10,7 +10,6 @@ publish.workspace = true
 
 [dependencies]
 shade-core.workspace = true
-png.workspace = true
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "shade-core"
-description = "Shared ids, geometry (f64, physical px plus scale factor), color types and errors."
+description = "Shared ids, geometry (f64, physical px plus scale factor), color types, the RGBA image type and errors."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+png.workspace = true
 schemars.workspace = true
 serde.workspace = true
 
