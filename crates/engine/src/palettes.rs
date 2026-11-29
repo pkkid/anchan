@@ -663,39 +663,64 @@ pub(crate) fn add_to_active(session: &mut Session, colors: &[Color]) -> Result<(
         store.write_into(map)?;
         Ok(ops)
     })?;
-    session.record(Box::new(PickedColors(ops)));
+    session.record(Box::new(PickedColors::new(ops)));
     Ok(())
 }
 
 /// A multi-pick's palette additions on the Pick undo stack. The palette library may have
-/// removed, moved or deleted those colors since (on its own stack), so undo and redo skip the
-/// ones that are gone instead of failing the Pick step.
+/// removed, moved or deleted those colors since (on its own stack), so undo skips the ones
+/// that are gone instead of failing the Pick step, and redo puts back only what undo took out.
 #[derive(Debug)]
-pub(crate) struct PickedColors(Vec<Op>);
+pub(crate) struct PickedColors {
+    ops: Vec<Op>,
+    /// Which ops are in effect now: undo and redo touch only these.
+    live: Vec<bool>,
+}
 
 impl PickedColors {
-    fn replay(session: &mut Session, ops: &[Op]) -> Result<()> {
+    fn new(ops: Vec<Op>) -> PickedColors {
+        let live = vec![true; ops.len()];
+        PickedColors { ops, live }
+    }
+
+    /// Applies the live ops (inverted for undo, newest first) and marks the ones whose
+    /// color or palette is gone as no longer live.
+    fn replay(&mut self, session: &mut Session, undo: bool) -> Result<()> {
+        let (ops, live) = (&self.ops, &mut self.live);
         session.config_mut().edit_section(SECTION, |map| {
             let mut store = Store::parse_strict(map)?;
-            for op in ops {
+            let mut order: Vec<usize> = (0..ops.len()).filter(|&i| live[i]).collect();
+            if undo {
+                order.reverse();
+            }
+            let mut gone = Vec::new();
+            for i in order {
+                let op = if undo {
+                    ops[i].inverse()
+                } else {
+                    ops[i].clone()
+                };
                 match op.apply(&mut store) {
-                    Err(e) if e.code == ErrorCode::NotFound => {}
+                    Err(e) if e.code == ErrorCode::NotFound => gone.push(i),
                     other => other?,
                 }
             }
-            store.write_into(map)
+            store.write_into(map)?;
+            for i in gone {
+                live[i] = false;
+            }
+            Ok(())
         })
     }
 }
 
 impl Change for PickedColors {
     fn undo(&mut self, session: &mut Session) -> Result<(), CmdError> {
-        let inverse: Vec<Op> = self.0.iter().rev().map(Op::inverse).collect();
-        PickedColors::replay(session, &inverse)
+        self.replay(session, true)
     }
 
     fn redo(&mut self, session: &mut Session) -> Result<(), CmdError> {
-        PickedColors::replay(session, &self.0)
+        self.replay(session, false)
     }
 }
 

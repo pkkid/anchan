@@ -394,5 +394,9 @@ fn pick_undo_survives_palette_edits_to_multi_picked_colors() {
     assert_eq!(hex(&s), "#3584E4");
     assert!(palette_hexes(&mut s, "Brand").is_empty());
     run(&mut s, "pick.redo", json!({}));
-    assert_eq!(palette_hexes(&mut s, "Brand").len(), 3);
+    assert_eq!(
+        palette_hexes(&mut s, "Brand"),
+        ["#FF0000", "#0000FF"],
+        "redo puts back only what undo took out"
+    );
 }
