@@ -11,6 +11,7 @@ use crate::envelope::Envelope;
 use crate::history::{self, Change, Undo};
 use crate::pick::PickState;
 use crate::registry::Registry;
+use crate::ruler::RulerDrag;
 use crate::settings::{Settings, SettingsMut};
 use crate::spec::{CmdError, Effect, Needs};
 use crate::view::{Outbox, WindowRequest};
@@ -30,6 +31,7 @@ pub struct Session {
     config: Config,
     pick: PickState,
     outbox: Outbox,
+    ruler: RulerDrag,
 }
 
 impl Session {
@@ -49,6 +51,7 @@ impl Session {
             config: Config::in_memory(),
             pick: PickState::default(),
             outbox: Outbox::default(),
+            ruler: RulerDrag::default(),
         }
     }
 
@@ -97,6 +100,11 @@ impl Session {
 
     pub(crate) fn pick_mut(&mut self) -> &mut PickState {
         &mut self.pick
+    }
+
+    /// The ruler resize drag in progress. The ruler's state itself is its `ruler.*` settings.
+    pub(crate) fn ruler_mut(&mut self) -> &mut RulerDrag {
+        &mut self.ruler
     }
 
     /// The commands this session runs.

@@ -20,6 +20,7 @@ areas! {
     pick,
     palette,
     settings,
+    ruler,
 }
 
 /// Every built-in command, area by area.
