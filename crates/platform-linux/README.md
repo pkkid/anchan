@@ -159,9 +159,10 @@ clipboard. Mutter's own copy reads every size correctly, and Shade reads `INCR` 
   process group. Standard output comes back as UTF-8 (bad bytes become U+FFFD). A non-zero
   exit or a signal is `io` with up to `MAX_STDERR` (4 KiB) of standard error; the rest is
   drained so a chatty command never blocks. Past the timeout, or once it prints more than the
-  cap, the whole group is killed with `kill -KILL -<pgid>` (no `libc`, since the crate forbids
-  `unsafe`) and the call is `io`. A background job that keeps standard output open counts as
-  still running. An empty command line is `bad_params`. `LinuxLauncher` uses `RUN_TIMEOUT` and
+  cap, the whole group is killed (`/bin/sh`'s `kill` builtin with `-<pgid>`, since the crate
+  forbids `unsafe` and so has no `libc`) and the call is `io`. A background job that keeps
+  standard output open counts as still running; one that keeps only standard error open does
+  not delay a success. An empty command line is `bad_params`. `LinuxLauncher` uses `RUN_TIMEOUT` and
   `MAX_RUN_OUTPUT` unless built `with_limits`.
 - **Open with.** The file must exist (else `io`). `DesktopOpener` opens it and passes the file
   descriptor to OpenURI's `OpenFile` with `ask` set, so GNOME always shows its app chooser over

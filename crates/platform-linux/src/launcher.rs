@@ -12,7 +12,7 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -179,7 +179,7 @@ pub fn run(
             stop(&mut child);
             return Err(failed(
                 &format!("did not finish within {}", seconds(timeout)),
-                &stderr_now(&err),
+                &err.written(),
             ));
         }
     };
@@ -187,28 +187,22 @@ pub fn run(
         stop(&mut child);
         return Err(failed(
             &format!("printed more than {max_output} bytes"),
-            &stderr_now(&err),
+            &err.written(),
         ));
     }
     let Some(status) = wait_until(&mut child, deadline)? else {
         stop(&mut child);
         return Err(failed(
             &format!("did not finish within {}", seconds(timeout)),
-            &stderr_now(&err),
+            &err.written(),
         ));
     };
-    // A background job that kept standard error open must not hold the answer.
-    let stderr = match err.recv_timeout(left(deadline)) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            kill_group(&child);
-            Vec::new()
-        }
-    };
     if status.success() {
+        // Standard error is only for a failure's message, so a background job that keeps it
+        // open does not hold the answer.
         Ok(String::from_utf8_lossy(&stdout).into_owned())
     } else {
-        Err(failed(&describe(status), &stderr))
+        Err(failed(&describe(status), &err.written()))
     }
 }
 
@@ -230,32 +224,46 @@ fn read_capped(
     rx
 }
 
-/// Reads all of `pipe` on a thread, keeping the first [`MAX_STDERR`] bytes.
-fn drain_stderr(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
-    let (tx, rx) = mpsc::channel();
+/// A command's standard error, read on a thread as it arrives.
+struct Stderr {
+    kept: Arc<Mutex<Vec<u8>>>,
+    done: mpsc::Receiver<()>,
+}
+
+impl Stderr {
+    /// What the command wrote so far, after giving the reader a moment to finish (the pipe
+    /// closes at once when the command exits or its group is killed).
+    fn written(&self) -> Vec<u8> {
+        // Waiting is only to catch the last bytes; a pipe held open elsewhere gives up.
+        let _ = self.done.recv_timeout(Duration::from_millis(200));
+        self.kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// Reads all of `pipe` on a thread, keeping the first [`MAX_STDERR`] bytes as they arrive.
+fn drain_stderr(mut pipe: impl Read + Send + 'static) -> Stderr {
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let (tx, done) = mpsc::channel();
+    let sink = Arc::clone(&kept);
     thread::spawn(move || {
-        let mut kept = Vec::new();
         let mut buf = [0u8; 4096];
         loop {
             match pipe.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    let mut kept = sink.lock().unwrap_or_else(PoisonError::into_inner);
                     let room = MAX_STDERR.saturating_sub(kept.len());
                     kept.extend_from_slice(buf.get(..n.min(room)).unwrap_or_default());
                 }
             }
         }
         // The caller may have given up on the command already.
-        let _ = tx.send(kept);
+        let _ = tx.send(());
     });
-    rx
-}
-
-/// Standard error written so far, for a command being stopped. Its group is killed first, so
-/// the pipe closes and the reader finishes promptly.
-fn stderr_now(err: &mpsc::Receiver<Vec<u8>>) -> Vec<u8> {
-    err.recv_timeout(Duration::from_millis(500))
-        .unwrap_or_default()
+    Stderr { kept, done }
 }
 
 /// Waits for the shell to exit, or `None` at the deadline.
@@ -281,12 +289,15 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// Sends `SIGKILL` to the process group the shell leads, with the `kill` utility, since this
-/// crate uses no `unsafe` and so no `libc`.
+/// Sends `SIGKILL` to the process group the shell leads. This crate uses no `unsafe` and so no
+/// `libc`, so the signal goes through the POSIX shell's own `kill` builtin (a negative pid
+/// names a group), at [`SHELL`]'s fixed path rather than a `kill` found on `PATH`.
 fn kill_group(child: &Child) {
-    // Best effort: a group that is already gone is fine.
-    let _ = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{}", child.id())])
+    // Best effort: a group that is already gone is fine, and the shell itself is killed
+    // directly by `stop` either way.
+    let _ = Command::new(SHELL)
+        .args(["-c", "kill -KILL -- \"-$1\"", "shade"])
+        .arg(child.id().to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

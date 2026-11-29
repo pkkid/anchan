@@ -225,3 +225,32 @@ fn open_with_maps_portal_failures_and_refuses_a_missing_file() {
     assert_eq!(err.code, ErrorCode::Io);
     assert!(l.opener().lock().calls.is_empty());
 }
+
+#[test]
+fn a_timeout_kills_the_commands_background_jobs() {
+    let dir = TempDir::new("m3.3-group").unwrap();
+    let pid_file = dir.path().join("pid");
+    let err = run(
+        r#"sleep 30 > /dev/null 2>&1 & echo $! > "$1"; wait"#,
+        &pid_file,
+        SHORT,
+        1024,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("did not finish"), "{}", err.message);
+    let pid = std::fs::read_to_string(&pid_file).unwrap();
+    let proc = PathBuf::from(format!("/proc/{}", pid.trim()));
+    // The killed job is reaped by init shortly after.
+    let gone = Instant::now() + Duration::from_secs(5);
+    while proc.exists() && Instant::now() < gone {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!proc.exists(), "background job {} survived", pid.trim());
+}
+
+#[test]
+fn a_background_job_holding_stderr_does_not_delay_a_success() {
+    let (out, elapsed) = run_short("sleep 2 > /dev/null & echo ok", 1024);
+    assert_eq!(out.unwrap(), "ok\n");
+    assert!(elapsed < SHORT, "{elapsed:?}");
+}
