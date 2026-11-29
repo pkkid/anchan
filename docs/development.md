@@ -60,7 +60,7 @@ The steps run in this order:
 |---|---|
 | `fmt` | `cargo fmt --all -- --check` |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
-| `test` | `cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored`) |
+| `test` | `SHADE_FULL_TESTS=1 cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored` and the variable) |
 | `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
 | `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
 | `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
@@ -97,7 +97,9 @@ is not a Shade workspace and the step skips it.
   `with_cases(..)` / `cases: ..` that is neither `shade_core::testing::proptest_cases()` nor a
   literal of at most 32.
 
-`proptest_cases()` gives 16 cases, or 1024 when `SHADE_FULL_TESTS=1`.
+`proptest_cases()` gives 16 cases, or 1024 when `SHADE_FULL_TESTS=1`. The full gate sets
+`SHADE_FULL_TESTS=1` for its test step, so every push runs the large count; `--quick` and a
+plain `cargo test` leave it unset and stay fast.
 
 ### Dependencies: `cargo xtask deps`
 
