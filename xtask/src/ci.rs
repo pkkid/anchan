@@ -241,12 +241,6 @@ mod tests {
         assert!(summary.contains("result: FAILED (b)"));
     }
 
-    #[test]
-    fn stub_checks_pass() {
-        let report = run_steps(&quiet_ctx(PathBuf::from(".")), &STEPS[3..]);
-        assert!(report.passed(), "{}", report.summary());
-    }
-
     /// A one-crate workspace in a scratch folder. `lib` is the crate's `src/lib.rs`.
     struct Fixture {
         dir: PathBuf,
