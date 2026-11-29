@@ -151,27 +151,48 @@ pub enum SizeSync {
     Resize(Vec2),
 }
 
-/// Compares the window's `actual` size (points) with the size it had `last` frame and the
-/// size the settings `want`. A size change since last frame is the compositor's (a resize
-/// drag), so its length is saved; otherwise a window that differs from the settings follows
-/// them.
-pub fn size_sync(geometry: &Geometry, last: Option<Vec2>, actual: Vec2, ppp: f32) -> SizeSync {
-    let want = geometry.size(ppp);
+/// What [`size_sync`] remembers between frames.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SizeState {
+    /// The window size last frame, in points.
+    pub last: Option<Vec2>,
+    /// The size last asked for with [`SizeSync::Resize`], so a compositor that keeps it
+    /// smaller is not asked again every frame.
+    pub asked: Option<Vec2>,
+    /// A resize was asked for and the window has not changed since: the next change is the
+    /// answer, not a drag.
+    pub pending: bool,
+    /// Counts the resize drags, so each one is its own `coalesce` key.
+    pub drags: u64,
+}
+
+/// Compares the window's `actual` size (points) with what `state` saw last frame and what
+/// the settings want. A change the app did not ask for is the compositor's (a resize drag), so
+/// its length is saved; otherwise a window that differs from the settings follows them, once
+/// per new size.
+pub fn size_sync(geometry: &Geometry, state: &mut SizeState, actual: Vec2, ppp: f32) -> SizeSync {
     let close = |a: Vec2, b: Vec2| (a - b).abs().max_elem() < 0.5;
-    if let Some(last) = last
-        && !close(last, actual)
-    {
+    let want = geometry.size(ppp);
+    let changed = state.last.is_some_and(|last| !close(last, actual));
+    state.last = Some(actual);
+    if changed {
+        if state.pending {
+            state.pending = false;
+            return SizeSync::Keep;
+        }
+        state.asked = None;
         let length = geometry.length_of(actual, ppp);
         if (length - geometry.length).abs() >= 1.0 {
             return SizeSync::Save(length.max(MIN_PX));
         }
         return SizeSync::Keep;
     }
-    if close(want, actual) {
-        SizeSync::Keep
-    } else {
-        SizeSync::Resize(want)
+    if close(want, actual) || state.asked.is_some_and(|asked| close(asked, want)) {
+        return SizeSync::Keep;
     }
+    state.asked = Some(want);
+    state.pending = true;
+    SizeSync::Resize(want)
 }
 
 /// Draws the ruler over `rect` and handles its pointer input.
@@ -179,9 +200,11 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
     let geometry = Geometry::read(cx.session());
     paint_background(ui, rect, cx);
     let ctx = ui.ctx().clone();
-    // Embedded viewports (the headless harness) report the host window's size, not theirs.
+    let size_id = Id::unique("shade-ruler-size");
+    let mut size = ctx.data(|d| d.get_temp::<SizeState>(size_id).unwrap_or_default());
+    // An embedded viewport (the headless harness) is not a window the compositor resizes.
     if !ctx.embed_viewports() {
-        sync_size(&ctx, &geometry, cx);
+        sync_size(&ctx, &geometry, &mut size, rect.size(), cx);
     }
 
     let body = part(ui, rect, "body", BODY_LABEL);
@@ -211,8 +234,12 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
         None
     };
     if let Some(grab) = grab {
+        if grab != Grab::Move {
+            size.drags += 1;
+        }
         ctx.send_viewport_cmd(grab.command(geometry.horizontal));
     }
+    ctx.data_mut(|d| d.insert_temp(size_id, size));
 
     let any = |f: fn(&Response) -> bool| [&body, &start, &end].into_iter().any(f);
     if any(|r| r.double_clicked()) {
@@ -241,24 +268,26 @@ fn paint_background(ui: &Ui, rect: Rect, cx: &Cx) {
 }
 
 /// Saves a compositor resize to `ruler.length`, or resizes the window to the settings.
-fn sync_size(ctx: &egui::Context, geometry: &Geometry, cx: &mut Cx) {
-    let id = Id::unique("shade-ruler-size");
-    let ppp = ctx.pixels_per_point();
-    let Some(actual) = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size()) else {
-        return;
-    };
-    let last = ctx.data(|d| d.get_temp::<Vec2>(id));
-    match size_sync(geometry, last, actual, ppp) {
+/// `actual` is the window's drawable size: Wayland gives no window position, so egui's
+/// `inner_rect` stays empty there.
+fn sync_size(
+    ctx: &egui::Context,
+    geometry: &Geometry,
+    state: &mut SizeState,
+    actual: Vec2,
+    cx: &mut Cx,
+) {
+    match size_sync(geometry, state, actual, ctx.pixels_per_point()) {
         SizeSync::Keep => {}
         SizeSync::Save(px) => {
+            let coalesce = format!("ruler-resize-{}", state.drags);
             let _ = cx.run(
                 "ruler.length.set",
-                json!({ "px": px as i64, "coalesce": "ruler-resize" }),
+                json!({ "px": px as i64, "coalesce": coalesce }),
             );
         }
         SizeSync::Resize(size) => ctx.send_viewport_cmd(ViewportCommand::InnerSize(size)),
     }
-    ctx.data_mut(|d| d.insert_temp(id, actual));
 }
 
 /// The start and far end grab areas of a ruler over `rect`.
@@ -336,32 +365,85 @@ mod tests {
     fn size_sync_saves_compositor_resizes_and_follows_settings() {
         let g = Geometry::default();
         let fits = Vec2::new(600.0, 40.0);
-        assert_eq!(size_sync(&g, None, fits, 1.0), SizeSync::Keep);
-        assert_eq!(size_sync(&g, Some(fits), fits, 1.0), SizeSync::Keep);
+        let mut state = SizeState::default();
+        assert_eq!(size_sync(&g, &mut state, fits, 1.0), SizeSync::Keep);
+        assert_eq!(size_sync(&g, &mut state, fits, 1.0), SizeSync::Keep);
         // The compositor made it longer: save the new length.
         let longer = Vec2::new(720.0, 40.0);
         assert_eq!(
-            size_sync(&g, Some(fits), longer, 1.0),
+            size_sync(&g, &mut state, longer, 1.0),
             SizeSync::Save(720.0)
         );
         // Once saved, the window and the settings agree again.
         let saved = Geometry { length: 720.0, ..g };
-        assert_eq!(size_sync(&saved, Some(longer), longer, 1.0), SizeSync::Keep);
+        assert_eq!(size_sync(&saved, &mut state, longer, 1.0), SizeSync::Keep);
+        // A resize that only changed the thickness saves nothing.
+        let thicker = Vec2::new(720.0, 60.0);
+        assert_eq!(size_sync(&saved, &mut state, thicker, 1.0), SizeSync::Keep);
         // A rotate changed the settings: the window follows.
         let rotated = Geometry {
             horizontal: false,
+            ..saved
+        };
+        let tall = Vec2::new(40.0, 720.0);
+        assert_eq!(
+            size_sync(&rotated, &mut state, thicker, 1.0),
+            SizeSync::Resize(tall)
+        );
+    }
+
+    #[test]
+    fn a_window_that_opened_at_the_wrong_scale_follows_without_saving() {
+        // At 2x the 600 px ruler opens 600 points wide and is shrunk to 300.
+        let g = Geometry::default();
+        let mut state = SizeState::default();
+        let opened = Vec2::new(600.0, 40.0);
+        let half = Vec2::new(300.0, 20.0);
+        assert_eq!(
+            size_sync(&g, &mut state, opened, 2.0),
+            SizeSync::Resize(half)
+        );
+        assert_eq!(size_sync(&g, &mut state, half, 2.0), SizeSync::Keep);
+        assert_eq!(size_sync(&g, &mut state, half, 2.0), SizeSync::Keep);
+    }
+
+    #[test]
+    fn a_constrained_resize_is_not_saved_or_asked_again() {
+        let g = Geometry::default();
+        let mut state = SizeState::default();
+        let fits = Vec2::new(600.0, 40.0);
+        assert_eq!(size_sync(&g, &mut state, fits, 1.0), SizeSync::Keep);
+        // The settings ask for a ruler longer than the screen; the compositor stops at 1920.
+        let long = Geometry {
+            length: 4000.0,
             ..g
         };
+        let want = Vec2::new(4000.0, 40.0);
         assert_eq!(
-            size_sync(&rotated, Some(fits), fits, 1.0),
-            SizeSync::Resize(Vec2::new(40.0, 600.0))
+            size_sync(&long, &mut state, fits, 1.0),
+            SizeSync::Resize(want)
         );
-        // The first frame of a window that opened at the wrong size follows the settings too.
-        assert_eq!(size_sync(&g, None, longer, 1.0), SizeSync::Resize(fits));
-        // A resize that only changed the thickness saves nothing.
+        let screen = Vec2::new(1920.0, 40.0);
         assert_eq!(
-            size_sync(&g, Some(fits), Vec2::new(600.0, 60.0), 1.0),
-            SizeSync::Keep
+            size_sync(&long, &mut state, screen, 1.0),
+            SizeSync::Keep,
+            "no save"
+        );
+        assert_eq!(
+            size_sync(&long, &mut state, screen, 1.0),
+            SizeSync::Keep,
+            "no re-ask"
+        );
+        // A later drag is the user's again and is saved.
+        let dragged = Vec2::new(1500.0, 40.0);
+        assert_eq!(
+            size_sync(&long, &mut state, dragged, 1.0),
+            SizeSync::Save(1500.0)
+        );
+        // And a new length after it is asked for even if it was asked before.
+        assert_eq!(
+            size_sync(&long, &mut state, dragged, 1.0),
+            SizeSync::Resize(want)
         );
     }
 
