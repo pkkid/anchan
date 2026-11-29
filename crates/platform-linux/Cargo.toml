@@ -16,8 +16,9 @@ x11rb-protocol.workspace = true
 
 # The portals. ashpd builds on Unix only; the whole workspace is built on Windows in CI.
 [target.'cfg(unix)'.dependencies]
-ashpd = { workspace = true, features = ["async-io", "screenshot"] }
+ashpd = { workspace = true, features = ["async-io", "file_chooser", "screenshot", "settings"] }
 async-io.workspace = true
+futures-lite.workspace = true
 zbus = { workspace = true, features = ["async-io"] }
 
 [lints]

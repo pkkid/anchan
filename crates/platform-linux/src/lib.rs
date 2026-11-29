@@ -4,11 +4,15 @@
 
 pub mod clipboard;
 #[cfg(unix)]
+pub mod file_chooser;
+#[cfg(unix)]
 pub mod pick_color;
 #[cfg(unix)]
 pub mod portal;
 #[cfg(unix)]
 pub mod screenshot;
+#[cfg(unix)]
+pub mod settings;
 
 pub use clipboard::{LinuxClipboard, Offer, Selection};
 #[cfg(unix)]
@@ -19,12 +23,18 @@ pub use pick_color::{LinuxSampler, PortalSampler};
 pub use portal::{DesktopPortal, Failure, Parent, PickColorCall, PortalBackend, ScreenshotCall};
 #[cfg(unix)]
 pub use screenshot::{LinuxScreen, PortalScreen};
+#[cfg(unix)]
+pub use file_chooser::{
+    DesktopFileChooser, FileChooserBackend, FileChooserCall, LinuxFileChooser, PortalFileChooser,
+};
+#[cfg(unix)]
+pub use settings::{DesktopSettings, LinuxAppearance, PortalAppearance, SettingsBackend};
 
 use shade_platform::{Fixture, Platform, Services};
 
-/// The Linux [`Platform`]: the Screenshot and PickColor portals and the X11 clipboard, with
-/// [`Fixture`] services for what is not built yet (shortcuts, tray, notifier, appearance, file
-/// chooser, single instance). Nothing touches the desktop until a service is called. Off
+/// The Linux [`Platform`]: the Screenshot, PickColor, Settings and FileChooser portals and the
+/// X11 clipboard, with [`Fixture`] services for what is not built yet (shortcuts, tray,
+/// notifier, single instance). Nothing touches the desktop until a service is called. Off
 /// Unix (only built there, never run) every service is a fixture.
 pub fn platform() -> Platform {
     let fixture = Fixture::new();
@@ -38,6 +48,14 @@ pub fn platform() -> Platform {
         Box::new(LinuxSampler::default()),
         Box::new(X11Clipboard::new()),
     );
+    #[cfg(unix)]
+    let (appearance, files): (
+        Box<dyn shade_platform::Appearance>,
+        Box<dyn shade_platform::FileChooser>,
+    ) = (
+        Box::new(LinuxAppearance::default()),
+        Box::new(LinuxFileChooser::default()),
+    );
     #[cfg(not(unix))]
     let (screen, sampler, clipboard): (
         Box<dyn shade_platform::ScreenSource>,
@@ -48,6 +66,11 @@ pub fn platform() -> Platform {
         Box::new(fixture.clone()),
         Box::new(fixture.clone()),
     );
+    #[cfg(not(unix))]
+    let (appearance, files): (
+        Box<dyn shade_platform::Appearance>,
+        Box<dyn shade_platform::FileChooser>,
+    ) = (Box::new(fixture.clone()), Box::new(fixture.clone()));
     Platform::new(
         "linux",
         Services {
@@ -57,8 +80,8 @@ pub fn platform() -> Platform {
             shortcuts: Box::new(fixture.clone()),
             tray: Box::new(fixture.clone()),
             notifier: Box::new(fixture.clone()),
-            appearance: Box::new(fixture.clone()),
-            files: Box::new(fixture.clone()),
+            appearance,
+            files,
             instance: Box::new(fixture),
         },
     )
