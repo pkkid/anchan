@@ -617,7 +617,7 @@ fn a_reopened_dialog_focuses_the_safe_default_again() {
 #[test]
 fn every_row_exposes_its_title_and_subtitle() {
     let t = tokens(Scheme::Dark);
-    let mut ui = TestUi::new(t, Vec2::new(400.0, 300.0), move |ui| {
+    let ui = TestUi::new(t, Vec2::new(400.0, 300.0), move |ui| {
         let mut on = false;
         Card::new(&t).show(ui, |card| {
             let _ = card.row(Row::new("Plain").subtitle("Just text"));
