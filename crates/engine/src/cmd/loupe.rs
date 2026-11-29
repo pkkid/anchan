@@ -134,17 +134,21 @@ fn commit(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let color = loupe.sample(p.x, p.y)?;
     if p.add {
         palettes::require_active(session.config())?;
-        let mut next = loupe.clone();
-        next.push(color)?;
-        let out = info(&next);
-        *session.loupe_mut() = Some(next);
+        let picks = match session.loupe_mut() {
+            Some(l) => {
+                l.push(color)?;
+                info(l)["picks"].take()
+            }
+            None => return Err(Disabled::new("The loupe is not open").into()),
+        };
         return Ok(json!({
             "open": true,
-            "picks": out["picks"],
+            "picks": picks,
             "color": session.pick().to_json(),
             "copied": null,
         }));
     }
+    let loupe = open_loupe(session)?;
     let mut picks = loupe.picks().to_vec();
     let add = !picks.is_empty();
     picks.push(color);

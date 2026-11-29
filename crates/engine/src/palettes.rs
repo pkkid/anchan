@@ -585,13 +585,20 @@ impl Change for PaletteChange {
     }
 }
 
-/// Adds a pick to "Picked today", making the palette on the first pick. Picks older than
-/// [`PICKED_TODAY_SECS`] are dropped, a pick equal to the newest color is not added twice,
-/// and at most [`PICKED_TODAY_MAX`] stay. Not on the undo stack: a pick is never lost.
-///
-/// The eyedropper (`pick.sample`, `pick.loupe.commit` and `pick.loupe.finish`) calls this for
-/// each color it picks; nothing else adds to it.
+/// Adds a pick to "Picked today". See [`record_picks`].
+#[cfg(test)]
 pub(crate) fn record_pick(session: &mut Session, color: Color, now: SystemTime) -> Result<()> {
+    record_picks(session, &[color], now)
+}
+
+/// Adds picks to "Picked today" in one config write, making the palette on the first pick.
+/// Picks older than [`PICKED_TODAY_SECS`] are dropped, a pick equal to the newest color is not
+/// added twice, and at most [`PICKED_TODAY_MAX`] stay. Not on the undo stack: a pick is never
+/// lost.
+///
+/// The eyedropper (`pick.sample`, `pick.loupe.commit` and `pick.loupe.finish`) calls this with
+/// the colors it picked; nothing else adds to it.
+pub(crate) fn record_picks(session: &mut Session, picks: &[Color], now: SystemTime) -> Result<()> {
     let now = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     session.config_mut().edit_section(SECTION, |map| {
         let mut store = Store::parse_strict(map)?;
@@ -616,10 +623,12 @@ pub(crate) fn record_pick(session: &mut Session, color: Color, now: SystemTime) 
                 .and_then(Value::as_u64)
                 .is_none_or(|t| t >= cutoff)
         });
-        if colors.last().map(|e| e.color) != Some(color) {
-            let mut entry = PaletteEntry::new(default_color_name(color), color);
-            entry.extra.insert(PICKED_AT.into(), json!(now));
-            colors.push(entry);
+        for &color in picks {
+            if colors.last().map(|e| e.color) != Some(color) {
+                let mut entry = PaletteEntry::new(default_color_name(color), color);
+                entry.extra.insert(PICKED_AT.into(), json!(now));
+                colors.push(entry);
+            }
         }
         let extra = colors.len().saturating_sub(PICKED_TODAY_MAX);
         colors.drain(..extra);
@@ -628,13 +637,17 @@ pub(crate) fn record_pick(session: &mut Session, color: Color, now: SystemTime) 
     })
 }
 
-/// Adds `colors` to the end of the active palette as one edit (a multi-pick). Each gets the
-/// nearest color name. `not_found` when there is no active palette.
+/// Adds `colors` to the end of the active palette in one config write (a multi-pick). Each
+/// gets the nearest color name. `not_found` when there is no active palette.
+///
+/// The step is recorded as a [`PickedColors`] on the running command's stack (the Pick stack),
+/// which tolerates palette edits made in between.
 pub(crate) fn add_to_active(session: &mut Session, colors: &[Color]) -> Result<()> {
     if colors.is_empty() {
         return Ok(());
     }
-    edit(session, |store| {
+    let ops = session.config_mut().edit_section(SECTION, |map| {
+        let mut store = Store::parse_strict(map)?;
         let target = store.named_or_active(None)?;
         let (id, start) = (target.id, target.palette.colors.len());
         let ops: Vec<Op> = colors
@@ -647,8 +660,43 @@ pub(crate) fn add_to_active(session: &mut Session, colors: &[Color]) -> Result<(
             })
             .collect();
         store.apply_all(&ops)?;
-        Ok((ops, ()))
-    })
+        store.write_into(map)?;
+        Ok(ops)
+    })?;
+    session.record(Box::new(PickedColors(ops)));
+    Ok(())
+}
+
+/// A multi-pick's palette additions on the Pick undo stack. The palette library may have
+/// removed, moved or deleted those colors since (on its own stack), so undo and redo skip the
+/// ones that are gone instead of failing the Pick step.
+#[derive(Debug)]
+pub(crate) struct PickedColors(Vec<Op>);
+
+impl PickedColors {
+    fn replay(session: &mut Session, ops: &[Op]) -> Result<()> {
+        session.config_mut().edit_section(SECTION, |map| {
+            let mut store = Store::parse_strict(map)?;
+            for op in ops {
+                match op.apply(&mut store) {
+                    Err(e) if e.code == ErrorCode::NotFound => {}
+                    other => other?,
+                }
+            }
+            store.write_into(map)
+        })
+    }
+}
+
+impl Change for PickedColors {
+    fn undo(&mut self, session: &mut Session) -> Result<(), CmdError> {
+        let inverse: Vec<Op> = self.0.iter().rev().map(Op::inverse).collect();
+        PickedColors::replay(session, &inverse)
+    }
+
+    fn redo(&mut self, session: &mut Session) -> Result<(), CmdError> {
+        PickedColors::replay(session, &self.0)
+    }
 }
 
 /// `not_found` unless there is an active palette for a multi-pick to fill.

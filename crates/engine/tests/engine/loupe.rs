@@ -367,3 +367,32 @@ fn sample_multi_picks_until_cancelled_into_the_active_palette() {
     );
     assert_eq!(palette_hexes(&mut s, "Brand").len(), 2);
 }
+
+#[test]
+fn pick_undo_survives_palette_edits_to_multi_picked_colors() {
+    let fx = Fixture::with_screen(screen());
+    let mut s = session(&fx);
+    run(&mut s, "palette.create", json!({ "name": "Brand" }));
+    run(&mut s, "pick.loupe.open", json!({}));
+    for x in [0, 1, 2] {
+        run(
+            &mut s,
+            "pick.loupe.commit",
+            json!({ "x": x, "y": 0, "add": true }),
+        );
+    }
+    run(&mut s, "pick.loupe.finish", json!({}));
+    // The palette library removes the green one on its own stack.
+    run(
+        &mut s,
+        "palette.color.remove",
+        json!({ "palette": "Brand", "index": 1 }),
+    );
+    assert_eq!(palette_hexes(&mut s, "Brand"), ["#FF0000", "#0000FF"]);
+
+    run(&mut s, "pick.undo", json!({}));
+    assert_eq!(hex(&s), "#3584E4");
+    assert!(palette_hexes(&mut s, "Brand").is_empty());
+    run(&mut s, "pick.redo", json!({}));
+    assert_eq!(palette_hexes(&mut s, "Brand").len(), 3);
+}

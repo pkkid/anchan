@@ -732,10 +732,7 @@ pub(crate) fn finish_picks(
     } else {
         Value::Null
     };
-    let now = SystemTime::now();
-    for &color in picks {
-        palettes::record_pick(session, color, now)?;
-    }
+    palettes::record_picks(session, picks, SystemTime::now())?;
     let model = session.pick().current().model();
     apply(session, ModelColor::from_color(model, last), None)?;
     if after.ends_with("show") {
