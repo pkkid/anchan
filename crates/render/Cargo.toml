@@ -1,0 +1,12 @@
+[package]
+name = "shade-render"
+description = "The CPU renderer that turns a Snap document into RGBA for export, clipboard, CLI and thumbnails."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
