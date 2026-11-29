@@ -13,8 +13,9 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
 | `config` | `Config`, the one JSON config file (`shade.json`): sections, safe saves, backups. |
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
+| `palettes` | The palette store in the `palettes` section: `Store` (palettes, ids, the active palette, "Picked today"), its reversible `Op`s and `PaletteChange`, their undo step. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/settings.rs`, `cmd/pick.rs` (the headless Pick commands) and `cmd/palette.rs` (undo and redo so far), and later `snap`, `ruler`. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/settings.rs`, `cmd/pick.rs` (the headless Pick commands) and `cmd/palette.rs` (the palette library), and later `snap`, `ruler`. |
 
 ## The execute contract
 
@@ -102,6 +103,16 @@ The Pick color is `session.pick()`, a `PickState`; only the `pick.*` edits chang
 records a `PickChange` with the whole state before and after. `pick.sample_image` reads the
 file with `shade_fs::read` and decodes it with `shade_platform::RgbaImage::from_png`, the PNG
 decoder the Fixture platform already uses, so the engine adds no image dependency.
+
+The palettes are `palettes::Store::read(session.config())`, which also lists any palette it
+had to skip. The `palette.*` commands change them with `palettes::edit(session, |store| ...)`:
+the closure builds `Op`s (insert, remove, rename, activate, color insert, remove and set),
+applies them to the store and returns them with its result; `edit` writes the section once
+and records each op as a `PaletteChange` on the Palette stack. Undo applies the inverse op,
+finding the palette by id and the color by index and value, so a later pick in "Picked today"
+does not throw it off. `palettes::record_pick` adds a pick to "Picked today" without an undo
+step; `pick.sample` (M2) calls it. Import and export read and write files with `shade-fs`
+and convert with `shade_color::palette::{read, write}`.
 
 Test it alone with `cargo test -p shade-engine`. Unit tests for each execute step live in
 `src/session.rs`; tests over the whole registry (hostile params, closed schemas, confirm, and

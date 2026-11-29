@@ -50,13 +50,56 @@ fn check_workflow(steps: &[Step]) -> TestResult {
 
 #[test]
 fn app_workflow_end_to_end() -> TestResult {
-    // #17 (palette commands) and #22/#23 extend this with a palette workflow.
     check_workflow(&[
         ("app.about", json!({})),
         ("app.commands", json!({"filter": "about"})),
         ("app.commands", Value::Null),
         ("app.quit", json!({})),
     ])
+}
+
+#[test]
+fn palette_workflow_end_to_end() -> TestResult {
+    // Both runs write the same export path, so the export passes `confirm` to give the same
+    // result whether or not the other run's file is already there.
+    let dir = TempDir::new("m1.10-cli-palette")?;
+    let gpl = dir.path().join("brand.gpl");
+    let gpl = gpl.to_str().ok_or("temp path is not UTF-8")?;
+    check_workflow(&[
+        (
+            "palette.create",
+            json!({"name": "Brand", "colors": ["#3584e4"]}),
+        ),
+        (
+            "palette.color.add",
+            json!({"color": "#e01b24", "name": "Alert"}),
+        ),
+        (
+            "palette.color.set",
+            json!({"index": 0, "color": "#1c71d8", "coalesce": "drag"}),
+        ),
+        (
+            "palette.color.set",
+            json!({"index": 0, "color": "#1a5fb4", "coalesce": "drag"}),
+        ),
+        ("palette.undo", json!({})),
+        ("palette.redo", json!({})),
+        ("palette.color.move", json!({"index": 1, "to_index": 0})),
+        (
+            "palette.export",
+            json!({"name": "Brand", "path": gpl, "confirm": true}),
+        ),
+        ("palette.import", json!({"path": gpl, "name": "Copy"})),
+        ("palette.list", json!({})),
+        ("palette.delete", json!({"name": "Copy", "confirm": true})),
+        ("palette.get", json!({"name": "brand"})),
+    ])?;
+    let text = std::fs::read_to_string(gpl)?;
+    assert_eq!(
+        text,
+        "GIMP Palette\nName: Brand\nColumns: 0\n#\n224  27  36\tAlert\n 26  95 180\tWing Commander\n"
+    );
+    Ok(())
 }
 
 #[test]

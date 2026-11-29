@@ -169,21 +169,68 @@ Behaviour:
 
 ## palette
 
-| Id | Label | Params | Effect | Status |
-|---|---|---|---|---|
-| `palette.list` | List palettes | `{ query? }` | Q | planned |
-| `palette.get` | Get palette | `{ name }` | Q | planned |
-| `palette.create` | New palette | `{ name, colors? }` | W | planned |
-| `palette.rename` | Rename palette | `{ name, to }` | W | planned |
-| `palette.delete` | Delete palette | `{ name, confirm }` | D | planned |
-| `palette.activate` | Set active palette | `{ name }` | W | planned |
-| `palette.color.add` | Add color | `{ palette?, color, name? }` | W | planned |
-| `palette.color.remove` | Remove color | `{ palette?, index }` | W | planned |
-| `palette.color.rename` | Rename color | `{ palette?, index, name }` | W | planned |
-| `palette.color.move` | Move color | `{ palette?, index, to_index?, to_palette? }` | W | planned |
-| `palette.import` | Import | `{ path, format?: gpl \| ase \| json \| hex }` (default: from the extension, else sniffed from the content) | W | planned |
-| `palette.export` | Export | `{ name, path, format: gpl \| ase \| json \| css \| scss \| hex }` | W (D if overwriting) | planned |
-| `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W | available |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `palette.list` | List palettes | `{ query? }` | Q | H | available |
+| `palette.get` | Get palette | `{ name }` | Q | H | available |
+| `palette.create` | New palette | `{ name, colors?: [color \| { color, name? }] }` | W | H | available |
+| `palette.rename` | Rename palette | `{ name, to }` | W | H | available |
+| `palette.delete` | Delete palette | `{ name, confirm }` | D | H | available |
+| `palette.activate` | Set active palette | `{ name }` | W | H | available |
+| `palette.color.add` | Add color | `{ palette?, color, name? }` | W | H | available |
+| `palette.color.remove` | Remove color | `{ palette?, index }` | W | H | available |
+| `palette.color.rename` | Rename color | `{ palette?, index, name }` | W | H | available |
+| `palette.color.set` | Change color | `{ palette?, index, color, coalesce? }` | W | H | available |
+| `palette.color.move` | Move color | `{ palette?, index, to_index?, to_palette? }` | W | H | available |
+| `palette.import` | Import | `{ path, format?: gpl \| ase \| json \| hex, name? }` (default: from the extension, else sniffed from the content) | W | H | available |
+| `palette.export` | Export | `{ name, path, format?: gpl \| ase \| json \| css \| scss \| hex, confirm? }` (default: from the extension) | W (D if overwriting) | H | available |
+| `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W | H | available |
+
+Palettes live in the `palettes` section of `shade.json` (architecture.md §7). Results:
+
+- **A palette** (`palette.get`, `palette.create`, `palette.rename`, `palette.activate`,
+  `palette.import`) is `{ id, name, active, auto, colors: [{ index, name, color }] }`, where
+  `color` is a color as in pick (`{ hex, r, g, b, a, name }`, `name` being the nearest known
+  name) and `auto` is `"picked_today"` for the automatic palette, else `null`.
+  `palette.import` adds `format`, the format it read.
+- `palette.list` is `{ active, palettes: [{ id, name, active, auto, count, colors: [hex] }] }`,
+  plus `problem` when a palette in the file cannot be read. `query` keeps palettes whose name,
+  or a color's name or hex, contains it, ignoring case.
+- Color edits (`palette.color.*`) return `{ palette, index }`: the palette after the edit and
+  the color's position. A move between palettes adds `from`, the source palette.
+- `palette.delete` returns `{ deleted: { id, name }, active }`; `palette.export` returns
+  `{ path, format, colors, bytes }`.
+
+Behaviour:
+
+- Palettes are named in params, ignoring case. Names are trimmed, unique ignoring case, 1 to
+  256 characters, without control characters, and never "Picked today". Ids are never reused.
+- `palette?` defaults to the active palette; without one it is `not_found`. The first palette
+  created or imported becomes active. Deleting the active palette makes the next one active
+  (else the one before, else none).
+- `color` params take any text the parser reads. A color added without a `name` gets the
+  nearest known color name, and so do imported colors without a name. `palette.color.set`
+  keeps a chosen name; a color still carrying its default name gets the new color's.
+- `palette.color.move` counts `to_index` after the color is taken out; it defaults to the end.
+  An index past the end is `bad_params`.
+- Every edit, `palette.delete` included, is one step on the Palette undo stack;
+  `palette.color.set` sent with the same `coalesce` key in a row (one drag) is one step. An edit
+  that changes nothing records nothing. `palette.undo` and `palette.redo` have no default key:
+  Ctrl+Z belongs to the Pick color, and the palettes library binds it to `palette.undo` while
+  it has focus.
+- **"Picked today"** (`auto: "picked_today"`) fills itself: each eyedropper pick (`pick.sample`,
+  M2) is added at the end, unless it equals the newest color. A pick stays for 24 hours (its
+  `picked_at` field, Unix seconds) and at most 64 are kept, oldest dropped first. Picks are not
+  undo steps. It cannot be renamed; its colors can be renamed, removed and moved out, and it can
+  be deleted (the next pick makes it again).
+- `palette.import` reads at most 16 MiB through `shade-fs`. `css` and `scss` are export only
+  (`bad_params`), as is a file that does not parse. A missing file is `not_found`. Without
+  `name`, the palette takes the file's palette name, else the file name, with a number added
+  when that is taken; an explicit `name` must be free.
+- `palette.export` writes atomically through `shade-fs`, into a folder that must exist. The
+  bytes are the same for the same palette every time. Replacing a file that exists fails with
+  `needs_confirm` unless `"confirm": true`. An unknown extension without `format` is
+  `bad_params`. An export is not an undo step.
 
 ## ruler
 

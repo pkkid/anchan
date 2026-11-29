@@ -1,0 +1,866 @@
+//! The palette store (docs/architecture.md §7): the palette library, the active palette and
+//! the automatic "Picked today" palette, kept in the `palettes` section of the config file.
+//!
+//! ```json
+//! "palettes": {
+//!   "active": 1,
+//!   "next_id": 3,
+//!   "items": [
+//!     { "id": 1, "name": "Brand", "colors": [{ "name": "Blue", "color": { "r": 0.2, ... } }] },
+//!     { "id": 2, "name": "Picked today", "auto": "picked_today", "colors": [...] }
+//!   ]
+//! }
+//! ```
+//!
+//! - Each palette has a [`PaletteId`] that is never reused: `next_id` only grows, and undoing
+//!   a create does not give its id back.
+//! - Palettes are addressed by name in commands. Names are unique ignoring case, trimmed, not
+//!   empty, at most [`MAX_NAME_CHARS`] characters and free of control characters.
+//! - Keys Shade does not know, in the section, a palette or a color, are kept.
+//! - The `palette.*` commands in `cmd/palette.rs` are the only writers. Each edit is a list of
+//!   [`Op`]s applied in one config write and recorded as [`PaletteChange`]s on the Palette
+//!   undo stack. Ops find palettes by id and colors by index and value, so undo still works
+//!   after "Picked today" gains a color.
+//! - A palette item Shade cannot read is reported as a `problem` and skipped by reads; while
+//!   one is there, edits fail with `io` and the section is never overwritten.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use shade_color::palette::{MAX_COLORS, MAX_NAME_CHARS};
+use shade_color::{Palette, PaletteEntry, names};
+use shade_core::{Color, Error, ErrorCode, PaletteId, Result};
+
+use crate::config::Config;
+use crate::history::Change;
+use crate::pick::color_json;
+use crate::session::Session;
+use crate::spec::CmdError;
+
+/// The config section the store owns.
+pub const SECTION: &str = "palettes";
+
+/// The name of the automatic palette of recent picks. User palettes cannot take it.
+pub const PICKED_TODAY: &str = "Picked today";
+
+/// The most colors "Picked today" keeps; the oldest go first.
+pub const PICKED_TODAY_MAX: usize = 64;
+
+/// How long a pick stays in "Picked today": 24 hours.
+pub const PICKED_TODAY_SECS: u64 = 24 * 60 * 60;
+
+/// The color field that stamps a pick in "Picked today", in Unix seconds.
+pub const PICKED_AT: &str = "picked_at";
+
+/// What fills an automatic palette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Auto {
+    /// "Picked today": the eyedropper's recent picks.
+    PickedToday,
+}
+
+/// One palette in the store: its id, whether it fills itself, and the palette data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredPalette {
+    /// The palette's id, unique in the store.
+    pub id: PaletteId,
+    /// Set on an automatic palette.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<Auto>,
+    /// The name, colors and unknown fields.
+    #[serde(flatten)]
+    pub palette: Palette,
+}
+
+impl StoredPalette {
+    /// The palette as command results show it: `{ id, name, active, auto, colors }`, each
+    /// color `{ index, name, color }`.
+    pub fn to_json(&self, active: Option<PaletteId>) -> Value {
+        let colors: Vec<Value> = self
+            .palette
+            .colors
+            .iter()
+            .enumerate()
+            .map(|(index, e)| json!({ "index": index, "name": e.name, "color": color_json(e.color) }))
+            .collect();
+        json!({
+            "id": self.id,
+            "name": self.palette.name,
+            "active": active == Some(self.id),
+            "auto": self.auto,
+            "colors": colors,
+        })
+    }
+
+    /// A short form for lists: `{ id, name, active, auto, count, colors: [hex] }`.
+    pub fn summary(&self, active: Option<PaletteId>) -> Value {
+        let colors: Vec<Value> = self
+            .palette
+            .colors
+            .iter()
+            .map(|e| color_json(e.color)["hex"].clone())
+            .collect();
+        json!({
+            "id": self.id,
+            "name": self.palette.name,
+            "active": active == Some(self.id),
+            "auto": self.auto,
+            "count": self.palette.colors.len(),
+            "colors": colors,
+        })
+    }
+}
+
+/// The whole palette library, as read from the `palettes` section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Store {
+    active: Option<PaletteId>,
+    next_id: PaletteId,
+    items: Vec<StoredPalette>,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Store {
+            active: None,
+            next_id: PaletteId::FIRST,
+            items: Vec::new(),
+        }
+    }
+}
+
+impl Store {
+    /// The store in `config`, skipping items it cannot read. The strings say what was
+    /// skipped and why.
+    pub fn read(config: &Config) -> (Store, Vec<String>) {
+        match config.section(SECTION) {
+            None => (Store::default(), Vec::new()),
+            Some(Value::Object(map)) => Store::parse(map),
+            Some(_) => (
+                Store::default(),
+                vec![format!("the `{SECTION}` section is not an object")],
+            ),
+        }
+    }
+
+    /// Parses a section, keeping every item it can read.
+    fn parse(map: &Map<String, Value>) -> (Store, Vec<String>) {
+        let mut problems = Vec::new();
+        let mut store = Store::default();
+        if let Some(v) = map.get("next_id") {
+            match v.as_u64().map(PaletteId::new) {
+                Some(Ok(id)) => store.next_id = id.max(PaletteId::FIRST),
+                _ => problems.push(format!("`next_id` {v} is not a palette id")),
+            }
+        }
+        match map.get("items") {
+            None => {}
+            Some(Value::Array(items)) => {
+                for (n, item) in items.iter().enumerate() {
+                    match StoredPalette::deserialize(item) {
+                        Ok(p) if store.get(p.id).is_some() => {
+                            problems.push(format!("palette {n} repeats id {}", p.id));
+                        }
+                        Ok(p) => store.items.push(p),
+                        Err(e) => problems.push(format!("palette {n} cannot be read: {e}")),
+                    }
+                }
+            }
+            Some(_) => problems.push("`items` is not a list".into()),
+        }
+        store.active = map
+            .get("active")
+            .and_then(Value::as_u64)
+            .and_then(|v| PaletteId::new(v).ok())
+            .filter(|id| store.get(*id).is_some());
+        store.settle();
+        (store, problems)
+    }
+
+    /// Parses a section for an edit: any problem fails, so nothing Shade cannot read is lost.
+    fn parse_strict(map: &Map<String, Value>) -> Result<Store> {
+        let (store, problems) = Store::parse(map);
+        match problems.first() {
+            None => Ok(store),
+            Some(first) => Err(Error::new(
+                ErrorCode::Io,
+                format!(
+                    "the palettes in the config file have a problem ({first}); fix it, Shade \
+                     will not overwrite them"
+                ),
+            )),
+        }
+    }
+
+    /// Writes the store into the section, leaving keys it does not own alone.
+    fn write_into(&self, map: &mut Map<String, Value>) -> Result<()> {
+        match self.active {
+            Some(id) => {
+                map.insert("active".into(), json!(id));
+            }
+            None => {
+                map.shift_remove("active");
+            }
+        }
+        map.insert("next_id".into(), json!(self.next_id));
+        let items = serde_json::to_value(&self.items)
+            .map_err(|e| Error::internal(format!("cannot write the palettes: {e}")))?;
+        map.insert("items".into(), items);
+        Ok(())
+    }
+
+    /// Keeps `next_id` above every id, and `active` pointing at a palette.
+    fn settle(&mut self) {
+        if let Some(max) = self.items.iter().map(|p| p.id).max()
+            && let Some(next) = max.next()
+            && next > self.next_id
+        {
+            self.next_id = next;
+        }
+        if self.active.is_some_and(|id| self.get(id).is_none()) {
+            self.active = None;
+        }
+    }
+
+    /// Every palette, in library order.
+    pub fn items(&self) -> &[StoredPalette] {
+        &self.items
+    }
+
+    /// The active palette's id.
+    pub fn active(&self) -> Option<PaletteId> {
+        self.active
+    }
+
+    /// The palette with this id.
+    pub fn get(&self, id: PaletteId) -> Option<&StoredPalette> {
+        self.items.iter().find(|p| p.id == id)
+    }
+
+    fn get_mut(&mut self, id: PaletteId) -> Result<&mut StoredPalette> {
+        self.items
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or_else(|| Error::not_found(format!("palette {id} is gone")))
+    }
+
+    fn position(&self, id: PaletteId) -> Option<usize> {
+        self.items.iter().position(|p| p.id == id)
+    }
+
+    /// The palette named `name`: an exact match, else one that matches ignoring case.
+    pub fn find(&self, name: &str) -> Option<&StoredPalette> {
+        let name = name.trim();
+        self.items
+            .iter()
+            .find(|p| p.palette.name == name)
+            .or_else(|| self.items.iter().find(|p| same_name(&p.palette.name, name)))
+    }
+
+    /// The palette named `name`, or `not_found`.
+    pub fn named(&self, name: &str) -> Result<&StoredPalette> {
+        self.find(name)
+            .ok_or_else(|| Error::not_found(format!("no palette named \"{}\"", name.trim())))
+    }
+
+    /// The palette named `name`, or the active one when `name` is `None`.
+    pub fn named_or_active(&self, name: Option<&str>) -> Result<&StoredPalette> {
+        match name {
+            Some(name) => self.named(name),
+            None => self.active.and_then(|id| self.get(id)).ok_or_else(|| {
+                Error::not_found("there is no active palette; pass `palette` to choose one")
+            }),
+        }
+    }
+
+    /// The automatic "Picked today" palette, once a pick has made it.
+    pub fn picked_today(&self) -> Option<&StoredPalette> {
+        self.items
+            .iter()
+            .find(|p| p.auto == Some(Auto::PickedToday))
+    }
+
+    /// Hands out the next id.
+    fn take_id(&mut self) -> Result<PaletteId> {
+        let id = self.next_id;
+        self.next_id = id
+            .next()
+            .ok_or_else(|| Error::new(ErrorCode::Io, "out of palette ids"))?;
+        Ok(id)
+    }
+
+    /// A new palette with the next id, at the end of the library. Does not insert it.
+    pub(crate) fn new_palette(&mut self, palette: Palette) -> Result<StoredPalette> {
+        Ok(StoredPalette {
+            id: self.take_id()?,
+            auto: None,
+            palette,
+        })
+    }
+
+    /// Checks `name` for a palette (other than `except`) and returns it trimmed.
+    pub(crate) fn check_name(&self, name: &str, except: Option<PaletteId>) -> Result<String> {
+        let name = clean_name(name, "palette")?;
+        if same_name(&name, PICKED_TODAY) {
+            return Err(Error::bad_params(format!(
+                "\"{PICKED_TODAY}\" is the automatic palette's name; choose another"
+            )));
+        }
+        if let Some(other) = self.find(&name).filter(|p| Some(p.id) != except) {
+            return Err(Error::bad_params(format!(
+                "a palette named \"{}\" already exists",
+                other.palette.name
+            )));
+        }
+        Ok(name)
+    }
+
+    /// `base`, or `base 2`, `base 3`... the first free palette name.
+    pub(crate) fn free_name(&self, base: &str) -> String {
+        let base = base.trim();
+        let base = if base.is_empty() || same_name(base, PICKED_TODAY) {
+            if base.is_empty() { "Palette" } else { "Picked" }
+        } else {
+            base
+        };
+        let base: String = base.chars().take(MAX_NAME_CHARS - 8).collect();
+        if self.find(&base).is_none() {
+            return base;
+        }
+        (2u64..)
+            .map(|n| format!("{base} {n}"))
+            .find(|name| self.find(name).is_none())
+            .unwrap_or(base)
+    }
+
+    /// Applies ops in order. Stops at the first that fails; the caller drops the store then.
+    pub(crate) fn apply_all(&mut self, ops: &[Op]) -> Result<()> {
+        for op in ops {
+            op.apply(self)?;
+        }
+        Ok(())
+    }
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a == b || a.to_lowercase() == b.to_lowercase()
+}
+
+/// Checks a palette or color name and returns it trimmed.
+pub(crate) fn clean_name(name: &str, what: &str) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::bad_params(format!("a {what} name cannot be empty")));
+    }
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(Error::bad_params(format!(
+            "a {what} name can be at most {MAX_NAME_CHARS} characters"
+        )));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(Error::bad_params(format!(
+            "a {what} name cannot hold control characters"
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+/// The name a new color gets when none is given: the nearest known color name.
+pub fn default_color_name(color: Color) -> String {
+    names::nearest(color).map_or_else(|| "Color".to_owned(), |n| n.name.to_owned())
+}
+
+/// The most colors a palette may hold.
+pub const MAX_PALETTE_COLORS: usize = MAX_COLORS;
+
+/// One reversible edit of the store.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Op {
+    /// Puts a palette into the library at `at` (clamped).
+    Insert { at: usize, palette: StoredPalette },
+    /// Takes a palette out of the library; `at` is where it was.
+    Remove { at: usize, palette: StoredPalette },
+    /// Renames a palette.
+    Rename {
+        id: PaletteId,
+        from: String,
+        to: String,
+    },
+    /// Changes the active palette.
+    Activate {
+        from: Option<PaletteId>,
+        to: Option<PaletteId>,
+    },
+    /// Puts a color into a palette at `at`.
+    ColorInsert {
+        id: PaletteId,
+        at: usize,
+        entry: PaletteEntry,
+    },
+    /// Takes the color `entry` out of a palette; `at` is where it was.
+    ColorRemove {
+        id: PaletteId,
+        at: usize,
+        entry: PaletteEntry,
+    },
+    /// Replaces the color at `at`.
+    ColorSet {
+        id: PaletteId,
+        at: usize,
+        from: PaletteEntry,
+        to: PaletteEntry,
+    },
+}
+
+impl Op {
+    fn inverse(&self) -> Op {
+        match self.clone() {
+            Op::Insert { at, palette } => Op::Remove { at, palette },
+            Op::Remove { at, palette } => Op::Insert { at, palette },
+            Op::Rename { id, from, to } => Op::Rename {
+                id,
+                from: to,
+                to: from,
+            },
+            Op::Activate { from, to } => Op::Activate { from: to, to: from },
+            Op::ColorInsert { id, at, entry } => Op::ColorRemove { id, at, entry },
+            Op::ColorRemove { id, at, entry } => Op::ColorInsert { id, at, entry },
+            Op::ColorSet { id, at, from, to } => Op::ColorSet {
+                id,
+                at,
+                from: to,
+                to: from,
+            },
+        }
+    }
+
+    fn apply(&self, store: &mut Store) -> Result<()> {
+        match self {
+            Op::Insert { at, palette } => {
+                if store.get(palette.id).is_some() {
+                    return Err(Error::internal(format!(
+                        "palette {} is already there",
+                        palette.id
+                    )));
+                }
+                let at = (*at).min(store.items.len());
+                store.items.insert(at, palette.clone());
+            }
+            Op::Remove { palette, .. } => {
+                let at = store
+                    .position(palette.id)
+                    .ok_or_else(|| Error::not_found(format!("palette {} is gone", palette.id)))?;
+                store.items.remove(at);
+            }
+            Op::Rename { id, to, .. } => {
+                store.get_mut(*id)?.palette.name.clone_from(to);
+            }
+            Op::Activate { to, .. } => {
+                if let Some(id) = to {
+                    store.get_mut(*id)?;
+                }
+                store.active = *to;
+            }
+            Op::ColorInsert { id, at, entry } => {
+                let colors = &mut store.get_mut(*id)?.palette.colors;
+                if colors.len() >= MAX_PALETTE_COLORS {
+                    return Err(Error::bad_params(format!(
+                        "a palette holds at most {MAX_PALETTE_COLORS} colors"
+                    )));
+                }
+                let at = (*at).min(colors.len());
+                colors.insert(at, entry.clone());
+            }
+            Op::ColorRemove { id, at, entry } => {
+                let colors = &mut store.get_mut(*id)?.palette.colors;
+                let at = locate(colors, *at, entry)?;
+                colors.remove(at);
+            }
+            Op::ColorSet { id, at, from, to } => {
+                let colors = &mut store.get_mut(*id)?.palette.colors;
+                let at = locate(colors, *at, from)?;
+                if let Some(slot) = colors.get_mut(at) {
+                    *slot = to.clone();
+                }
+            }
+        }
+        store.settle();
+        Ok(())
+    }
+}
+
+/// Where `entry` is: at `at` if it is there, else its first copy. Undo uses this so a color
+/// that moved (a pick pruned before it) is still found.
+fn locate(colors: &[PaletteEntry], at: usize, entry: &PaletteEntry) -> Result<usize> {
+    if colors.get(at) == Some(entry) {
+        return Ok(at);
+    }
+    colors
+        .iter()
+        .position(|e| e == entry)
+        .ok_or_else(|| Error::not_found(format!("the color \"{}\" is gone", entry.name)))
+}
+
+/// Edits the store in one config write. `change` gets the store and returns the ops it made
+/// (already applied) and its result; the ops are recorded on the Palette stack.
+pub(crate) fn edit<T>(
+    session: &mut Session,
+    change: impl FnOnce(&mut Store) -> Result<(Vec<Op>, T)>,
+) -> Result<T> {
+    let (ops, out) = session.config_mut().edit_section(SECTION, |map| {
+        let mut store = Store::parse_strict(map)?;
+        let (ops, out) = change(&mut store)?;
+        if !ops.is_empty() {
+            store.write_into(map)?;
+        }
+        Ok((ops, out))
+    })?;
+    for op in ops {
+        session.record(Box::new(PaletteChange(op)));
+    }
+    Ok(out)
+}
+
+/// Applies ops outside a command (undo and redo), in one config write.
+fn replay(session: &mut Session, ops: &[Op]) -> Result<()> {
+    session.config_mut().edit_section(SECTION, |map| {
+        let mut store = Store::parse_strict(map)?;
+        store.apply_all(ops)?;
+        store.write_into(map)
+    })
+}
+
+/// One palette edit on the undo stack.
+#[derive(Debug)]
+pub(crate) struct PaletteChange(pub(crate) Op);
+
+impl Change for PaletteChange {
+    fn undo(&mut self, session: &mut Session) -> Result<(), CmdError> {
+        replay(session, &[self.0.inverse()])
+    }
+
+    fn redo(&mut self, session: &mut Session) -> Result<(), CmdError> {
+        replay(session, std::slice::from_ref(&self.0))
+    }
+}
+
+/// Adds a pick to "Picked today", making the palette on the first pick. Picks older than
+/// [`PICKED_TODAY_SECS`] are dropped, a pick equal to the newest color is not added twice,
+/// and at most [`PICKED_TODAY_MAX`] stay. Not on the undo stack: a pick is never lost.
+///
+/// `pick.sample` (the loupe, M2) calls this after each pick; nothing else adds to it.
+#[allow(dead_code)]
+pub(crate) fn record_pick(session: &mut Session, color: Color, now: SystemTime) -> Result<()> {
+    let now = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    session.config_mut().edit_section(SECTION, |map| {
+        let mut store = Store::parse_strict(map)?;
+        let id = match store.picked_today() {
+            Some(p) => p.id,
+            None => {
+                let palette = StoredPalette {
+                    id: store.take_id()?,
+                    auto: Some(Auto::PickedToday),
+                    palette: Palette::new(PICKED_TODAY, Vec::new()),
+                };
+                let id = palette.id;
+                store.items.push(palette);
+                id
+            }
+        };
+        let colors = &mut store.get_mut(id)?.palette.colors;
+        let cutoff = now.saturating_sub(PICKED_TODAY_SECS);
+        colors.retain(|e| {
+            e.extra
+                .get(PICKED_AT)
+                .and_then(Value::as_u64)
+                .is_none_or(|t| t >= cutoff)
+        });
+        if colors.last().map(|e| e.color) != Some(color) {
+            let mut entry = PaletteEntry::new(default_color_name(color), color);
+            entry.extra.insert(PICKED_AT.into(), json!(now));
+            colors.push(entry);
+        }
+        let extra = colors.len().saturating_sub(PICKED_TODAY_MAX);
+        colors.drain(..extra);
+        store.settle();
+        store.write_into(map)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn c(r: u8, g: u8, b: u8) -> Color {
+        Color::from_rgba8(r, g, b, 255)
+    }
+
+    #[test]
+    fn a_stored_palette_round_trips_with_unknown_fields() {
+        let v = json!({
+            "id": 4, "name": "Brand", "x-note": "keep",
+            "colors": [{"name": "Blue", "color": {"r": 0.1, "g": 0.2, "b": 0.3, "a": 1.0}, "tag": 1}]
+        });
+        let p = StoredPalette::deserialize(&v).unwrap();
+        assert_eq!(p.id.get(), 4);
+        assert_eq!(p.palette.extra["x-note"], "keep");
+        assert_eq!(p.palette.colors[0].extra["tag"], 1);
+        let back = serde_json::to_value(&p).unwrap();
+        assert_eq!(back, v);
+        let keys: Vec<&String> = back.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["id", "name", "colors", "x-note"]);
+    }
+
+    #[test]
+    fn parse_keeps_what_it_can_and_reports_the_rest() {
+        let map = json!({
+            "active": 9, "next_id": 2,
+            "items": [{"id": 5, "name": "A"}, {"name": "no id"}, {"id": 5, "name": "dup"}]
+        });
+        let (store, problems) = Store::parse(map.as_object().unwrap());
+        assert_eq!(store.items().len(), 1);
+        assert_eq!(
+            store.active(),
+            None,
+            "active pointing nowhere reads as none"
+        );
+        assert_eq!(store.next_id.get(), 6, "next_id stays above every id");
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(Store::parse_strict(map.as_object().unwrap()).is_err());
+    }
+
+    #[test]
+    fn names_are_unique_ignoring_case_and_picked_today_is_reserved() {
+        let mut store = Store::default();
+        let p = store.new_palette(Palette::new("Brand", vec![])).unwrap();
+        store
+            .apply_all(&[Op::Insert { at: 0, palette: p }])
+            .unwrap();
+        assert!(store.check_name("brand", None).is_err());
+        assert_eq!(
+            store
+                .check_name(" brand ", store.find("Brand").map(|p| p.id))
+                .unwrap(),
+            "brand"
+        );
+        assert!(store.check_name("picked TODAY", None).is_err());
+        assert!(store.check_name("  ", None).is_err());
+        assert!(store.check_name("a\nb", None).is_err());
+        assert!(
+            store
+                .check_name(&"x".repeat(MAX_NAME_CHARS + 1), None)
+                .is_err()
+        );
+        assert_eq!(store.free_name("Brand"), "Brand 2");
+        assert_eq!(store.free_name(""), "Palette");
+        assert_eq!(store.free_name("Picked today"), "Picked");
+        assert_eq!(store.find("BRAND").unwrap().palette.name, "Brand");
+    }
+
+    #[test]
+    fn every_op_inverts() {
+        let mut store = Store::default();
+        let p = store.new_palette(Palette::new("A", vec![])).unwrap();
+        let id = p.id;
+        let blue = PaletteEntry::new("Blue", c(0, 0, 255));
+        let red = PaletteEntry::new("Red", c(255, 0, 0));
+        let ops = [
+            Op::Insert {
+                at: 0,
+                palette: p.clone(),
+            },
+            Op::Activate {
+                from: None,
+                to: Some(id),
+            },
+            Op::Rename {
+                id,
+                from: "A".into(),
+                to: "B".into(),
+            },
+            Op::ColorInsert {
+                id,
+                at: 0,
+                entry: blue.clone(),
+            },
+            Op::ColorSet {
+                id,
+                at: 0,
+                from: blue.clone(),
+                to: red.clone(),
+            },
+            Op::ColorRemove {
+                id,
+                at: 0,
+                entry: red,
+            },
+            Op::Activate {
+                from: Some(id),
+                to: None,
+            },
+        ];
+        let mut states = vec![store.clone()];
+        for op in &ops {
+            op.apply(&mut store).unwrap();
+            states.push(store.clone());
+        }
+        for (i, op) in ops.iter().enumerate().rev() {
+            op.inverse().apply(&mut store).unwrap();
+            assert_eq!(store.items, states[i].items, "after undoing op {i}");
+            assert_eq!(store.active, states[i].active, "after undoing op {i}");
+        }
+        let remove = Op::Remove { at: 0, palette: p };
+        store.apply_all(&[ops[0].clone()]).unwrap();
+        remove.apply(&mut store).unwrap();
+        assert!(store.items.is_empty());
+        assert!(
+            remove.apply(&mut store).is_err(),
+            "removing a missing palette fails"
+        );
+        assert_eq!(store.next_id.get(), 2, "ids are not reused");
+    }
+
+    #[test]
+    fn ops_find_a_color_that_moved() {
+        let mut store = Store::default();
+        let p = store.new_palette(Palette::new("A", vec![])).unwrap();
+        let id = p.id;
+        let a = PaletteEntry::new("a", c(1, 1, 1));
+        let b = PaletteEntry::new("b", c(2, 2, 2));
+        store
+            .apply_all(&[
+                Op::Insert { at: 0, palette: p },
+                Op::ColorInsert {
+                    id,
+                    at: 0,
+                    entry: a.clone(),
+                },
+                Op::ColorInsert {
+                    id,
+                    at: 1,
+                    entry: b.clone(),
+                },
+            ])
+            .unwrap();
+        // `b` was recorded at 1, but `a` went away since.
+        store
+            .apply_all(&[Op::ColorRemove {
+                id,
+                at: 0,
+                entry: a,
+            }])
+            .unwrap();
+        Op::ColorRemove {
+            id,
+            at: 1,
+            entry: b.clone(),
+        }
+        .apply(&mut store)
+        .unwrap();
+        assert!(
+            Op::ColorRemove {
+                id,
+                at: 0,
+                entry: b
+            }
+            .apply(&mut store)
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn picks_fill_picked_today_and_age_out() {
+        let mut s = Session::new().unwrap();
+        let t0 = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        record_pick(&mut s, c(255, 0, 0), t0).unwrap();
+        record_pick(&mut s, c(255, 0, 0), t0).unwrap();
+        record_pick(&mut s, c(0, 255, 0), t0 + Duration::from_secs(60)).unwrap();
+        let (store, _) = Store::read(s.config());
+        let today = store.picked_today().unwrap();
+        assert_eq!(today.palette.name, PICKED_TODAY);
+        assert_eq!(
+            today.palette.colors.len(),
+            2,
+            "a repeat of the newest is skipped"
+        );
+        assert_eq!(today.palette.colors[0].extra[PICKED_AT], 1_000_000);
+        assert_eq!(
+            today.palette.colors[1].name,
+            default_color_name(c(0, 255, 0))
+        );
+        assert_eq!(
+            store.active(),
+            None,
+            "picks do not change the active palette"
+        );
+        assert!(
+            !s.undo().can_undo(crate::History::Palette),
+            "picks are not undo steps"
+        );
+
+        let later = t0 + Duration::from_secs(PICKED_TODAY_SECS + 30);
+        record_pick(&mut s, c(0, 0, 255), later).unwrap();
+        let (store, _) = Store::read(s.config());
+        let hexes: Vec<[u8; 4]> = store
+            .picked_today()
+            .unwrap()
+            .palette
+            .colors
+            .iter()
+            .map(|e| e.color.to_rgba8())
+            .collect();
+        assert_eq!(
+            hexes,
+            [[0, 255, 0, 255], [0, 0, 255, 255]],
+            "the day-old pick is gone"
+        );
+
+        for n in 0..(PICKED_TODAY_MAX as u8 + 5) {
+            record_pick(&mut s, c(n, n, 1), later).unwrap();
+        }
+        let (store, _) = Store::read(s.config());
+        let colors = &store.picked_today().unwrap().palette.colors;
+        assert_eq!(colors.len(), PICKED_TODAY_MAX);
+        assert_eq!(
+            colors.last().unwrap().color,
+            c(PICKED_TODAY_MAX as u8 + 4, PICKED_TODAY_MAX as u8 + 4, 1)
+        );
+        assert_eq!(store.items().len(), 1, "one Picked today palette");
+    }
+
+    #[test]
+    fn undo_on_picked_today_survives_later_picks() {
+        let mut s = Session::new().unwrap();
+        let t0 = UNIX_EPOCH + Duration::from_secs(5_000_000);
+        record_pick(&mut s, c(10, 0, 0), t0).unwrap();
+        record_pick(&mut s, c(20, 0, 0), t0 + Duration::from_secs(100)).unwrap();
+        s.execute(
+            "palette.color.rename",
+            json!({"palette": "picked today", "index": 1, "name": "Mine"}),
+        )
+        .unwrap();
+        assert!(
+            s.execute("palette.rename", json!({"name": PICKED_TODAY, "to": "X"}))
+                .is_err(),
+            "Picked today keeps its name"
+        );
+        // A day later the first pick ages out, shifting the renamed color to index 0.
+        let later = t0 + Duration::from_secs(PICKED_TODAY_SECS + 50);
+        record_pick(&mut s, c(30, 0, 0), later).unwrap();
+        s.execute("palette.undo", json!({})).unwrap();
+        let (store, _) = Store::read(s.config());
+        let names: Vec<&str> = store
+            .picked_today()
+            .unwrap()
+            .palette
+            .colors
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(names.len(), 2, "the newest pick is kept: {names:?}");
+        assert_ne!(names[0], "Mine", "the rename was undone");
+    }
+}
