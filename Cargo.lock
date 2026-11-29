@@ -508,6 +508,10 @@ dependencies = [
 [[package]]
 name = "shade-measure"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "shade-core",
+]
 
 [[package]]
 name = "shade-platform"
