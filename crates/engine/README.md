@@ -10,9 +10,10 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `history` | `Undo` (one stack per `History` target), the `Change` trait, coalescing, the cap. |
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
+| `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
 | `settings` | `Settings`, the store: `KEYS` (typed keys and defaults), TOML file via `shade-fs`. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/settings.rs`, `cmd/pick.rs` and `cmd/palette.rs` (undo and redo so far), and later `snap`, `ruler`. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/settings.rs`, `cmd/pick.rs` (the headless Pick commands) and `cmd/palette.rs` (undo and redo so far), and later `snap`, `ruler`. |
 
 ## The execute contract
 
@@ -75,8 +76,8 @@ Each command has:
 
 ## Adding session state
 
-State lives in private fields on `Session` (undo history, settings, the palette store, the
-platform handle), each with an accessor, and is set up in `Session::with_registry`. Commands
+State lives in private fields on `Session` (undo history, settings, the Pick color, the
+palette store, the platform handle), each with an accessor, and is set up in `Session::with_registry`. Commands
 reach it through `&Session` and `&mut Session`, never globals. The engine sees platforms only
 through the traits in `shade-platform`, never a `platform-*` crate: `session.platform()` returns
 the `Platform` handle, and `Session::with_platform` replaces the default fixture (no screen).
@@ -86,6 +87,11 @@ A new session holds `Settings::in_memory()`. A surface that should keep preferen
 edits one key with `toml_edit` (unknown keys and comments survive) and writes it with
 `shade_fs::write` and the version it read. To add a setting, add a row to `settings::KEYS` and
 to the key table in docs/commands.md.
+
+The Pick color is `session.pick()`, a `PickState`; only the `pick.*` edits change it, and each
+records a `PickChange` with the whole state before and after. `pick.sample_image` reads the
+file with `shade_fs::read` and decodes it with `shade_platform::RgbaImage::from_png`, the PNG
+decoder the Fixture platform already uses, so the engine adds no image dependency.
 
 Test it alone with `cargo test -p shade-engine`. Unit tests for each execute step live in
 `src/session.rs`; tests over the whole registry (hostile params, closed schemas, confirm, and

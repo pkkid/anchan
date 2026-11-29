@@ -4,5 +4,7 @@
 mod catalogue;
 #[path = "engine/contract.rs"]
 mod contract;
+#[path = "engine/pick.rs"]
+mod pick;
 #[path = "engine/platform.rs"]
 mod platform;

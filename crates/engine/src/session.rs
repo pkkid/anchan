@@ -8,6 +8,7 @@ use shade_platform::Platform;
 
 use crate::envelope::Envelope;
 use crate::history::{self, Change, Undo};
+use crate::pick::PickState;
 use crate::registry::Registry;
 use crate::settings::Settings;
 use crate::spec::{CmdError, Effect, Needs};
@@ -25,6 +26,7 @@ pub struct Session {
     platform: Platform,
     undo: Undo,
     settings: Settings,
+    pick: PickState,
 }
 
 impl Session {
@@ -42,6 +44,7 @@ impl Session {
             platform: Platform::default(),
             undo: Undo::new(),
             settings: Settings::in_memory(),
+            pick: PickState::default(),
         }
     }
 
@@ -71,6 +74,15 @@ impl Session {
 
     pub(crate) fn settings_mut(&mut self) -> &mut Settings {
         &mut self.settings
+    }
+
+    /// The Pick color: current color, model and "Was". Change it only through `pick.*`.
+    pub fn pick(&self) -> &PickState {
+        &self.pick
+    }
+
+    pub(crate) fn pick_mut(&mut self) -> &mut PickState {
+        &mut self.pick
     }
 
     /// The commands this session runs.

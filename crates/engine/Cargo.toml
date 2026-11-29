@@ -9,8 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shade-color = { path = "../color" }
 shade-core.workspace = true
+shade-color.workspace = true
 shade-platform.workspace = true
 shade-fs.workspace = true
 schemars.workspace = true

@@ -9,6 +9,7 @@
 mod cmd;
 pub mod envelope;
 pub mod history;
+pub mod pick;
 pub mod registry;
 pub mod session;
 pub mod settings;
