@@ -20,6 +20,8 @@ const MAX_FILE_BYTES: u64 = MAX_PIXELS * 4 + (1 << 20);
 ///
 /// - The screen is an image (`--screen fixture.png`), or none: then capture and pick answer
 ///   `unsupported`.
+/// - Captures return the screen image as given; `pointer` is ignored, since a fixture PNG
+///   already shows a pointer or not.
 /// - Area and window captures return the scripted rectangle ([`Fixture::set_area`],
 ///   [`Fixture::set_window`]), or the whole screen when none is set.
 /// - Pick returns the screen pixel under the scripted pointer ([`Fixture::set_pointer`]).
@@ -225,6 +227,16 @@ impl Clipboard for Fixture {
 impl Shortcuts for Fixture {
     fn bind(&mut self, shortcut: Shortcut) -> Result<(), Error> {
         let mut s = self.lock();
+        if let Some(other) = s
+            .bindings
+            .iter()
+            .find(|b| b.accel == shortcut.accel && b.command != shortcut.command)
+        {
+            return Err(Error::bad_params(format!(
+                "{} is already bound to `{}`",
+                shortcut.accel, other.command
+            )));
+        }
         s.bindings.retain(|b| b.command != shortcut.command);
         s.bindings.push(shortcut);
         Ok(())

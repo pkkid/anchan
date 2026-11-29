@@ -137,6 +137,10 @@ fn shortcuts_bind_press_and_unbind() {
     // Rebinding a command replaces its old accelerator.
     p.shortcuts().bind(bind("snap.capture", "Print")).unwrap();
     assert_eq!(p.shortcuts().bindings().len(), 2);
+    // One accelerator runs one command.
+    let clash = p.shortcuts().bind(bind("app.quit", "Print")).unwrap_err();
+    assert_eq!(clash.code, ErrorCode::BadParams);
+    assert_eq!(p.shortcuts().bindings().len(), 2);
     assert!(!fx.press("<Super>s"));
     assert!(fx.press("Print"));
     assert!(fx.press("<Super>p"));

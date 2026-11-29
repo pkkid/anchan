@@ -81,7 +81,8 @@ pub struct Shortcut {
 
 /// Global keyboard shortcuts.
 pub trait Shortcuts: Send {
-    /// Binds a shortcut, replacing any binding for the same command.
+    /// Binds a shortcut, replacing any binding for the same command. An accelerator already
+    /// bound to another command fails with `bad_params` and changes nothing.
     fn bind(&mut self, shortcut: Shortcut) -> Result<(), Error>;
     /// Removes the binding for a command. Unbinding a command with none is not an error.
     fn unbind(&mut self, command: &str) -> Result<(), Error>;
