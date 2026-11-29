@@ -4,8 +4,8 @@
 //!
 //! | Kind | Stroke | Fill |
 //! |---|---|---|
-//! | pen, highlighter, line, arrow | within half the width of the path | none |
-//! | rect, oval | within half the width of the outline | inside, only when filled |
+//! | pen, highlighter, line, arrow | within half the width of the path, and an arrowhead around its tip | none |
+//! | rect (corner radius included), oval | within half the width of the outline | inside, only when filled |
 //! | text | none | its text box |
 //! | number | none | its badge |
 //! | hide | none | its area (rect, rounded or ellipse) |
@@ -19,7 +19,7 @@
 
 use shade_core::geometry::MAX_COORD;
 use shade_core::{AnnotationId, Point, Rect};
-use shade_doc::style::{ArrowPath, HideShape, TextStyle};
+use shade_doc::style::{ArrowHeads, ArrowPath, HideShape, TextStyle};
 use shade_doc::{Annotation, Document, Shape, Text};
 
 use crate::snapping::clamped;
@@ -30,6 +30,13 @@ pub const DEFAULT_BEND: f64 = 0.2;
 
 /// Segments used to flatten a curved arrow.
 pub const CURVE_SEGMENTS: usize = 32;
+
+/// Segments used to flatten an oval's outline. At 128 the flattened outline strays from the
+/// true one by under 0.03% of the longer radius.
+pub const ELLIPSE_SEGMENTS: usize = 128;
+
+/// How far an arrowhead reaches from its tip, in stroke widths.
+pub const HEAD_WIDTHS: f64 = 3.0;
 
 /// Which part of an annotation was hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,12 +117,20 @@ pub fn hit_annotation(
             style,
         } => {
             let path = arrow_path(*start, *end, *control, style.path);
-            stroke(dist_to_path(p, &path), style.line.width.get(), tol)
+            let width = style.line.width.get();
+            // A head covers about HEAD_WIDTHS widths around its tip.
+            let head = width * HEAD_WIDTHS + tol;
+            let on_head = match style.heads {
+                ArrowHeads::None => false,
+                ArrowHeads::End => distance(p, *end) <= head,
+                ArrowHeads::Both => distance(p, *end) <= head || distance(p, *start) <= head,
+            };
+            stroke(dist_to_path(p, &path), width, tol).or(on_head.then_some(Part::Stroke))
         }
         Shape::Rect { rect, style } => {
-            let edge = dist_to_rect_edge(p, *rect);
-            stroke(edge, style.width.get(), tol)
-                .or_else(|| (style.fill.is_some() && rect.contains(p)).then_some(Part::Fill))
+            let d = rounded_rect_distance(p, *rect, style.radius.get());
+            stroke(d.abs(), style.width.get(), tol)
+                .or_else(|| (style.fill.is_some() && d <= 0.0).then_some(Part::Fill))
         }
         Shape::Oval { rect, style } => {
             let edge = dist_to_ellipse(p, *rect);
@@ -172,8 +187,7 @@ pub fn bounds(shape: &Shape, measure: &dyn TextMeasure) -> Rect {
             style,
         } => {
             let path = arrow_path(*start, *end, *control, style.path);
-            // Heads reach about three widths past the path.
-            grow(extent(&path), style.line.width.get() * 3.0)
+            grow(extent(&path), style.line.width.get() * HEAD_WIDTHS)
         }
         Shape::Rect { rect, style } | Shape::Oval { rect, style } => {
             grow(*rect, style.width.get() / 2.0)
@@ -281,17 +295,18 @@ pub fn dist_to_rect(p: Point, r: Rect) -> f64 {
     dx.hypot(dy)
 }
 
-/// Distance from `p` to the outline of `r`.
-pub fn dist_to_rect_edge(p: Point, r: Rect) -> f64 {
-    if r.contains(p) {
-        let inner = (p.x() - r.x())
-            .min(r.right() - p.x())
-            .min(p.y() - r.y())
-            .min(r.bottom() - p.y());
-        inner.max(0.0)
+/// Signed distance from `p` to the outline of `r` with corners rounded by `radius` (clamped
+/// to half the shorter side): negative inside, positive outside.
+pub fn rounded_rect_distance(p: Point, r: Rect, radius: f64) -> f64 {
+    let (hw, hh) = (r.width() / 2.0, r.height() / 2.0);
+    let radius = if radius.is_finite() {
+        radius.clamp(0.0, hw.min(hh))
     } else {
-        dist_to_rect(p, r)
-    }
+        0.0
+    };
+    let qx = (p.x() - (r.x() + hw)).abs() - (hw - radius);
+    let qy = (p.y() - (r.y() + hh)).abs() - (hh - radius);
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - radius
 }
 
 /// True when `p` lies inside the ellipse inscribed in `r`.
@@ -304,27 +319,18 @@ pub fn in_ellipse(p: Point, r: Rect) -> bool {
     x * x + y * y <= 1.0
 }
 
-/// Approximate distance from `p` to the outline of the ellipse inscribed in `r`: measured
-/// along the ray from the center, which is exact for circles and close for ellipses.
+/// Distance from `p` to the outline of the ellipse inscribed in `r`, measured to the outline
+/// flattened into [`ELLIPSE_SEGMENTS`] segments.
 pub fn dist_to_ellipse(p: Point, r: Rect) -> f64 {
     let (a, b) = (r.width() / 2.0, r.height() / 2.0);
     let (cx, cy) = (r.x() + a, r.y() + b);
-    if a <= 0.0 || b <= 0.0 {
-        // Degenerate: a segment (or a dot) along the long axis.
-        let s = clamped(r.x(), r.y());
-        let e = clamped(r.right(), r.bottom());
-        return dist_to_segment(p, s, e);
-    }
-    let (dx, dy) = (p.x() - cx, p.y() - cy);
-    let len = dx.hypot(dy);
-    if len <= 0.0 {
-        return a.min(b);
-    }
-    let k = ((dx / a).powi(2) + (dy / b).powi(2)).sqrt();
-    if k <= 0.0 || !k.is_finite() {
-        return a.min(b);
-    }
-    (len - len / k).abs()
+    let outline: Vec<Point> = (0..=ELLIPSE_SEGMENTS)
+        .map(|i| {
+            let t = std::f64::consts::TAU * i as f64 / ELLIPSE_SEGMENTS as f64;
+            clamped(cx + a * t.cos(), cy + b * t.sin())
+        })
+        .collect();
+    dist_to_path(p, &outline)
 }
 
 fn stroke(dist: f64, width: f64, tol: f64) -> Option<Part> {

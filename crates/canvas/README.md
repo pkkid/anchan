@@ -25,18 +25,19 @@ returned `{ id, params }` commands through `Session::execute`, and draws
   edit a tool sends with `emit_coalesced` during that drag carries it, so the drag is one undo
   step. A press without a release first ends the old drag. Shift pressed or released
   mid-drag re-runs the drag at the same point.
-- **Esc** steps back one thing per press: cancel the drag (and send `snap.undo` when it already
-  changed the document), else the tool's own step back, else clear the selection with
-  `snap.annot.select { ids: [] }`. Otherwise it is left to the UI.
+- **Esc** steps back one thing per press: cancel the drag (the tool sends coalesced edits that
+  restore what the drag changed, so they join its undo step, and stay correct even when an edit
+  was refused or another step landed on top), else the tool's own step back, else clear the
+  selection with `snap.annot.select { ids: [] }`. Otherwise it is left to the UI.
 - **Shared keys**, when the tool did not take the key: Delete or Backspace sends
   `snap.annot.delete` for the selection, and a tool's letter with no modifiers sends
   `snap.tool.set`. Ctrl+wheel is left to the UI (zoom); other wheel turns go to the tool.
 - **Tool switches** follow `Context::tool`: when it changes, the drag is cancelled and the
   factory builds the new tool. `Controller::default()` builds `Idle` tools until real tools
   are registered.
-- **Hits.** Strokes reach half their width plus a 4 screen px slop. Rects and ovals are hit
-  inside only when filled. Text, number badges and hides are hit over their area. The topmost
-  annotation wins.
+- **Hits.** Strokes reach half their width plus a 4 screen px slop, and arrowheads three widths
+  around their tip. Rects (with their corner radius) and ovals are hit inside only when filled.
+  Text, number badges and hides are hit over their area. The topmost annotation wins.
 - **Handles** are 10 screen px across (plus 2 px slop) and show only for a single selection.
   Rect, oval and hide get corners and edge midpoints; pen and highlighter get box corners;
   lines get both ends; arrows add a special bend point, which wins where handles overlap.

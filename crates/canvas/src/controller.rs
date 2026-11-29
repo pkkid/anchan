@@ -5,8 +5,8 @@
 //!   (`canvas-drag-<n>`), used for every coalesced edit until the release, so one drag is one
 //!   undo step. A second press without a release (a lost event) ends the first drag at its
 //!   last position before starting the next.
-//! - **Esc steps back**, one thing per press: cancel the drag (and `snap.undo` what it already
-//!   changed), else let the tool step back, else clear the selection. Otherwise it is not
+//! - **Esc steps back**, one thing per press: cancel the drag (the tool puts back what it
+//!   changed, see [`Tool::cancel`]), else let the tool step back, else clear the selection. Otherwise it is not
 //!   handled, so the UI can close a popover.
 //! - **Shared keys** (only when the tool did not take the key): Delete and Backspace delete
 //!   the selection; a tool shortcut with no modifiers runs `snap.tool.set`.
@@ -37,7 +37,6 @@ struct Drag {
     key: String,
     last: Point,
     mods: Modifiers,
-    wrote: bool,
 }
 
 /// The editor controller.
@@ -117,19 +116,17 @@ impl Controller {
 
     fn sync_tool(&mut self, ctx: &Context<'_>, commands: &mut Vec<Command>) {
         if self.tool.id() != ctx.tool {
-            self.cancel_drag(commands);
+            self.cancel_drag(ctx, commands);
             self.tool = (self.factory)(ctx.tool);
         }
     }
 
-    fn cancel_drag(&mut self, commands: &mut Vec<Command>) -> bool {
+    fn cancel_drag(&mut self, ctx: &Context<'_>, commands: &mut Vec<Command>) -> bool {
         let Some(drag) = self.drag.take() else {
             return false;
         };
-        self.tool.cancel();
-        if drag.wrote {
-            commands.push(Command::undo());
-        }
+        let mut cx = ToolCx::new(ctx, commands, Some(drag.key.as_str()));
+        self.tool.cancel(&mut cx);
         true
     }
 
@@ -140,12 +137,8 @@ impl Controller {
         commands: &mut Vec<Command>,
         f: impl FnOnce(&mut dyn Tool, &mut ToolCx<'_, '_>) -> R,
     ) -> R {
-        let mut scratch = false;
-        let (key, wrote) = match self.drag.as_mut() {
-            Some(d) => (Some(d.key.as_str()), &mut d.wrote),
-            None => (None, &mut scratch),
-        };
-        let mut cx = ToolCx::new(ctx, commands, key, wrote);
+        let key = self.drag.as_ref().map(|d| d.key.as_str());
+        let mut cx = ToolCx::new(ctx, commands, key);
         f(self.tool.as_mut(), &mut cx)
     }
 
@@ -176,7 +169,6 @@ impl Controller {
             key: format!("canvas-drag-{}", self.drags),
             last: p,
             mods,
-            wrote: false,
         });
         self.with_cx(ctx, &mut out.commands, |t, cx| t.pointer_down(cx, p, mods));
         true
@@ -273,7 +265,7 @@ impl Controller {
     }
 
     fn escape(&mut self, ctx: &Context<'_>, out: &mut Output) -> bool {
-        if self.cancel_drag(&mut out.commands) {
+        if self.cancel_drag(ctx, &mut out.commands) {
             return true;
         }
         if self.with_cx(ctx, &mut out.commands, |t, cx| t.escape(cx)) {
@@ -336,6 +328,7 @@ mod tests {
     /// press so the property test exercises that path too.
     struct Probe {
         anchor: Option<Point>,
+        moved: bool,
         guides: Vec<Guide>,
     }
 
@@ -358,6 +351,7 @@ mod tests {
             };
             let (p, guides) = snap_point_to_edges(p, cx.ctx.image_bounds(), cx.ctx.snap_distance());
             self.guides = guides;
+            self.moved = true;
             cx.emit_coalesced(
                 "snap.annot.update",
                 json!({ "ids": [1], "geometry": { "end": { "x": p.x(), "y": p.y() } } }),
@@ -366,11 +360,19 @@ mod tests {
 
         fn pointer_up(&mut self, _: &mut ToolCx<'_, '_>, _: Point, _: Modifiers) {
             self.anchor = None;
+            self.moved = false;
             self.guides.clear();
         }
 
-        fn cancel(&mut self) {
-            self.anchor = None;
+        fn cancel(&mut self, cx: &mut ToolCx<'_, '_>) {
+            // Put the end back where the press landed, inside the drag's step.
+            if let (Some(a), true) = (self.anchor.take(), self.moved) {
+                cx.emit_coalesced(
+                    "snap.annot.update",
+                    json!({ "ids": [1], "geometry": { "end": { "x": a.x(), "y": a.y() } } }),
+                );
+            }
+            self.moved = false;
             self.guides.clear();
         }
 
@@ -400,6 +402,7 @@ mod tests {
         match id {
             ToolId::Line => Box::new(Probe {
                 anchor: None,
+                moved: false,
                 guides: Vec::new(),
             }),
             other => idle(other),
@@ -554,10 +557,13 @@ mod tests {
             &ctx,
             &[down(10.0, 10.0), mv(20.0, 20.0, Modifiers::NONE)],
         );
-        // The drag changed the document, so Esc undoes it as one step.
+        let key_of_drag = c.coalesce_key().map(str::to_owned);
+        // The drag changed the document, so Esc puts it back inside the same undo step.
         let out = c.handle(&ctx, key(Key::Escape));
         assert!(out.handled && !c.dragging());
-        assert_eq!(out.commands, vec![Command::undo()]);
+        assert_eq!(out.commands.len(), 1);
+        assert_eq!(end_of(&out.commands[0]), (10.0, 10.0));
+        assert_eq!(out.commands[0].coalesce(), key_of_drag.as_deref());
         // The release after a cancel is ignored.
         assert!(!c.handle(&ctx, up(20.0, 20.0)).handled);
         let out = c.handle(&ctx, key(Key::Escape));
@@ -565,7 +571,7 @@ mod tests {
         let none = Context::new(&d, &[], ToolId::Line);
         let out = c.handle(&none, key(Key::Escape));
         assert!(!out.handled && out.commands.is_empty());
-        // A drag that sent nothing is cancelled with no undo.
+        // A drag that sent nothing is cancelled with nothing to put back.
         run(&mut c, &none, &[down(10.0, 10.0)]);
         let out = c.handle(&none, key(Key::Escape));
         assert!(out.handled && out.commands.is_empty());
@@ -629,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_tools_mid_drag_cancels_and_undoes_it() {
+    fn switching_tools_mid_drag_cancels_and_restores_it() {
         let d = doc();
         let line = Context::new(&d, &[], ToolId::Line);
         let mut c = Controller::new(probes);
@@ -640,7 +646,8 @@ mod tests {
         );
         let select = Context::new(&d, &[], ToolId::Select);
         let out = c.handle(&select, mv(30.0, 30.0, Modifiers::NONE));
-        assert_eq!(out.commands, vec![Command::undo()]);
+        assert_eq!(out.commands.len(), 1);
+        assert_eq!(end_of(&out.commands[0]), (10.0, 10.0));
         assert_eq!(c.tool(), ToolId::Select);
         assert!(!c.dragging());
     }

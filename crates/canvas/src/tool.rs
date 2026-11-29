@@ -149,11 +149,6 @@ impl Command {
         Command::new("snap.tool.set", json!({ "tool": tool.as_str() }))
     }
 
-    /// `snap.undo {}`.
-    pub fn undo() -> Command {
-        Command::new("snap.undo", json!({}))
-    }
-
     /// The `coalesce` param, if any.
     pub fn coalesce(&self) -> Option<&str> {
         self.params.get("coalesce").and_then(Value::as_str)
@@ -232,7 +227,6 @@ pub struct ToolCx<'c, 'a> {
     pub ctx: &'c Context<'a>,
     commands: &'c mut Vec<Command>,
     coalesce: Option<&'c str>,
-    wrote: &'c mut bool,
 }
 
 impl<'c, 'a> ToolCx<'c, 'a> {
@@ -240,13 +234,11 @@ impl<'c, 'a> ToolCx<'c, 'a> {
         ctx: &'c Context<'a>,
         commands: &'c mut Vec<Command>,
         coalesce: Option<&'c str>,
-        wrote: &'c mut bool,
     ) -> ToolCx<'c, 'a> {
         ToolCx {
             ctx,
             commands,
             coalesce,
-            wrote,
         }
     }
 
@@ -257,7 +249,7 @@ impl<'c, 'a> ToolCx<'c, 'a> {
 
     /// Sends a document edit that belongs to the current drag (`snap.annot.update`,
     /// `snap.annot.move`, ...), stamped with the drag's coalesce key so the drag is one undo
-    /// step. Outside a drag it goes out without a key. Esc during the drag undoes it.
+    /// step. Outside a drag it goes out without a key.
     pub fn emit_coalesced(&mut self, id: &'static str, params: Value) {
         let mut map = match params {
             Value::Object(map) => map,
@@ -265,7 +257,6 @@ impl<'c, 'a> ToolCx<'c, 'a> {
         };
         if let Some(key) = self.coalesce {
             map.insert("coalesce".to_owned(), Value::String(key.to_owned()));
-            *self.wrote = true;
         }
         self.commands.push(Command {
             id,
@@ -310,9 +301,13 @@ pub trait Tool {
         let _ = (ctx, p, mods);
     }
 
-    /// The drag was cancelled (Esc, a tool switch). Drop any in-progress state; the
-    /// controller undoes coalesced edits the drag already sent.
-    fn cancel(&mut self) {}
+    /// The drag was cancelled (Esc, a tool switch). Drop any in-progress state, and put back
+    /// what the drag changed by sending coalesced edits that restore the original geometry.
+    /// They join the drag's undo step, and still restore the document when some other step
+    /// landed on top or an edit was refused, which a blind `snap.undo` could not promise.
+    fn cancel(&mut self, cx: &mut ToolCx<'_, '_>) {
+        let _ = cx;
+    }
 
     /// A key, before the controller's own keys (shortcuts, Delete). Return true when handled.
     fn key(&mut self, cx: &mut ToolCx<'_, '_>, key: Key, mods: Modifiers) -> bool {

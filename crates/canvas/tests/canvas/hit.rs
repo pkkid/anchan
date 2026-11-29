@@ -11,8 +11,8 @@ use shade_core::geometry::MAX_COORD;
 use shade_core::testing::proptest_cases;
 use shade_core::{AnnotationId, Color, Point, Rect, RgbaImage};
 use shade_doc::style::{
-    ArrowPath, ArrowStyle, HideShape, HideStyle, LineStyle, NumberStyle, ShapeStyle, StrokeStyle,
-    TextStyle,
+    ArrowHeads, ArrowPath, ArrowStyle, HideShape, HideStyle, LineStyle, NumberStyle, Px,
+    ShapeStyle, StrokeStyle, TextStyle,
 };
 use shade_doc::{Annotation, Document, Op, Points, Shape, Text};
 
@@ -148,6 +148,53 @@ fn text_number_and_hide_are_hit_as_fill() {
     // Hide.
     assert_eq!(hit(&d, 50.0, 320.0), Some((9, Part::Fill)));
     assert_eq!(hit(&d, 50.0, 345.0), None);
+}
+
+#[test]
+fn rounded_corners_thin_ovals_and_arrowheads_follow_what_is_drawn() {
+    // A rect with 30 px corners: its transparent corner misses and its arc hits.
+    let d = doc_with(vec![Shape::Rect {
+        rect: rect(0.0, 0.0, 100.0, 100.0),
+        style: ShapeStyle {
+            radius: Px::new(30.0).unwrap(),
+            ..ShapeStyle::default()
+        },
+    }]);
+    assert_eq!(hit(&d, 2.0, 2.0), None);
+    assert_eq!(hit(&d, 8.79, 8.79), Some((1, Part::Stroke)));
+    // A 200 x 20 oval, 70 px right of and 9 px below its center: under 2 px from the outline.
+    let d = doc_with(vec![Shape::Oval {
+        rect: rect(0.0, 0.0, 200.0, 20.0),
+        style: ShapeStyle::default(),
+    }]);
+    assert_eq!(hit(&d, 170.0, 19.0), Some((1, Part::Stroke)));
+    assert_eq!(hit(&d, 100.0, 10.0), None);
+    // An arrowhead's wing, off the shaft, hits; without heads it misses.
+    let arrow = |heads| Shape::Arrow {
+        start: pt(0.0, 100.0),
+        end: pt(100.0, 100.0),
+        control: None,
+        style: ArrowStyle {
+            heads,
+            ..ArrowStyle::default()
+        },
+    };
+    assert_eq!(
+        hit(&doc_with(vec![arrow(ArrowHeads::End)]), 95.0, 108.0),
+        Some((1, Part::Stroke))
+    );
+    assert_eq!(
+        hit(&doc_with(vec![arrow(ArrowHeads::End)]), 5.0, 108.0),
+        None
+    );
+    assert_eq!(
+        hit(&doc_with(vec![arrow(ArrowHeads::Both)]), 5.0, 108.0),
+        Some((1, Part::Stroke))
+    );
+    assert_eq!(
+        hit(&doc_with(vec![arrow(ArrowHeads::None)]), 95.0, 108.0),
+        None
+    );
 }
 
 #[test]
