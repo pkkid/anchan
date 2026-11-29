@@ -56,8 +56,10 @@ shade/
 
 ### Layers
 
-A crate depends only on crates in lower layers. `cargo xtask layers` enforces this, and a new
-crate is registered there in the same commit.
+A crate depends only on crates in strictly lower layers (never on one in its own layer).
+`cargo xtask layers` enforces this for normal, dev and build dependencies, and a new crate is
+registered in `xtask/src/layers.rs` in the same commit. `xtask` sits outside the table: it
+depends on no workspace crate.
 
 | Layer | Crates |
 |---|---|
@@ -71,7 +73,8 @@ crate is registered there in the same commit.
 | app | `apps/shade` |
 
 - Only `ui-kit` and `ui` may use egui, eframe, winit or wgpu.
-- Only `platform-*` crates may talk to the OS desktop APIs.
+- Only `platform-*` crates may talk to the OS desktop APIs (the `platform` traits crate
+  may not).
 - Only `fs` writes to disk.
 - The engine sees platforms only through the traits in `platform`.
 
