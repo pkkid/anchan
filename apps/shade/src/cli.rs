@@ -25,9 +25,11 @@ Usage: shade [--version | --help]
        shade commands [--filter <text>]
        shade run <id> [--params <json>] [--confirm] [--screen <png>]
        shade run <script.jsonl | -> [--keep-going] [--screen <png>]
+       shade mcp [--screen <png>]
 
 Every command prints one JSON envelope per line: {\"ok\": true, \"result\": ...} or
 {\"ok\": false, \"error\": {\"code\", \"message\", \"suggestions\"?}}.
+`shade mcp` serves the commands as MCP tools over stdin and stdout until stdin closes.
 Exit codes: 0 when every step succeeds, 1 when a command fails, 2 for usage errors.";
 
 /// What the command line asked for.
@@ -44,6 +46,11 @@ pub enum Action {
     },
     /// `run ...`.
     Run(RunArgs),
+    /// `mcp [--screen <png>]`: the MCP server on stdin and stdout.
+    Mcp {
+        /// A PNG to use as the fixture screen.
+        screen: Option<PathBuf>,
+    },
 }
 
 /// The arguments of `shade run`.
@@ -97,7 +104,8 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Action, Usage>
         "--help" | "-h" => no_more(rest, Action::Help),
         "commands" => parse_commands(rest),
         "run" => parse_run(rest),
-        // `shade mcp` (#21) and the shortcut lines (`snap --area`, `pick`, `ruler`) add arms
+        "mcp" => parse_mcp(rest),
+        // The shortcut lines (`snap --area`, `pick`, `ruler`) add arms
         // here.
         other if other.starts_with('-') => usage(format!("unknown option '{other}'")),
         other => usage(format!("unknown command '{other}'")),
@@ -176,6 +184,21 @@ fn parse_commands(rest: Vec<OsString>) -> Result<Action, Usage> {
         }
     }
     Ok(Action::Commands { filter })
+}
+
+fn parse_mcp(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut screen = None;
+    let mut rest = rest.into_iter();
+    while let Some(arg) = rest.next() {
+        match classify(arg)? {
+            Arg::Flag(name, inline) if name == "--screen" => {
+                screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
+            }
+            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for mcp")),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        }
+    }
+    Ok(Action::Mcp { screen })
 }
 
 fn parse_run(rest: Vec<OsString>) -> Result<Action, Usage> {
@@ -263,7 +286,7 @@ pub struct Io<'a> {
 /// Runs the command line and returns the exit code.
 pub fn main_with<I: IntoIterator<Item = OsString>>(args: I, io: Io<'_>) -> u8 {
     let result = match parse(args) {
-        Ok(action) => dispatch(action, io.stdin, io.stdout),
+        Ok(action) => dispatch(action, io.stdin, io.stdout, io.stderr),
         Err(usage) => Err(usage),
     };
     match result {
@@ -281,7 +304,12 @@ pub fn version_line() -> String {
     format!("{} {} ({})", app::BIN_NAME, app::VERSION, app::APP_ID)
 }
 
-fn dispatch(action: Action, stdin: &mut dyn BufRead, out: &mut dyn Write) -> Result<u8, Usage> {
+fn dispatch(
+    action: Action,
+    stdin: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<u8, Usage> {
     match action {
         Action::Version => Ok(print_line(out, &version_line())),
         Action::Help => Ok(print_line(out, USAGE)),
@@ -292,6 +320,19 @@ fn dispatch(action: Action, stdin: &mut dyn BufRead, out: &mut dyn Write) -> Res
                 None => Value::Null,
             };
             Ok(run_one(&mut session, "app.commands", params, out))
+        }
+        Action::Mcp { screen } => {
+            let session = new_session(screen)?;
+            let mut server = shade_mcp::Server::new(session)
+                .or_else(|e| usage(format!("cannot start: {}", e.message)))?;
+            // stdout carries only protocol messages; everything else goes to stderr.
+            match server.serve(stdin, out, err) {
+                Ok(()) => Ok(EXIT_OK),
+                Err(e) => {
+                    let _ = writeln!(err, "shade mcp: {e}");
+                    Ok(EXIT_FAILED)
+                }
+            }
         }
         Action::Run(RunArgs { target, screen }) => {
             let mut session = new_session(screen)?;
@@ -468,6 +509,20 @@ mod tests {
         assert_eq!(err(&["--bogus"]), "unknown option '--bogus'");
         assert_eq!(err(&["snap", "--area"]), "unknown command 'snap'");
         assert_eq!(err(&["pick"]), "unknown command 'pick'");
+    }
+
+    #[test]
+    fn parses_mcp() {
+        assert_eq!(run(&["mcp"]), Action::Mcp { screen: None });
+        assert_eq!(
+            run(&["mcp", "--screen", "s.png"]),
+            Action::Mcp {
+                screen: Some(PathBuf::from("s.png"))
+            }
+        );
+        assert!(err(&["mcp", "--confirm"]).contains("unknown option '--confirm' for mcp"));
+        assert!(err(&["mcp", "x"]).contains("unexpected"));
+        assert!(err(&["mcp", "--screen"]).contains("needs a value"));
     }
 
     #[test]
