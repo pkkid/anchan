@@ -171,6 +171,7 @@ impl DocChange {
                     .as_mut()
                     .ok_or_else(|| Error::internal("the Snap document is gone"))?;
                 *op = doc.apply(op.clone())?;
+                state.selection.retain(|&id| doc.annotation(id).is_some());
                 std::mem::swap(&mut state.dirty, dirty);
                 Ok(())
             }
@@ -202,6 +203,8 @@ pub(crate) fn apply(session: &mut Session, op: Op) -> Result<(), CmdError> {
     let state = session.snap_mut();
     let doc = state.document.as_mut().ok_or_else(no_document)?;
     let inverse = doc.apply(op)?;
+    // Ids can be reused (a new annotation takes max + 1), so drop removed ones at once.
+    state.selection.retain(|&id| doc.annotation(id).is_some());
     let dirty = std::mem::replace(&mut state.dirty, true);
     session.record(Box::new(DocChange::Apply { op: inverse, dirty }));
     Ok(())

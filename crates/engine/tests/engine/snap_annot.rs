@@ -427,6 +427,26 @@ fn remember_as_default_decides_whether_an_edit_changes_the_tool_style() {
         "settings.set",
         json!({"key": "snap.remember_default", "value": true}),
     );
+    // Only a selected annotation whose style changes teaches its tool.
+    run(
+        &mut s,
+        "snap.annot.update",
+        json!({"ids": [r], "style": {"width": 11}}),
+    );
+    let style = run(&mut s, "settings.get", json!({"key": "snap.style.rect"}))["value"].clone();
+    assert_eq!(
+        style["width"], 4.0,
+        "not selected: the tool keeps its style"
+    );
+    run(&mut s, "snap.annot.select", json!({"ids": [r]}));
+    run(
+        &mut s,
+        "snap.annot.update",
+        json!({"ids": [r], "style": {"width": 11},
+               "geometry": {"rect": {"x": 1, "y": 1, "width": 2, "height": 2}}}),
+    );
+    let style = run(&mut s, "settings.get", json!({"key": "snap.style.rect"}))["value"].clone();
+    assert_eq!(style["width"], 4.0, "same style: the tool keeps its style");
     let out = run(
         &mut s,
         "snap.annot.update",
@@ -593,6 +613,17 @@ fn select_is_view_state_and_drops_ids_that_go_away() {
         run(&mut s, "snap.annot.select", json!({"ids": []}))["selection"],
         json!([])
     );
+}
+
+#[test]
+fn a_reused_id_does_not_inherit_the_selection() {
+    let mut s = session();
+    let a = rect(&mut s, 0.0, 0.0);
+    run(&mut s, "snap.annot.select", json!({"ids": [a]}));
+    run(&mut s, "snap.undo", json!({}));
+    let b = rect(&mut s, 3.0, 3.0);
+    assert_eq!(a, b, "the id is reused");
+    assert!(s.snap().selection().is_empty());
 }
 
 #[test]

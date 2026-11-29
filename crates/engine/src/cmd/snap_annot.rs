@@ -449,7 +449,8 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         .document()
         .ok_or_else(|| Error::new(shade_core::ErrorCode::Disabled, "No image is open"))?;
     let mut ops = Vec::with_capacity(p.ids.len());
-    let mut changed = Vec::with_capacity(p.ids.len());
+    let selected = session.snap().selection();
+    let mut restyled = Vec::new();
     for &id in &p.ids {
         let old = doc
             .annotation(id)
@@ -474,7 +475,9 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         }
         let shape = to_shape(kind, shape)?;
         if shape != old.shape {
-            changed.push((kind, shape.clone()));
+            if selected.contains(&id) && style_of(&shape) != style_of(&old.shape) {
+                restyled.push((kind, shape.clone()));
+            }
             ops.push(Op::Update {
                 annotation: Annotation { id, shape },
             });
@@ -485,13 +488,22 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     }
     let mut out = session.snap().to_json();
     if p.style.is_some() {
-        out["remembered"] = remember(session, &changed);
+        out["remembered"] = remember(session, &restyled);
     }
     Ok(out)
 }
 
-/// With "Remember as default" on, makes each changed annotation's style its tool's default.
-/// Best effort: the edit already happened, so a settings failure is reported, not fatal.
+/// A shape's style, as JSON.
+fn style_of(shape: &Shape) -> Value {
+    shape_object(shape)
+        .ok()
+        .and_then(|mut m| m.remove("style"))
+        .unwrap_or(Value::Null)
+}
+
+/// With "Remember as default" on, makes each restyled selected annotation's style its tool's
+/// default. Best effort: the edit already happened, so a settings failure is reported, not
+/// fatal.
 fn remember(session: &mut Session, changed: &[(AnnotationKind, Shape)]) -> Value {
     let on = session
         .settings()
@@ -505,10 +517,7 @@ fn remember(session: &mut Session, changed: &[(AnnotationKind, Shape)]) -> Value
     let mut values: Vec<(&str, Value)> = Vec::new();
     for (kind, shape) in changed {
         let key = settings::style_key_of(*kind);
-        let style = shape_object(shape)
-            .ok()
-            .and_then(|mut m| m.remove("style"))
-            .unwrap_or(Value::Null);
+        let style = style_of(shape);
         // The first annotation of each kind wins, as the style panel shows it.
         if !values.iter().any(|(k, _)| *k == key) {
             values.push((key, style));

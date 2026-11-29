@@ -169,8 +169,8 @@ changes fail with `io` until it is fixed.
   (`"#3584e4"`, `"rgb(53, 132, 228)"`). An arrow's stroke keys (`color`, `width`, `dash`,
   `outline`, `shadow`) may be given flat; they go into its `line`. An `update` of several
   annotations of different kinds (recolor a selection) needs every key to fit each kind.
-- With `snap.remember_default` on, an `update` with `style` also makes each changed
-  annotation's style its tool's default; the result's `remembered` is `true`, `false` (off) or
+- With `snap.remember_default` on, an `update` with `style` also makes the new style of
+  each selected annotation it restyles its tool's default; the result's `remembered` is `true`, `false` (off) or
   `{ error }` when the settings could not be saved (the edit stands).
 - Number badges are numbered by their order among the badges, so deleting or restacking one
   renumbers the rest. `reorder` keeps the order of `ids` among themselves: `front` and `back`
