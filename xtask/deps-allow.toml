@@ -45,17 +45,108 @@ reason = "Older name of the Unicode data licence. Permissive."
 # id = "MPL-2.0"
 # reason = "Why we need it and that we use it unmodified."
 
+[[crate-licence]]
+crate = "clipboard-win"
+id = "BSL-1.0"
+reason = "Boost licence, permissive and notice only. Windows clipboard under arboard, which `cargo metadata` lists for egui-winit even with its clipboard feature off (metadata unifies optional features); used unmodified if it is ever built."
+
+[[crate-licence]]
+crate = "error-code"
+id = "BSL-1.0"
+reason = "Boost licence, permissive and notice only. Error type used by clipboard-win; used unmodified."
+
 # Crates that count as native (a `links` key, a `-sys` name, or a cc/cmake/bindgen/pkg-config
 # build dependency) but are allowed. `crate` may end in `*`. `under` lists the workspace crates
 # that may pull it in, directly or through third-party crates; leave it out to allow anywhere.
 # An entry scopes every crate it matches, even ones that look pure Rust (most of objc2).
+# `with-features` lists features the crate must have on, `without-features` ones it must not:
+# they pin the feature that keeps a crate from compiling or linking C (wayland-sys `dlopen`).
+
+# OS binding crates. The platform-* crates use them directly; ui and ui-kit get them through
+# eframe and winit, which talk to the window system on each OS.
 
 [[native]]
 crate = "windows-sys"
-under = ["shade-platform-windows"]
-reason = "Raw Win32 bindings generated in Rust; links system DLLs that ship with Windows, no C build step."
+under = ["shade-platform-windows", "shade-ui", "shade-ui-kit"]
+reason = "Raw Win32 bindings generated in Rust; links system DLLs that ship with Windows, no C build step. eframe and winit need it for windows on Windows."
 
 [[native]]
 crate = "objc2*"
-under = ["shade-platform-macos"]
-reason = "Objective-C runtime bindings in Rust; links system frameworks that ship with macOS, no C build step."
+under = ["shade-platform-macos", "shade-ui", "shade-ui-kit"]
+without-features = ["exception"]
+reason = "Objective-C runtime bindings in Rust; links system frameworks that ship with macOS, no C build step. eframe, winit and wgpu (Metal) need it on macOS. `exception` pulls a C helper, so it must stay off."
+
+[[native]]
+crate = "objc-sys"
+under = ["shade-platform-macos", "shade-ui", "shade-ui-kit"]
+without-features = ["unstable-exception"]
+reason = "Rust declarations for the Objective-C runtime (older objc2 0.5 family, from wgpu); links libobjc that ships with macOS. Its build script compiles an Objective-C shim only with `unstable-exception`, which must stay off."
+
+[[native]]
+crate = "core-foundation-sys"
+under = ["shade-platform-macos", "shade-ui", "shade-ui-kit"]
+reason = "Rust declarations for CoreFoundation, a system framework on macOS; no C build step. winit and wgpu use it on macOS."
+
+# Linux window system and GPU loaders. All are loaded at run time with dlopen; none compiles C.
+
+[[native]]
+crate = "wayland-sys"
+under = ["shade-platform-linux", "shade-ui", "shade-ui-kit"]
+with-features = ["dlopen"]
+reason = "Rust declarations for libwayland-client. With `dlopen` the library is loaded at run time and the build script links nothing; without it the build script would probe pkg-config."
+
+[[native]]
+crate = "wayland-backend"
+under = ["shade-platform-linux", "shade-ui", "shade-ui-kit"]
+without-features = ["log"]
+reason = "Wayland protocol backend in Rust. Its build script compiles a small C log shim only with the `log` feature, which must stay off."
+
+[[native]]
+crate = "x11-dl"
+under = ["shade-ui", "shade-ui-kit"]
+reason = "Xlib declarations loaded with dlopen at run time (winit's X11 backend). The build script only asks pkg-config for library folders; it compiles and links nothing."
+
+[[native]]
+crate = "khronos-egl"
+under = ["shade-ui", "shade-ui-kit"]
+reason = "EGL bindings for wgpu's GLES fallback, loaded with libloading at run time. pkg-config is only used with `static` and without `no-pkg-config`; wgpu sets `no-pkg-config`. No C build step."
+
+[[native]]
+crate = "renderdoc-sys"
+under = ["shade-ui", "shade-ui-kit"]
+reason = "Rust declarations for the RenderDoc in-app API, used by wgpu only when RenderDoc is injected at run time. Links nothing, no build script."
+
+[[native]]
+crate = "linux-raw-sys"
+reason = "Linux syscall numbers and types written in Rust for rustix. Links nothing and has no build script, so it is allowed anywhere."
+
+# Target-only crates. Cargo lists them for every platform, but Shade never builds these targets
+# (Android, wasm). They come in through winit and wgpu.
+
+[[native]]
+crate = "android-activity"
+under = ["shade-ui", "shade-ui-kit"]
+reason = "winit's Android glue; builds C++ only when compiling for Android, which Shade does not target."
+
+[[native]]
+crate = "ndk-sys"
+under = ["shade-ui", "shade-ui-kit"]
+reason = "Android NDK declarations, built only for Android, which Shade does not target."
+
+[[native]]
+crate = "jni-sys"
+under = ["shade-ui", "shade-ui-kit"]
+reason = "Java Native Interface declarations, built only for Android, which Shade does not target."
+
+[[native]]
+crate = "js-sys"
+reason = "JavaScript bindings for wasm32, which Shade does not target; Rust only. Allowed anywhere: getrandom and friends list it for wasm32 under the core crates too."
+
+[[native]]
+crate = "web-sys"
+under = ["shade-ui", "shade-ui-kit"]
+reason = "Web API bindings for wasm32, which Shade does not target; Rust only."
+
+[[native]]
+crate = "wasm-bindgen-shared"
+reason = "Shared wasm-bindgen types (a `links` key only to keep one version); Rust only, used for wasm32, which Shade does not target. Allowed anywhere, like js-sys."

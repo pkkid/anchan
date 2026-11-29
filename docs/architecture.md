@@ -97,8 +97,16 @@ and macOS.
   - the tray with `ksni` on Linux and `tray-icon` elsewhere
   - our own header bar on GNOME, as client-side decorations
 - **No C dependencies.** There is no C/C++ build step, no C-linked system UI library, and no
-  GPL/LGPL code. `xtask deps` enforces an allow-list, with the OS binding crates (`windows-sys`,
-  `objc2`) allowed only in `platform-*`.
+  GPL/LGPL code. `xtask deps` enforces an allow-list. The OS binding crates (`windows-sys`,
+  `objc2`) are allowed in `platform-*`, and in `ui` and `ui-kit` because eframe and winit use
+  them. The Linux window system and GPU loaders that eframe brings (`wayland-sys`, `x11-dl`,
+  `khronos-egl` and friends) load their libraries at run time and compile no C; their entries
+  pin the features that keep it so. Crates for targets Shade never builds (Android, wasm) are
+  listed with that reason.
+- **The stack.** `eframe` with the wgpu renderer (no glow), Wayland, X11 and AccessKit, and no
+  default fonts or system clipboard; `ui-kit` bundles Adwaita Sans and Adwaita Mono instead.
+  `egui_kittest` (without its wgpu feature) runs UI tests headless, and `tiny-skia` holds the
+  CPU rasterizer that draws their snapshots.
 - **Trade-off accepted.** On GNOME the widgets imitate Adwaita closely but are not libadwaita
   itself, and accessibility comes through AccessKit. `docs/ux-guidelines.md` sets the bar for how
   close they must be.

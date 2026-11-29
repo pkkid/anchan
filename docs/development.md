@@ -47,6 +47,31 @@ Tests never touch the real user dirs. Take scratch dirs from `shade_fs::testing:
 point the app at them with `shade_fs::AppDirs::new` or, for a spawned binary, the
 `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` environment variables.
 
+### UI tests and snapshots
+
+UI is tested headless through `shade_ui_kit::testing`; no test opens a window or needs a GPU.
+
+- `TestUi::new(tokens, size, |ui| ...)` runs frames of any UI closure through `egui_kittest`
+  with the tokens and bundled fonts applied. `get`, `has`, `click`, `type_text` and
+  `press_key` find widgets by their accessible label (give an entry a label with
+  `labelled_by`) and drive them, then run until the UI settles.
+- `TestUi::render` draws the last frame on the CPU (`testing::raster`, on tiny-skia) over the
+  tokens' window background.
+- `assert_snapshot!("name", &image)` compares it with
+  `tests/<crate folder>/snapshots/name.png` in the calling crate. A pixel counts as changed when
+  a channel moves by more than 3, and up to 0.1% of pixels may change. On a mismatch the
+  actual image is saved to `<temp dir>/shade-snapshots/name.png` and the failure names it. A
+  missing baseline fails.
+
+To add or accept a baseline, run the test with `SHADE_UPDATE_SNAPSHOTS=1`, look at the new
+PNG, and commit it. The PNG then shows up in the PR as a diff to review:
+
+```sh
+SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit swatch_sheet
+```
+
+Widgets and tests take every color from `Tokens`; none writes one of its own.
+
 ### The local gate
 
 `cargo xtask ci` is the gate. Run it on this machine before every push (see architecture.md
@@ -114,10 +139,15 @@ sources are fetched. It fails when:
 - a crate is native: it has a `links` key, its name ends in `-sys`, or it build-depends on a C
   build tool (`cc`, `cmake`, `bindgen`, `pkg-config` and similar), unless a `[[native]]` entry
   allows it. An entry's `under` list names the workspace crates that may pull it in; for
-  `windows-sys` and the `objc2` family that is the matching `platform-*` crate only.
+  `windows-sys` and the `objc2` family that is the matching `platform-*` crate plus `ui` and
+  `ui-kit`, which get them through eframe and winit. Under any other crate they still fail.
+  An entry can pin features too: every `with-features` must be on and no `without-features`
+  may be, for crates that only stay free of C with the right feature (`wayland-sys` needs
+  `dlopen`, `wayland-backend` must not have `log`). The resolved features come from `cargo
+  metadata`, unified over every target.
 - a third-party crate's SPDX licence cannot be met from `[[licence]]` (MIT, Apache-2.0,
   BSD-2/3, ISC, Zlib, Unicode) or a per-crate `[[crate-licence]]` entry (MPL-2.0 goes there,
-  after review). One allowed side of an `OR` is enough. GPL, LGPL and AGPL can never be listed.
+  after review; so does BSL-1.0 for `clipboard-win` and `error-code`). One allowed side of an `OR` is enough. GPL, LGPL and AGPL can never be listed.
 
 Every entry in `xtask/deps-allow.toml` needs a `reason`. Adding one is a reviewed change. A
 workspace without the file allows nothing (the gate's own scratch workspaces rely on this).
