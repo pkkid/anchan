@@ -48,12 +48,6 @@ pub fn nearest(color: Color) -> Option<&'static ColorName> {
     best.map(|(entry, _)| entry)
 }
 
-/// The color with exactly this name, ignoring ASCII case.
-pub fn find(name: &str) -> Option<&'static ColorName> {
-    let name = name.trim();
-    names().iter().find(|e| e.name.eq_ignore_ascii_case(name))
-}
-
 /// Squared Euclidean distance in OKLab.
 pub fn distance_sq(x: Oklab, y: Oklab) -> f64 {
     let (dl, da, db) = (x.l - y.l, x.a - y.a, x.b - y.b);

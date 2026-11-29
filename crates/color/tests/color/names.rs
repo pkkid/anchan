@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use shade_color::Oklab;
-use shade_color::names::{self, distance_sq, find, nearest};
+use shade_color::names::{self, distance_sq, nearest};
 use shade_core::Color;
 use shade_core::testing::proptest_cases;
 
@@ -74,13 +74,6 @@ fn every_listed_color_names_itself() {
     for n in names::names() {
         assert_eq!(nearest(n.color).unwrap().name, n.name);
     }
-}
-
-#[test]
-fn find_ignores_case_and_spaces() {
-    assert_eq!(find(" blue whale ").unwrap().color, hex("1e3442"));
-    assert_eq!(find("RED").unwrap().name, "Red");
-    assert!(find("not a colour name").is_none());
 }
 
 proptest! {

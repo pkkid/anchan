@@ -17,11 +17,18 @@ use crate::gamut::map_oklch;
 /// The number of steps the Pick editor shows.
 pub const DEFAULT_STEPS: usize = 11;
 
+/// The most steps one ramp may have. More fails with [`ValueError::OutOfRange`] instead of
+/// trying to allocate a huge list.
+pub const MAX_STEPS: usize = 256;
+
 /// `steps` colors from light to dark through `color`. See the module docs.
 ///
-/// `steps == 0` gives an empty list and `steps == 1` gives just the color. Errors only on a
-/// NaN, which a valid [`Color`] cannot produce.
+/// `steps == 0` gives an empty list and `steps == 1` gives just the color. Fails with
+/// [`ValueError::OutOfRange`] above [`MAX_STEPS`].
 pub fn tints_and_shades(color: Color, steps: usize) -> Result<Vec<Color>, ValueError> {
+    if steps > MAX_STEPS {
+        return Err(ValueError::OutOfRange);
+    }
     if steps == 0 {
         return Ok(Vec::new());
     }

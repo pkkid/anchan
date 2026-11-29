@@ -12,11 +12,11 @@
 //! | [`Harmony::Triadic`] | 0, 120, 240 |
 //! | [`Harmony::Split`] | 0, 150, 210 |
 //!
-//! A gray has no hue, so every color of its harmony is the same gray.
+//! A gray has no hue, so every color of its harmony is the input gray, unchanged.
 
 use shade_core::{Color, ValueError};
 
-use crate::convert::{Oklch, wrap_hue};
+use crate::convert::{ACHROMATIC, Oklch, wrap_hue};
 use crate::gamut::map_oklch;
 
 /// A kind of harmony.
@@ -51,21 +51,6 @@ impl Harmony {
         }
     }
 
-    /// The stable id used in commands and settings.
-    pub fn id(self) -> &'static str {
-        match self {
-            Harmony::Complement => "complement",
-            Harmony::Analogous => "analogous",
-            Harmony::Triadic => "triadic",
-            Harmony::Split => "split",
-        }
-    }
-
-    /// The harmony with this id.
-    pub fn from_id(id: &str) -> Option<Harmony> {
-        Harmony::ALL.into_iter().find(|h| h.id() == id)
-    }
-
     /// The harmony's colors for `color`, base first. See the module docs.
     ///
     /// Errors only on a NaN, which a valid [`Color`] cannot produce.
@@ -74,7 +59,7 @@ impl Harmony {
         self.offsets()
             .iter()
             .map(|&offset| {
-                if offset == 0.0 {
+                if offset == 0.0 || base.c < ACHROMATIC {
                     return Ok(color);
                 }
                 let turned = Oklch {

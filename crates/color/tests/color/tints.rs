@@ -1,7 +1,7 @@
 //! Tints and shades.
 
 use proptest::prelude::*;
-use shade_color::tints::DEFAULT_STEPS;
+use shade_color::tints::{DEFAULT_STEPS, MAX_STEPS};
 use shade_color::{Oklch, tints_and_shades};
 use shade_core::Color;
 use shade_core::testing::proptest_cases;
@@ -41,6 +41,9 @@ fn small_counts() {
     assert_eq!(two.len(), 2);
     assert_eq!(two[1], c);
     assert!(Oklch::from(two[0]).l > Oklch::from(c).l);
+    assert_eq!(tints_and_shades(c, MAX_STEPS).unwrap().len(), MAX_STEPS);
+    assert!(tints_and_shades(c, MAX_STEPS + 1).is_err());
+    assert!(tints_and_shades(c, usize::MAX).is_err());
     let ten = tints_and_shades(c, 10).unwrap();
     assert_eq!(ten[5], c, "an even count has one more tint than shades");
 }

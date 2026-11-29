@@ -20,14 +20,6 @@ fn offsets_per_harmony() {
 }
 
 #[test]
-fn ids_round_trip() {
-    for h in Harmony::ALL {
-        assert_eq!(Harmony::from_id(h.id()), Some(h));
-    }
-    assert_eq!(Harmony::from_id("tetradic"), None);
-}
-
-#[test]
 fn in_gamut_harmony_hues_are_exact() {
     // A soft color: every turn of it fits in sRGB, so nothing is gamut mapped.
     let base = Oklch {
