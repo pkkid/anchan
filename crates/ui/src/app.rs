@@ -187,8 +187,11 @@ impl ShadeApp {
                     }
                 }
                 WindowRequest::CloseTool { tool } => self.close_tool(tool),
-                // egui has no window-menu command; the ruler story (M4) shows its own hint.
-                WindowRequest::ShowWindowMenu { .. } => {}
+                // eframe has no window-menu command and no handle on a child viewport's
+                // winit window, so the ruler names the compositor shortcut instead.
+                WindowRequest::ShowWindowMenu { .. } => {
+                    self.dispatch.toast(ruler::WINDOW_MENU_HINT)
+                }
                 WindowRequest::Toast { message } => self.dispatch.toast(message),
             }
         }
@@ -349,11 +352,7 @@ impl ShadeApp {
             return;
         }
         let host = self.overlay_host();
-        let builder = ViewportBuilder::default()
-            .with_title("Ruler")
-            .with_app_id(APP_ID)
-            .with_inner_size(ruler::SIZE)
-            .with_decorations(false);
+        let builder = ruler::viewport(&self.session, APP_ID);
         let closed = ctx.show_viewport_immediate(viewport(Window::Ruler), builder, |ui, _| {
             let vctx = ui.ctx().clone();
             let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
@@ -398,6 +397,12 @@ impl ShadeApp {
 }
 
 impl eframe::App for ShadeApp {
+    /// Transparent, for the ruler's translucent surface. The other windows are opaque and
+    /// paint their whole area.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        ruler::CLEAR.to_normalized_gamma_f32()
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // A hidden main window still runs the frame that draws the other windows.
         if self.main.is_none() {
@@ -504,7 +509,7 @@ fn toggle_maximized(ctx: &egui::Context) {
 }
 
 /// `#RRGGBB` or `#RRGGBBAA`, as the engine writes hex, to a color.
-fn hex_color(text: &str) -> Option<Color32> {
+pub(crate) fn hex_color(text: &str) -> Option<Color32> {
     let digits = text.strip_prefix('#')?;
     let byte = |i: usize| {
         digits
