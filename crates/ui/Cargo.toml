@@ -10,3 +10,8 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+shade-ui-kit.workspace = true

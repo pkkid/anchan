@@ -2,4 +2,11 @@
 
 egui tokens and widgets (Adwaita, Fluent and macOS token sets).
 
-Test it alone with `cargo test -p shade-ui-kit`.
+| Module | What it holds |
+|---|---|
+| `tokens` | `Tokens` (every token of docs/ux-guidelines.md §4, dark and light, accent as an input) and `apply`, which maps them onto egui's `Style` |
+| `fonts` | the bundled Adwaita Sans and Adwaita Mono (OFL-1.1, see `assets/fonts/OFL.txt`) |
+| `testing` | the headless harness (`TestUi`), the CPU rasterizer (`testing::raster`) and `assert_snapshot!` |
+
+Test it alone with `cargo test -p shade-ui-kit`. Snapshot baselines live in
+`tests/ui-kit/snapshots/`; rewrite them with `SHADE_UPDATE_SNAPSHOTS=1` (docs/development.md).

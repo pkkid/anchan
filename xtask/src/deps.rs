@@ -7,7 +7,9 @@
 //! - **Native code.** A package is native when it has a `links` key, its name ends in `-sys`,
 //!   or it has a build dependency on a C build tool ([`C_BUILD_TOOLS`]). A native package fails
 //!   unless a `[[native]]` entry names it, and then only when every workspace crate that pulls
-//!   it in matches the entry's `under` patterns.
+//!   it in matches the entry's `under` patterns. An entry can also pin features: each of its
+//!   `with-features` must be on and none of its `without-features` may be, so the feature that
+//!   keeps a crate from compiling C (wayland-sys `dlopen`) cannot be dropped unnoticed.
 //! - **Licences.** Each third-party package's SPDX `license` expression must be satisfiable with allowed
 //!   licences: `[[licence]]` entries for everyone, `[[crate-licence]]` entries for one crate
 //!   (MPL-2.0 goes there, after review). For `A OR B` one allowed side is enough; for `A AND B`
@@ -100,6 +102,10 @@ pub struct NativeRule {
     pub krate: String,
     /// Workspace crate patterns that may pull it in. Empty means any.
     pub under: Vec<String>,
+    /// Features that must be on in the resolved tree.
+    pub with_features: Vec<String>,
+    /// Features that must be off in the resolved tree.
+    pub without_features: Vec<String>,
 }
 
 impl Allow {
@@ -145,22 +151,38 @@ impl Allow {
                             .insert((field("crate")?, normalise(&id)));
                     }
                     "native" => {
-                        let under = match entry.get("under") {
-                            None => Vec::new(),
-                            Some(v) => v
-                                .as_array()
-                                .and_then(|a| {
-                                    a.iter()
-                                        .map(|s| s.as_str().map(str::to_string))
-                                        .collect::<Option<Vec<_>>>()
-                                })
-                                .ok_or_else(|| {
-                                    format!("{ALLOW_FILE}: `under` must be a list of strings")
-                                })?,
+                        let list = |name: &str| -> Result<Vec<String>, String> {
+                            match entry.get(name) {
+                                None => Ok(Vec::new()),
+                                Some(v) => v
+                                    .as_array()
+                                    .and_then(|a| {
+                                        a.iter()
+                                            .map(|s| s.as_str().map(str::to_string))
+                                            .collect::<Option<Vec<_>>>()
+                                    })
+                                    .ok_or_else(|| {
+                                        format!("{ALLOW_FILE}: `{name}` must be a list of strings")
+                                    }),
+                            }
                         };
+                        if let Some(extra) = entry.keys().find(|k| {
+                            ![
+                                "crate",
+                                "under",
+                                "reason",
+                                "with-features",
+                                "without-features",
+                            ]
+                            .contains(&k.as_str())
+                        }) {
+                            return Err(format!("{ALLOW_FILE}: unknown [[native]] key `{extra}`"));
+                        }
                         allow.native.push(NativeRule {
                             krate: field("crate")?,
-                            under,
+                            under: list("under")?,
+                            with_features: list("with-features")?,
+                            without_features: list("without-features")?,
                         });
                     }
                     other => return Err(format!("{ALLOW_FILE}: unknown section `{other}`")),
@@ -192,6 +214,8 @@ pub struct Package {
     pub build_deps: BTreeSet<String>,
     /// Ids of every package it depends on (any kind).
     pub deps: Vec<String>,
+    /// Features turned on in the resolved tree (all targets unified).
+    pub features: BTreeSet<String>,
     pub workspace: bool,
 }
 
@@ -251,6 +275,13 @@ impl Tree {
             if let Some(p) = tree.packages.get_mut(id) {
                 p.deps = deps;
                 p.build_deps = build_deps;
+                p.features = node["features"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect();
             }
         }
         Ok(tree)
@@ -337,6 +368,26 @@ pub fn check(tree: &Tree, allow: &Allow) -> Report {
             })
             .collect();
         used_native.extend(rules.iter().map(|(i, _)| *i));
+        for (_, rule) in &rules {
+            for f in rule
+                .with_features
+                .iter()
+                .filter(|f| !p.features.contains(*f))
+            {
+                report.problems.push(format!(
+                    "native: {label} ({why}) needs feature `{f}` on, as its [[native]] entry says"
+                ));
+            }
+            for f in rule
+                .without_features
+                .iter()
+                .filter(|f| p.features.contains(*f))
+            {
+                report.problems.push(format!(
+                    "native: {label} ({why}) has feature `{f}` on, which its [[native]] entry forbids"
+                ));
+            }
+        }
         if !outside.is_empty() {
             report.problems.push(format!(
                 "native: {label} ({why}) is pulled in by {}, outside its allowed crates",
@@ -681,46 +732,129 @@ mod tests {
         assert!(check(&tree, &allow).problems.is_empty());
     }
 
+    /// `workspace` pulls `krate` in through a third-party crate, the way eframe does.
+    fn through_dep(workspace: &'static str, krate: &'static str) -> Value {
+        meta(&[
+            (workspace, MIT, None, &[("toolkit", "")]),
+            ("toolkit", MIT, None, &[(krate, "")]),
+            (krate, MIT, None, &[]),
+        ])
+    }
+
+    /// Turns `features` on for `name` in a [`meta`] document.
+    fn with_features(mut m: Value, name: &str, features: &[&str]) -> Value {
+        let id = format!("{name} 1.0.0");
+        for node in m["resolve"]["nodes"].as_array_mut().unwrap() {
+            if node["id"] == json!(id) {
+                node["features"] = json!(features);
+            }
+        }
+        m
+    }
+
     #[test]
-    fn windows_sys_is_allowed_only_under_platform_crates() {
-        let ok = meta(&[
-            ("shade", MIT, None, &[("shade-platform-windows", "")]),
-            ("shade-platform-windows", MIT, None, &[("windows-sys", "")]),
-            ("windows-sys", MIT, None, &[]),
-        ]);
-        assert_eq!(problems(ok), Vec::<String>::new());
-        let bad = meta(&[
-            ("shade-ui", MIT, None, &[("tray", "")]),
-            ("tray", MIT, None, &[("windows-sys", "")]),
-            ("windows-sys", MIT, None, &[]),
-        ]);
-        let p = problems(bad);
+    fn windows_sys_is_allowed_only_under_platform_and_ui_crates() {
+        for ok in ["shade-platform-windows", "shade-ui", "shade-ui-kit"] {
+            assert_eq!(
+                problems(through_dep(ok, "windows-sys")),
+                Vec::<String>::new(),
+                "{ok}"
+            );
+        }
+        let p = problems(through_dep("shade-engine", "windows-sys"));
         assert_eq!(p.len(), 1, "{p:?}");
-        assert!(p[0].contains("pulled in by shade-ui"), "{p:?}");
+        assert!(p[0].contains("pulled in by shade-engine"), "{p:?}");
     }
 
     #[test]
     fn objc2_crates_without_links_are_still_scoped() {
-        let bad = meta(&[
-            ("shade-ui", MIT, None, &[("objc2-foundation", "")]),
-            ("objc2-foundation", MIT, None, &[]),
-        ]);
-        let p = problems(bad);
+        let p = problems(through_dep("shade-engine", "objc2-foundation"));
         assert_eq!(p.len(), 1, "{p:?}");
         assert!(
-            p[0].contains("objc2-foundation") && p[0].contains("shade-ui"),
+            p[0].contains("objc2-foundation") && p[0].contains("shade-engine"),
             "{p:?}"
         );
-        let ok = meta(&[
-            (
-                "shade-platform-macos",
-                MIT,
-                None,
-                &[("objc2-foundation", "")],
-            ),
-            ("objc2-foundation", MIT, None, &[]),
-        ]);
+        for ok in ["shade-platform-macos", "shade-ui", "shade-ui-kit"] {
+            let m = through_dep(ok, "objc2-foundation");
+            assert_eq!(problems(m), Vec::<String>::new(), "{ok}");
+        }
+    }
+
+    /// The crates eframe, winit and wgpu bring in pass under ui and ui-kit and fail under
+    /// a core crate.
+    #[test]
+    fn ui_stack_native_crates_are_scoped_to_ui() {
+        let crates = [
+            ("objc-sys", None),
+            ("core-foundation-sys", None),
+            ("wayland-sys", Some("dlopen")),
+            ("wayland-backend", None),
+            ("x11-dl", None),
+            ("khronos-egl", None),
+            ("renderdoc-sys", None),
+            ("android-activity", None),
+            ("ndk-sys", None),
+            ("jni-sys", None),
+            ("web-sys", None),
+        ];
+        for (krate, feature) in crates {
+            let features: Vec<&str> = feature.into_iter().collect();
+            for ok in ["shade-ui", "shade-ui-kit"] {
+                let m = with_features(through_dep(ok, krate), krate, &features);
+                assert_eq!(problems(m), Vec::<String>::new(), "{krate} under {ok}");
+            }
+            let m = with_features(through_dep("shade-engine", krate), krate, &features);
+            let p = problems(m);
+            assert_eq!(p.len(), 1, "{krate}: {p:?}");
+            assert!(p[0].contains("pulled in by shade-engine"), "{krate}: {p:?}");
+        }
+    }
+
+    #[test]
+    fn unlisted_native_crate_under_ui_still_fails() {
+        for (krate, links) in [("xkbcommon-sys", None), ("freetype", Some("freetype"))] {
+            let m = meta(&[
+                ("shade-ui", MIT, None, &[("eframe", "")]),
+                ("eframe", MIT, None, &[(krate, "")]),
+                (krate, MIT, links, &[]),
+            ]);
+            let p = problems(m);
+            assert_eq!(p.len(), 1, "{krate}: {p:?}");
+            assert!(
+                p[0].contains(krate) && p[0].contains("not on the [[native]] allow-list"),
+                "{p:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_feature_pins_hold() {
+        let sys = through_dep("shade-ui", "wayland-sys");
+        let p = problems(sys.clone());
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("needs feature `dlopen`"), "{p:?}");
+        let ok = with_features(sys, "wayland-sys", &["client", "dlopen"]);
         assert_eq!(problems(ok), Vec::<String>::new());
+
+        let backend = through_dep("shade-ui", "wayland-backend");
+        let m = with_features(
+            backend.clone(),
+            "wayland-backend",
+            &["client_system", "log"],
+        );
+        let p = problems(m);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("feature `log` on"), "{p:?}");
+        let ok = with_features(backend, "wayland-backend", &["client_system"]);
+        assert_eq!(problems(ok), Vec::<String>::new());
+    }
+
+    #[test]
+    fn allow_file_rejects_unknown_native_keys() {
+        let text = "[[native]]\ncrate = \"x\"\nreason = \"y\"\nwithout = [\"a\"]\n";
+        assert!(Allow::parse(text).is_err());
+        let text = "[[native]]\ncrate = \"x\"\nreason = \"y\"\nwith-features = [\"a\"]\n";
+        assert_eq!(Allow::parse(text).unwrap().native[0].with_features, ["a"]);
     }
 
     #[test]
