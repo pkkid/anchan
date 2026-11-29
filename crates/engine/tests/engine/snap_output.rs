@@ -10,9 +10,9 @@ use std::time::{Duration, UNIX_EPOCH};
 use base64::Engine as _;
 use serde_json::{Value, json};
 use shade_core::{ErrorCode, ManualClock};
+use shade_engine::Session;
 use shade_fs::testing::TempDir;
 use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage};
-use shade_engine::Session;
 
 /// A 6 x 4 screen where every pixel differs, with a translucent top row.
 fn screen() -> RgbaImage {
@@ -171,7 +171,10 @@ fn copy_puts_the_render_on_the_clipboard() {
 
     let copied = run(&mut s, "snap.copy", json!({}));
     assert_eq!(copied["copied"], "image");
-    assert_eq!(fixture.clipboard(), Some(ClipboardData::Image(export_px.clone())));
+    assert_eq!(
+        fixture.clipboard(),
+        Some(ClipboardData::Image(export_px.clone()))
+    );
 
     let copied = run(&mut s, "snap.copy", json!({ "as_file": true }));
     assert_eq!(copied["copied"], "file");
@@ -196,7 +199,11 @@ fn export_replaces_only_with_confirm() {
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NeedsConfirm);
     assert_eq!(std::fs::read(&out).unwrap(), b"keep me");
-    run(&mut s, "snap.export", json!({ "path": out, "confirm": true }));
+    run(
+        &mut s,
+        "snap.export",
+        json!({ "path": out, "confirm": true }),
+    );
     assert!(decode(&out).width() > 6);
 }
 
@@ -229,13 +236,29 @@ fn export_formats_and_scales() {
     assert_eq!(buf, base.pixels(), "WebP is lossless");
 
     let jpeg = tmp.path().join("b.jpeg");
-    let r = run(&mut s, "snap.export", json!({ "path": jpeg, "quality": 80 }));
+    let r = run(
+        &mut s,
+        "snap.export",
+        json!({ "path": jpeg, "quality": 80 }),
+    );
     assert_eq!(r["format"], "jpeg");
-    assert!(std::fs::read(&jpeg).unwrap().starts_with(&[0xFF, 0xD8, 0xFF]));
+    assert!(
+        std::fs::read(&jpeg)
+            .unwrap()
+            .starts_with(&[0xFF, 0xD8, 0xFF])
+    );
     // `format` wins over the extension.
     let odd = tmp.path().join("c.png");
-    run(&mut s, "snap.export", json!({ "path": odd, "format": "jpeg" }));
-    assert!(std::fs::read(&odd).unwrap().starts_with(&[0xFF, 0xD8, 0xFF]));
+    run(
+        &mut s,
+        "snap.export",
+        json!({ "path": odd, "format": "jpeg" }),
+    );
+    assert!(
+        std::fs::read(&odd)
+            .unwrap()
+            .starts_with(&[0xFF, 0xD8, 0xFF])
+    );
 
     for bad in [
         json!({ "path": tmp.path().join("x.gif") }),
@@ -244,7 +267,11 @@ fn export_formats_and_scales() {
         json!({ "path": tmp.path().join("x.jpg"), "quality": 0 }),
         json!({ "path": tmp.path().join("x.png"), "format": "gif" }),
     ] {
-        assert_eq!(fails(&mut s, "snap.export", bad.clone()), ErrorCode::BadParams, "{bad}");
+        assert_eq!(
+            fails(&mut s, "snap.export", bad.clone()),
+            ErrorCode::BadParams,
+            "{bad}"
+        );
     }
     assert!(!tmp.path().join("x.png").exists());
 }

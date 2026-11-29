@@ -379,7 +379,8 @@ mod tests {
         let home = [("HOME", "/home/u")];
         let p = |file| pictures(Platform::Linux, &home, file);
         assert_eq!(p(None), Some(PathBuf::from("/home/u/Pictures")));
-        let file = "# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_PICTURES_DIR=\"$HOME/Bilder\"\n";
+        let file =
+            "# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_PICTURES_DIR=\"$HOME/Bilder\"\n";
         assert_eq!(p(Some(file)), Some(PathBuf::from("/home/u/Bilder")));
         assert_eq!(
             p(Some("XDG_PICTURES_DIR=\"/media/pics\"")),
@@ -394,7 +395,11 @@ mod tests {
             "XDG_PICTURES_DIR=\"$OTHER/pics\"",
             "XDG_PICTURES_DIR=$HOME/unquoted",
         ] {
-            assert_eq!(p(Some(odd)), Some(PathBuf::from("/home/u/Pictures")), "{odd}");
+            assert_eq!(
+                p(Some(odd)),
+                Some(PathBuf::from("/home/u/Pictures")),
+                "{odd}"
+            );
         }
         assert_eq!(pictures(Platform::Linux, &[], None), None);
         assert_eq!(
