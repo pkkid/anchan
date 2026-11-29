@@ -116,7 +116,7 @@ impl Session {
     }
 
     /// Window requests commands pushed since the last call, oldest first. The UI calls this
-    /// once per frame and acts on each; a headless session never does (see [`crate::view`]).
+    /// once per frame and acts on each (see [`crate::view`]).
     pub fn take_window_requests(&mut self) -> Vec<WindowRequest> {
         self.outbox.take()
     }
@@ -126,9 +126,12 @@ impl Session {
         self.outbox.len()
     }
 
-    /// Queues a window request for the UI. Commands call this from `run`.
+    /// Queues a window request for the UI. Commands call this from `run`. Without a window
+    /// there is no UI to act on it, so it is dropped.
     pub(crate) fn push_window_request(&mut self, request: WindowRequest) {
-        self.outbox.push(request);
+        if self.has_window {
+            self.outbox.push(request);
+        }
     }
 
     /// Whether `app.quit` has run. Surfaces check this after each command and shut down.
@@ -450,6 +453,24 @@ mod tests {
         s.set_has_window(true);
         assert!(s.has_window());
         assert_eq!(s.execute("test.window", json!({})).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn window_requests_queue_only_with_a_window() {
+        use crate::view::{Tool, WindowRequest};
+        let mut s = session();
+        let toast = || WindowRequest::Toast {
+            message: "hi".into(),
+        };
+        s.push_window_request(toast());
+        assert_eq!(s.pending_window_requests(), 0);
+        s.set_has_window(true);
+        s.push_window_request(toast());
+        s.push_window_request(WindowRequest::CloseTool { tool: Tool::Ruler });
+        assert_eq!(
+            s.take_window_requests(),
+            [toast(), WindowRequest::CloseTool { tool: Tool::Ruler }]
+        );
     }
 
     #[test]

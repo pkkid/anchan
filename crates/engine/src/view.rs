@@ -2,17 +2,13 @@
 //!
 //! The engine owns no windows. A command such as `app.open` pushes a [`WindowRequest`] onto the
 //! session's outbox ([`Session::take_window_requests`](crate::Session::take_window_requests)),
-//! and the UI drains it once per frame and acts on each request in order. A headless session is
-//! never drained; the outbox keeps at most [`MAX_PENDING`] requests, dropping the oldest, so it
-//! cannot grow without bound.
+//! and the UI drains it once per frame and acts on each request in order. A session without a
+//! window has no one to act, so it ignores pushes and the outbox stays empty.
 
 use std::collections::VecDeque;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-/// The most requests the outbox holds before it drops the oldest.
-pub const MAX_PENDING: usize = 256;
 
 /// A Shade window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -65,9 +61,6 @@ pub(crate) struct Outbox {
 
 impl Outbox {
     pub(crate) fn push(&mut self, request: WindowRequest) {
-        if self.pending.len() >= MAX_PENDING {
-            self.pending.pop_front();
-        }
         self.pending.push_back(request);
     }
 
@@ -103,24 +96,6 @@ mod tests {
             ]
         );
         assert!(out.take().is_empty());
-    }
-
-    #[test]
-    fn an_undrained_outbox_keeps_only_the_newest() {
-        let mut out = Outbox::default();
-        for i in 0..MAX_PENDING + 3 {
-            out.push(WindowRequest::Toast {
-                message: i.to_string(),
-            });
-        }
-        let all = out.take();
-        assert_eq!(all.len(), MAX_PENDING);
-        assert_eq!(
-            all[0],
-            WindowRequest::Toast {
-                message: "3".into()
-            }
-        );
     }
 
     #[test]
