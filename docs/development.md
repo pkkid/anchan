@@ -63,7 +63,7 @@ The steps run in this order:
 | `test` | `cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored`) |
 | `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
 | `deps` | licences and the pure Rust rule (issue #4; a passing stub for now) |
-| `test-layout` | tests sit where they belong (issue #5; a passing stub for now) |
+| `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
 
 Every step runs even when an earlier one fails, then a summary prints `PASS` or `FAIL` per
 step with the reason, and the run exits non-zero if any step failed.
@@ -86,6 +86,18 @@ declares (normal, dev and build) against the table in `xtask/src/layers.rs`:
 
 A workspace holding none of the table's crates (such as the gate's scratch test workspaces)
 is not a Shade workspace and the step skips it.
+
+`test-layout` reads the source (no build) and fails on:
+
+- more than one integration test binary in a crate, or one not named `tests/<crate>.rs` (the
+  crate's folder or package name). Further areas are modules in `tests/<crate>/`, pulled in
+  with `#[path = "<crate>/<area>.rs"] mod <area>;`;
+- a `.rs` file or folder named after a milestone (`parse_m1.rs`, `m2/`, `milestone_*`);
+- a `proptest!` block without its own `#![proptest_config(..)]` setting a case count, or a
+  `with_cases(..)` / `cases: ..` that is neither `shade_core::testing::proptest_cases()` nor a
+  literal of at most 32.
+
+`proptest_cases()` gives 16 cases, or 1024 when `SHADE_FULL_TESTS=1`.
 
 A new check is a module in `xtask/src/` with `pub fn run(ctx: &Ctx) -> StepResult`, listed in
 `STEPS` in `xtask/src/ci.rs` and in the help text in `xtask/src/main.rs`.
