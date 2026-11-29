@@ -2907,6 +2907,11 @@ dependencies = [
 [[package]]
 name = "shade-platform-linux"
 version = "0.1.0"
+dependencies = [
+ "shade-core",
+ "shade-platform",
+ "x11rb-protocol",
+]
 
 [[package]]
 name = "shade-platform-macos"
@@ -4136,6 +4141,12 @@ name = "xml-rs"
 version = "0.8.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
+
+[[package]]
+name = "x11rb-protocol"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
