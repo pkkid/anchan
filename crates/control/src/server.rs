@@ -19,8 +19,15 @@ use crate::{ANSWER_TIMEOUT, Line, MAX_LINE_BYTES, RequestLine, error_line, read_
 /// Connections served at once; more are answered with an error and closed.
 const MAX_CONNECTIONS: usize = 16;
 
+/// Connections over the limit still get one ping answered, so a busy primary is not taken
+/// for a stale one. Past this many of those as well, connections are dropped unanswered.
+const MAX_BUSY_CONNECTIONS: usize = 16;
+
 /// A connection that sends nothing for this long is closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a connection over the limit has to send its one line.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A running control server. Dropping it stops accepting connections; ones already open end
 /// at their next request, which then fails with `io`.
@@ -52,6 +59,7 @@ impl Server {
             token: token.clone(),
             requests: tx,
             active: Arc::new(AtomicUsize::new(0)),
+            busy: Arc::new(AtomicUsize::new(0)),
         };
         let accept = {
             let stop = Arc::clone(&stop);
@@ -103,6 +111,7 @@ struct Shared {
     token: String,
     requests: Sender<Incoming>,
     active: Arc<AtomicUsize>,
+    busy: Arc<AtomicUsize>,
 }
 
 fn accept_loop(listener: &TcpListener, stop: &AtomicBool, shared: &Shared) {
@@ -110,33 +119,40 @@ fn accept_loop(listener: &TcpListener, stop: &AtomicBool, shared: &Shared) {
         if stop.load(Ordering::SeqCst) {
             return;
         }
-        let Ok(mut stream) = stream else {
+        let Ok(stream) = stream else {
             // Out of file handles or similar: back off rather than spin.
             thread::sleep(Duration::from_millis(20));
             continue;
         };
-        if shared.active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+        let (counter, busy) = if shared.active.fetch_add(1, Ordering::SeqCst) < MAX_CONNECTIONS {
+            (Arc::clone(&shared.active), false)
+        } else {
             shared.active.fetch_sub(1, Ordering::SeqCst);
-            let busy = Error::new(ErrorCode::Io, "too many control connections; try again");
-            let _ = write_line(&mut stream, &error_line(busy));
-            continue;
-        }
+            if shared.busy.fetch_add(1, Ordering::SeqCst) >= MAX_BUSY_CONNECTIONS {
+                shared.busy.fetch_sub(1, Ordering::SeqCst);
+                continue;
+            }
+            (Arc::clone(&shared.busy), true)
+        };
         let conn = shared.clone();
+        let release = Arc::clone(&counter);
         let spawned = thread::Builder::new()
             .name("shade-control-conn".into())
             .spawn(move || {
-                serve(stream, &conn);
-                conn.active.fetch_sub(1, Ordering::SeqCst);
+                serve(stream, &conn, busy);
+                release.fetch_sub(1, Ordering::SeqCst);
             });
         if spawned.is_err() {
-            shared.active.fetch_sub(1, Ordering::SeqCst);
+            counter.fetch_sub(1, Ordering::SeqCst);
         }
     }
 }
 
-/// Answers every line on one connection until it closes, goes idle or sends a bad token.
-fn serve(stream: TcpStream, shared: &Shared) {
-    let _ = stream.set_read_timeout(Some(IDLE_TIMEOUT));
+/// Answers every line on one connection until it closes, goes idle or sends a bad token. A
+/// `busy` connection (over the limit) gets one answer: a pong, or an `io` error.
+fn serve(stream: TcpStream, shared: &Shared, busy: bool) {
+    let timeout = if busy { BUSY_TIMEOUT } else { IDLE_TIMEOUT };
+    let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_nodelay(true);
     let Ok(read_half) = stream.try_clone() else {
         return;
@@ -149,16 +165,15 @@ fn serve(stream: TcpStream, shared: &Shared) {
             Ok(Line::TooLong) => error_line(Error::bad_params(format!(
                 "request line is longer than {MAX_LINE_BYTES} bytes"
             ))),
-            Ok(Line::Text(bytes)) => match answer(&bytes, shared) {
+            Ok(Line::Text(bytes)) => match answer(&bytes, shared, busy) {
                 Reply::Line(text) => text,
-                Reply::Skip => continue,
                 Reply::Close(text) => {
                     let _ = write_line(&mut writer, &text);
                     return;
                 }
             },
         };
-        if write_line(&mut writer, &reply).is_err() {
+        if write_line(&mut writer, &reply).is_err() || busy {
             return;
         }
     }
@@ -167,17 +182,12 @@ fn serve(stream: TcpStream, shared: &Shared) {
 enum Reply {
     /// Send this and keep reading.
     Line(String),
-    /// A blank line: nothing to answer.
-    Skip,
     /// Send this and hang up.
     Close(String),
 }
 
-fn answer(bytes: &[u8], shared: &Shared) -> Reply {
+fn answer(bytes: &[u8], shared: &Shared, busy: bool) -> Reply {
     let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
-    if bytes.iter().all(u8::is_ascii_whitespace) {
-        return Reply::Skip;
-    }
     let line: RequestLine = match serde_json::from_slice(bytes) {
         Ok(line) => line,
         Err(e) => {
@@ -200,6 +210,12 @@ fn answer(bytes: &[u8], shared: &Shared) -> Reply {
         let pong = Envelope::ok(json!({ "pid": std::process::id() }));
         return Reply::Line(crate::envelope_line(pong));
     };
+    if busy {
+        return Reply::Close(error_line(Error::new(
+            ErrorCode::Io,
+            "too many control connections; try again",
+        )));
+    }
     let params = match line.params {
         None => Value::Object(Default::default()),
         Some(v @ Value::Object(_)) => v,

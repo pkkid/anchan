@@ -97,7 +97,10 @@ fn non_json_lines_are_refused_and_the_connection_keeps_serving() {
     let dir = TempDir::new("control-non-json").unwrap();
     let _primary = Primary::start(dir.path());
     let mut client = Client::connect(dir.path()).unwrap();
-    let bad: [&[u8]; 6] = [
+    let bad: [&[u8]; 9] = [
+        b"",
+        b"   ",
+        b"\r",
         b"hello",
         b"{",
         b"[1, 2]",
@@ -134,4 +137,48 @@ fn connecting_without_a_token_file_is_not_found() {
     let dir = TempDir::new("control-no-file").unwrap();
     let err = Client::connect(dir.path()).unwrap_err();
     assert_eq!(err.code, shade_core::ErrorCode::NotFound);
+}
+
+#[test]
+fn a_full_server_still_answers_pings_so_it_is_not_taken_for_stale() {
+    let dir = TempDir::new("control-busy").unwrap();
+    let _primary = Primary::start(dir.path());
+    // Fill every slot with a connection that has finished one request and stays open.
+    let mut held: Vec<Client> = (0..16)
+        .map(|_| {
+            let mut c = Client::connect(dir.path()).unwrap();
+            assert_eq!(code(&c.request("app.about", &json!({})).unwrap()), None);
+            c
+        })
+        .collect();
+
+    let mut extra = Client::connect(dir.path()).unwrap();
+    assert_eq!(extra.ping().unwrap(), std::process::id());
+    let mut extra = Client::connect(dir.path()).unwrap();
+    assert_eq!(
+        code(&extra.request("app.about", &json!({})).unwrap()).as_deref(),
+        Some("io")
+    );
+    let mut late = shade_control::ControlInstance::new(dir.path());
+    assert_eq!(
+        shade_platform::Instance::acquire(&mut late).unwrap(),
+        shade_platform::Role::Secondary
+    );
+
+    // Held connections still work, and freeing one lets a new request in.
+    assert_eq!(
+        code(&held[0].request("app.about", &json!({})).unwrap()),
+        None
+    );
+    held.clear();
+    let mut ok = false;
+    for _ in 0..200 {
+        let mut c = Client::connect(dir.path()).unwrap();
+        if code(&c.request("app.about", &json!({})).unwrap()).is_none() {
+            ok = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(ok);
 }

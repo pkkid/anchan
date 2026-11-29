@@ -18,7 +18,7 @@ ownership stays the single-instance authority.
   The token is 32 bytes from the OS generator. On Unix the file is mode 0600 and the token
   is never on disk under a wider mode. `pid` is informational; nothing trusts it.
 - **Transport:** TCP on `127.0.0.1` only, at a port the OS picks. One UTF-8 JSON object per
-  `\n`-terminated line (a trailing `\r` is ignored, blank lines are skipped). Each request
+  `\n`-terminated line (a trailing `\r` is ignored). Each request
   line gets exactly one answer line, in order.
 - **Request:** `{"token": "...", "id": "<command id>", "params": {...}}`. `params` is
   optional and must be an object; other fields are refused. The answer is the primary's
@@ -29,10 +29,12 @@ ownership stays the single-instance authority.
 - **Refusals** are error envelope lines, and the server keeps serving:
   - a line over 16 MiB (`MAX_LINE_BYTES`): `bad_params`, the line is read and dropped without
     being held in memory, and the connection carries on;
-  - a line that is not a request object: `bad_params`, the connection carries on;
+  - a line that is not a request object, blank lines included: `bad_params`, the connection carries on;
   - a missing or wrong token: `permission_denied`, then the connection is closed;
   - a request the primary does not answer within 30 s, or drops: `io`;
-  - more than 16 connections at once: `io`, then the connection is closed.
+  - more than 16 connections at once: the extra connection gets one answer, a pong for a
+    ping (so a busy primary is never taken for a stale one) or `io` for anything else, then
+    it is closed. Past 16 such extra connections, new ones are dropped unanswered.
 - Idle connections close after 60 s.
 
 ## Single instance
