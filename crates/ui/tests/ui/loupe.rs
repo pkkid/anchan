@@ -214,7 +214,16 @@ fn ctrl_click_twice_then_enter_adds_two_colors_to_the_active_palette() {
     ui.run().unwrap();
     // The pointer stays put; nudge up onto the wallpaper, then add again.
     press(&mut ui, Modifiers::SHIFT, Key::ArrowUp, 40);
-    ui.get(LABEL).unwrap().click_modifiers(Modifiers::COMMAND);
+    // Ctrl only on the click events, already up by the end of the frame: still an add.
+    let at = ui.get(LABEL).unwrap().rect().center();
+    for pressed in [true, false] {
+        ui.harness().event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::COMMAND,
+        });
+    }
     ui.run().unwrap();
 
     let picks: Vec<Color> = app.borrow().session().loupe().unwrap().picks().to_vec();
@@ -225,6 +234,9 @@ fn ctrl_click_twice_then_enter_adds_two_colors_to_the_active_palette() {
         "the multi-pick bar"
     );
 
+    // With the surface focused egui also reports Enter as a click; it must only finish.
+    ui.get(LABEL).unwrap().focus();
+    ui.run().unwrap();
     press(&mut ui, Modifiers::NONE, Key::Enter, 1);
     assert!(
         app.borrow()
@@ -232,6 +244,13 @@ fn ctrl_click_twice_then_enter_adds_two_colors_to_the_active_palette() {
             .sent()
             .any(|(id, _)| id == "pick.loupe.finish")
     );
+    let commits = app
+        .borrow()
+        .dispatcher()
+        .sent()
+        .filter(|(id, _)| *id == "pick.loupe.commit")
+        .count();
+    assert_eq!(commits, 2, "Enter adds no third color");
     assert!(!app.borrow().is_open(Window::Loupe));
     let want: Vec<String> = picks
         .iter()

@@ -216,7 +216,19 @@ fn handle_input(
         (
             i.pointer.hover_pos(),
             i.modifiers.shift,
-            i.modifiers.command,
+            // Ctrl as the click itself carried it, so a quick Ctrl release in the same
+            // frame still adds. The macOS Command key counts as Ctrl, as in `keys`.
+            i.modifiers.command
+                || i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerButton {
+                            button: egui::PointerButton::Primary,
+                            modifiers,
+                            ..
+                        } if modifiers.ctrl || modifiers.command
+                    )
+                }),
             i.events
                 .iter()
                 .map(|e| match e {
@@ -272,12 +284,13 @@ fn handle_input(
     state.zoom = zoom_index(state.zoom, zoom);
 
     let (x, y) = view.pixel(target);
-    if response.clicked() {
-        Some(Action::Commit { x, y, add: command })
-    } else if enter && !frozen.picks.is_empty() {
+    // Enter first: on a focused surface egui also reports Enter as a click.
+    if enter && !frozen.picks.is_empty() {
         Some(Action::Finish)
     } else if enter {
         Some(Action::Commit { x, y, add: false })
+    } else if response.clicked() {
+        Some(Action::Commit { x, y, add: command })
     } else {
         None
     }
@@ -394,16 +407,17 @@ fn place(screen: Rect, point: Pos2, cell: f32) -> Placement {
         (point, false)
     } else {
         let away = r + GAP + cell / 2.0;
-        let dx = if point.x - screen.left() < r {
+        let inner = screen.shrink(1.0);
+        let dx = if point.x - inner.left() < r {
             away
-        } else if screen.right() - point.x < r {
+        } else if inner.right() - point.x < r {
             -away
         } else {
             0.0
         };
-        let dy = if point.y - screen.top() < r {
+        let dy = if point.y - inner.top() < r {
             away
-        } else if screen.bottom() - point.y < r {
+        } else if inner.bottom() - point.y < r {
             -away
         } else {
             0.0
