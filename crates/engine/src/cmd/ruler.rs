@@ -4,6 +4,9 @@
 //! saved at once. Like `settings.set`, these commands have no undo stack (`History::None`):
 //! each returns `{ ruler, previous }`, the whole ruler after the change and the fields it
 //! replaced with their old values. Setting `previous` again restores them.
+//!
+//! `ruler.show`, `ruler.hide` and `ruler.keep_on_top` need the UI: they push a window request
+//! (see [`crate::view`]) that the UI acts on, and answer `unsupported` headless.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -11,11 +14,36 @@ use serde_json::{Map, Value, json};
 
 use crate::ruler::{self, Preset};
 use crate::session::Session;
+use crate::view::{Tool, WindowRequest};
 use crate::spec::{
     CmdError, CommandSpec, Context, Effect, History, Needs, NoParams, ParamsSpec, always, parse,
 };
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        id: "ruler.show",
+        label: "Show ruler",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<ShowParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Window,
+        enabled: always,
+        run: show,
+    },
+    CommandSpec {
+        id: "ruler.hide",
+        label: "Close ruler",
+        menu: "",
+        keys: &[(Context::Ruler, "Escape")],
+        params: ParamsSpec::of::<NoParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Window,
+        enabled: always,
+        run: hide,
+    },
     CommandSpec {
         id: "ruler.rotate",
         label: "Rotate",
@@ -89,6 +117,18 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
         run: lock_set,
     },
     CommandSpec {
+        id: "ruler.keep_on_top",
+        label: "Keep on top",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<NoParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Window,
+        enabled: always,
+        run: keep_on_top,
+    },
+    CommandSpec {
         id: "ruler.readout.set",
         label: "Cursor readout",
         menu: "",
@@ -138,6 +178,18 @@ impl From<PresetName> for Preset {
             PresetName::Glass => Preset::Glass,
         }
     }
+}
+
+/// `ruler.show`. Fields given are saved before the ruler opens.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ShowParams {
+    /// horizontal or vertical.
+    #[serde(default)]
+    orientation: Option<Orientation>,
+    /// The length in px, 16 to 16384.
+    #[serde(default)]
+    length: Option<i64>,
 }
 
 /// `ruler.orientation.set`.
@@ -307,4 +359,34 @@ fn lock_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 
 fn readout_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     toggle(session, params, "readout")
+}
+
+/// Saves the orientation and length given, then asks the UI to open (or raise) the ruler.
+fn show(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let p: ShowParams = parse(params)?;
+    let mut fields = Vec::new();
+    if let Some(o) = p.orientation {
+        fields.push(("orientation", json!(o.id())));
+    }
+    if let Some(px) = p.length {
+        fields.push(("length", json!(px)));
+    }
+    let out = change(session, fields)?;
+    session.push_window_request(WindowRequest::OpenTool { tool: Tool::Ruler });
+    Ok(out)
+}
+
+/// Asks the UI to close the ruler. Returns `{ tool }`.
+fn hide(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let NoParams {} = parse(params)?;
+    session.push_window_request(WindowRequest::CloseTool { tool: Tool::Ruler });
+    Ok(json!({ "tool": Tool::Ruler }))
+}
+
+/// Asks the UI to show the compositor's window menu for the ruler, where GNOME offers
+/// "Always on Top" (Wayland apps cannot raise themselves above others). Returns `{ tool }`.
+fn keep_on_top(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let NoParams {} = parse(params)?;
+    session.push_window_request(WindowRequest::ShowWindowMenu { tool: Tool::Ruler });
+    Ok(json!({ "tool": Tool::Ruler }))
 }

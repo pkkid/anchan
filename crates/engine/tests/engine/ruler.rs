@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use shade_core::ErrorCode;
-use shade_engine::{Config, Session};
+use shade_engine::{Config, Session, Tool, WindowRequest};
 use shade_fs::AppDirs;
 use shade_fs::testing::TempDir;
 
@@ -522,4 +522,70 @@ fn the_docs_list_every_ruler_setting() {
             "docs/commands.md has no row for `ruler.{field}`"
         );
     }
+}
+
+#[test]
+fn window_commands_are_unsupported_headless_and_change_nothing() {
+    let disk = Disk::new();
+    let mut s = disk.open();
+    for (id, params) in [
+        (
+            "ruler.show",
+            json!({"orientation": "vertical", "length": 300}),
+        ),
+        ("ruler.show", json!({})),
+        ("ruler.hide", json!({})),
+        ("ruler.keep_on_top", json!({})),
+    ] {
+        assert_eq!(fails(&mut s, id, params), ErrorCode::Unsupported, "{id}");
+    }
+    assert!(!disk.file().exists(), "nothing was saved");
+    assert_eq!(s.pending_window_requests(), 0);
+}
+
+#[test]
+fn window_commands_queue_one_request_each_with_a_window() {
+    let disk = Disk::new();
+    let mut s = disk.open();
+    s.set_has_window(true);
+    let v = run(
+        &mut s,
+        "ruler.show",
+        json!({"orientation": "vertical", "length": 300}),
+    );
+    assert_eq!(v["ruler"]["orientation"], "vertical");
+    assert_eq!(v["ruler"]["length"], 300);
+    assert_eq!(
+        v["previous"],
+        json!({"orientation": "horizontal", "length": 600})
+    );
+    assert_eq!(ruler(&mut disk.open())["length"], 300);
+    assert_eq!(
+        s.take_window_requests(),
+        [WindowRequest::OpenTool { tool: Tool::Ruler }]
+    );
+    let v = run(&mut s, "ruler.show", json!({}));
+    assert_eq!(v["previous"], json!({}));
+    assert_eq!(
+        run(&mut s, "ruler.keep_on_top", json!({})),
+        json!({"tool": "ruler"})
+    );
+    assert_eq!(
+        run(&mut s, "ruler.hide", json!({})),
+        json!({"tool": "ruler"})
+    );
+    assert_eq!(
+        s.take_window_requests(),
+        [
+            WindowRequest::OpenTool { tool: Tool::Ruler },
+            WindowRequest::ShowWindowMenu { tool: Tool::Ruler },
+            WindowRequest::CloseTool { tool: Tool::Ruler },
+        ]
+    );
+    // A bad length opens nothing.
+    assert_eq!(
+        fails(&mut s, "ruler.show", json!({"length": 1})),
+        ErrorCode::BadParams
+    );
+    assert_eq!(s.pending_window_requests(), 0);
 }

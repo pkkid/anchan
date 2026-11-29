@@ -266,15 +266,15 @@ Behaviour:
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
-| `ruler.show` | Show ruler | `{ orientation?, length? }` | S | Wn | planned |
-| `ruler.hide` | Close ruler | `{}` | S | Wn | planned |
+| `ruler.show` | Show ruler | `{ orientation?, length? }` | S | Wn | available |
+| `ruler.hide` | Close ruler | `{}` | S | Wn | available |
 | `ruler.rotate` | Rotate | `{}` | W | H | available |
 | `ruler.orientation.set` | Orientation | `{ value: horizontal \| vertical }` | W | H | available |
 | `ruler.length.set` | Length | `{ px, coalesce? }` | W | H | available |
 | `ruler.style.set` | Appearance | `{ background?, foreground?, opacity?, thickness?, font_size? }` | W | H | available |
 | `ruler.preset.apply` | Apply preset | `{ name: paper \| ink \| highlighter \| glass }` | W | H | available |
 | `ruler.lock.set` | Lock position | `{ on? }` | W | H | available |
-| `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn | planned |
+| `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn | available |
 | `ruler.readout.set` | Cursor readout | `{ on? }` | W | H | available |
 
 - The ruler's state is its `ruler.*` settings, so every change is saved to `shade.json` at once
@@ -283,6 +283,11 @@ Behaviour:
   short name (`orientation`, `length`, `thickness`, `preset`, `background`, `foreground`,
   `opacity`, `font_size`, `lock`, `readout`, `position`), and `previous` holds the fields the
   command set, with the values they had. Setting `previous` again restores them.
+- `ruler.show` saves the `orientation` and `length` given, then asks the UI to open or raise
+  the ruler (an `open_tool` window request), and returns `{ ruler, previous }`. `ruler.hide`
+  (Esc) asks it to close the ruler (`close_tool`), and `ruler.keep_on_top` to show the
+  compositor's window menu for it (`show_window_menu`), where GNOME offers Always on Top. These
+  three need the UI and answer `unsupported` headless, changing nothing.
 - `ruler.rotate` (R) swaps horizontal and vertical and keeps the length.
 - `ruler.length.set` calls sent with the same `coalesce` key in a row (one resize drag) are one
   change: each is saved, and `previous` is the length from before the drag. Any other ruler
@@ -318,5 +323,6 @@ Contexts: `global`, `snap`, `pick`, `ruler`, `palettes` (the palettes library ha
 | pick | Ctrl+Shift+Z | `pick.redo` | `{}` |
 | palettes | Ctrl+Z | `palette.undo` | `{}` |
 | palettes | Ctrl+Shift+Z | `palette.redo` | `{}` |
+| ruler | Escape | `ruler.hide` | `{}` |
 | ruler | R | `ruler.rotate` | `{}` |
-| ruler | L | `ruler.lock.set` | `{}` (flips) |
+| ruler | L | `ruler.lock.set` | `{}` |
