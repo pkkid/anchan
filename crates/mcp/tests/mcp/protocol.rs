@@ -16,7 +16,7 @@ fn initialize_negotiates_the_version() {
     for (asked, answered) in [
         ("2025-11-25", "2025-11-25"),
         ("2025-06-18", "2025-06-18"),
-        ("2025-03-26", "2025-03-26"),
+        ("2025-03-26", LEGACY_VERSIONS[0]),
         ("1999-01-01", LEGACY_VERSIONS[0]),
         ("2026-07-28", LEGACY_VERSIONS[0]),
     ] {

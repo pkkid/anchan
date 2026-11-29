@@ -12,8 +12,9 @@ the same commands the UI and the CLI use: every tool call goes through
 - **Revisions:** MCP **2026-07-28** (stateless: `server/discover`, and each request's
   `params._meta` holds `io.modelcontextprotocol/protocolVersion` and `.../clientCapabilities`;
   results then carry `resultType: "complete"` and `_meta["io.modelcontextprotocol/serverInfo"]`),
-  plus the legacy `initialize` handshake for **2025-11-25**, 2025-06-18 and 2025-03-26. An
-  `initialize` with a version we do not speak is answered with 2025-11-25. A `_meta` version
+  plus the legacy `initialize` handshake for **2025-11-25** and 2025-06-18. An `initialize`
+  with a version we do not speak (including 2025-03-26, which requires JSON-RPC batches) is
+  answered with 2025-11-25. A `_meta` version
   we do not speak gets `-32022` with `data: {supported, requested}`.
 - **Methods:** `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`. Others
   get `-32601`. Notifications (no `id`) are never answered and never run anything.

@@ -2,8 +2,8 @@
 //!
 //! A stdio JSON-RPC server, written here on `serde_json` (no MCP crate). It speaks MCP
 //! revision 2026-07-28 (stateless: `server/discover`, version and capabilities in each
-//! request's `_meta`) and, for older clients, the `initialize` handshake of 2025-11-25,
-//! 2025-06-18 and 2025-03-26. It serves tools only: the helpers `command_list`,
+//! request's `_meta`) and, for older clients, the `initialize` handshake of 2025-11-25 and
+//! 2025-06-18. It serves tools only: the helpers `command_list`,
 //! `command_run` and `command_batch`, plus one tool per registered command (see [`names`]).
 //! Every tool result carries the execute envelope.
 //!

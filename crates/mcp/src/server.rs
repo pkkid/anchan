@@ -16,8 +16,9 @@ use crate::tools;
 /// The current revision: stateless, with version and capabilities in each request's `_meta`.
 pub const MODERN_VERSIONS: &[&str] = &["2026-07-28"];
 
-/// Revisions negotiated with the `initialize` handshake, newest first.
-pub const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
+/// Revisions negotiated with the `initialize` handshake, newest first. 2025-03-26 is left
+/// out: it requires JSON-RPC batches, which the server does not accept.
+pub const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18"];
 
 /// The longest input line read. A longer line is skipped and answered with `-32600`.
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
