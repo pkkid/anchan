@@ -12,7 +12,7 @@ use shade_canvas::{
     Button, Command, Context, Controller, DisplayList, Input, Key, Modifiers, Pos, ToolId, View,
 };
 use shade_core::{AnnotationId, Color, Point, Rect, RgbaImage};
-use shade_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle};
+use shade_doc::style::{ArrowPath, ArrowStyle, LineStyle, ShapeStyle, StrokeStyle};
 use shade_doc::{Annotation, Document, Op, Points, Shape};
 
 fn pt(x: f64, y: f64) -> Point {
@@ -77,11 +77,14 @@ fn doc() -> Document {
     doc
 }
 
-/// A session stand-in that applies `snap.annot.select` as it goes by, like the engine would.
+/// A session stand-in that applies `snap.annot.select` and `snap.annot.move` as they go by,
+/// like the engine would (unless `refuse_moves`, as the engine refuses a move off the
+/// coordinate space).
 struct Rig {
     doc: Document,
     selection: Vec<AnnotationId>,
     view: View,
+    refuse_moves: bool,
     ctl: Controller,
 }
 
@@ -91,6 +94,7 @@ impl Rig {
             doc: doc(),
             selection: Vec::new(),
             view: View::default(),
+            refuse_moves: false,
             ctl: Controller::new(tools::factory),
         }
     }
@@ -109,6 +113,15 @@ impl Rig {
         for c in &out.commands {
             if c.id == "snap.annot.select" {
                 self.selection = serde_json::from_value(c.params["ids"].clone()).unwrap();
+            }
+            if c.id == "snap.annot.move" && !self.refuse_moves {
+                self.doc
+                    .apply(Op::Move {
+                        ids: serde_json::from_value(c.params["ids"].clone()).unwrap(),
+                        dx: c.params["dx"].as_f64().unwrap(),
+                        dy: c.params["dy"].as_f64().unwrap(),
+                    })
+                    .unwrap();
             }
         }
         out.commands.iter().map(as_json).collect()
@@ -327,6 +340,30 @@ fn esc_mid_move_moves_back_inside_the_step_then_clears_the_selection() {
 }
 
 #[test]
+fn a_refused_move_does_not_skew_the_next_step_or_esc() {
+    let mut rig = Rig::new();
+    rig.down(120.0, 120.0, NONE);
+    rig.mv(130.0, 120.0, NONE);
+    // The engine refuses the next step; the one after still lands where the pointer is.
+    rig.refuse_moves = true;
+    assert_eq!(
+        rig.mv(140.0, 120.0, NONE),
+        [moved(&[1], 10.0, 0.0, "canvas-drag-1")]
+    );
+    rig.refuse_moves = false;
+    assert_eq!(
+        rig.mv(150.0, 120.0, NONE),
+        [moved(&[1], 20.0, 0.0, "canvas-drag-1")]
+    );
+    // Esc moves back by what the document shows, not by what was sent.
+    assert_eq!(
+        rig.key(Key::Escape),
+        [moved(&[1], -30.0, 0.0, "canvas-drag-1")]
+    );
+    assert_eq!(rig.doc.annotations()[0].shape, doc().annotations()[0].shape);
+}
+
+#[test]
 fn delete_removes_the_selection() {
     let mut rig = Rig::with(&[2, 1]);
     assert_eq!(
@@ -361,7 +398,11 @@ fn a_corner_handle_resizes_with_shift_square_and_alt_from_the_center() {
     rig.down(150.0, 150.0, NONE);
     assert_eq!(
         rig.mv(90.0, 80.0, NONE),
-        [update(1, json!({ "rect": r(90.0, 80.0, 10.0, 20.0) }), "canvas-drag-1")]
+        [update(
+            1,
+            json!({ "rect": r(90.0, 80.0, 10.0, 20.0) }),
+            "canvas-drag-1"
+        )]
     );
 }
 
@@ -372,19 +413,38 @@ fn an_edge_handle_moves_one_side() {
     rig.down(125.0, 100.0, NONE);
     assert_eq!(
         rig.mv(140.0, 90.0, NONE),
-        [update(1, json!({ "rect": r(100.0, 90.0, 50.0, 60.0) }), "canvas-drag-1")]
+        [update(
+            1,
+            json!({ "rect": r(100.0, 90.0, 50.0, 60.0) }),
+            "canvas-drag-1"
+        )]
     );
     rig.up(140.0, 90.0, NONE);
     assert_eq!(
-        resize_box(rect(100.0, 100.0, 50.0, 50.0), HandleId::Right, pt(170.0, 0.0), ALT),
+        resize_box(
+            rect(100.0, 100.0, 50.0, 50.0),
+            HandleId::Right,
+            pt(170.0, 0.0),
+            ALT
+        ),
         Some(rect(80.0, 100.0, 90.0, 50.0))
     );
     assert_eq!(
-        resize_box(rect(100.0, 100.0, 50.0, 50.0), HandleId::Left, pt(130.0, 0.0), NONE),
+        resize_box(
+            rect(100.0, 100.0, 50.0, 50.0),
+            HandleId::Left,
+            pt(130.0, 0.0),
+            NONE
+        ),
         Some(rect(130.0, 100.0, 20.0, 50.0))
     );
     assert_eq!(
-        resize_box(rect(100.0, 100.0, 50.0, 50.0), HandleId::Bottom, pt(0.0, 90.0), NONE),
+        resize_box(
+            rect(100.0, 100.0, 50.0, 50.0),
+            HandleId::Bottom,
+            pt(0.0, 90.0),
+            NONE
+        ),
         Some(rect(100.0, 90.0, 50.0, 10.0))
     );
 }
@@ -396,7 +456,11 @@ fn esc_mid_resize_puts_the_geometry_back_inside_the_step() {
     rig.mv(170.0, 180.0, NONE);
     assert_eq!(
         rig.key(Key::Escape),
-        [update(1, json!({ "rect": r(100.0, 100.0, 50.0, 50.0) }), "canvas-drag-1")]
+        [update(
+            1,
+            json!({ "rect": r(100.0, 100.0, 50.0, 50.0) }),
+            "canvas-drag-1"
+        )]
     );
     // An arrow gets its whole geometry back, control included.
     let mut rig = Rig::with(&[4]);
@@ -418,41 +482,107 @@ fn line_ends_follow_the_pointer_and_shift_snaps_them() {
     rig.down(150.0, 250.0, NONE);
     assert_eq!(
         rig.mv(160.0, 270.0, NONE),
-        [update(3, json!({ "end": p(160.0, 270.0) }), "canvas-drag-1")]
+        [update(
+            3,
+            json!({ "end": p(160.0, 270.0) }),
+            "canvas-drag-1"
+        )]
     );
     let snapped = snap_angle(pt(50.0, 250.0), pt(160.0, 270.0), ANGLE_STEP_DEGREES);
     assert_eq!(
         rig.run(Input::Modifiers(SHIFT)),
-        [update(3, json!({ "end": p(snapped.x(), snapped.y()) }), "canvas-drag-1")]
+        [update(
+            3,
+            json!({ "end": p(snapped.x(), snapped.y()) }),
+            "canvas-drag-1"
+        )]
     );
     rig.up(160.0, 270.0, SHIFT);
     // The start end, against the other end.
     rig.down(50.0, 250.0, NONE);
     assert_eq!(
         rig.mv(40.0, 200.0, NONE),
-        [update(3, json!({ "start": p(40.0, 200.0) }), "canvas-drag-2")]
+        [update(
+            3,
+            json!({ "start": p(40.0, 200.0) }),
+            "canvas-drag-2"
+        )]
     );
+}
+
+fn bend(control: Value, path: Option<&str>, key: &str) -> Value {
+    let mut v = update(4, json!({ "control": control }), key);
+    if let Some(path) = path {
+        v["params"]["style"] = json!({ "path": path });
+    }
+    v
 }
 
 #[test]
 fn the_arrow_bend_handle_sets_its_control_point() {
     let mut rig = Rig::with(&[4]);
-    // A straight arrow's bend point sits at its midpoint, and wins over the stroke.
+    // A straight arrow's bend point sits at its midpoint, and wins over the stroke. Bending
+    // it turns it curved, since a straight path ignores its control point.
     assert!(rig.down(250.0, 250.0, NONE).is_empty());
     assert_eq!(
         rig.mv(250.0, 220.0, NONE),
-        [update(4, json!({ "control": p(250.0, 220.0) }), "canvas-drag-1")]
+        [bend(p(250.0, 220.0), Some("curved"), "canvas-drag-1")]
     );
     assert_eq!(
         rig.mv(255.0, 215.0, NONE),
-        [update(4, json!({ "control": p(255.0, 215.0) }), "canvas-drag-1")]
+        [bend(p(255.0, 215.0), Some("curved"), "canvas-drag-1")]
+    );
+    // Esc puts the straight path back along with the geometry.
+    let mut back = update(
+        4,
+        json!({ "start": p(200.0, 250.0), "end": p(300.0, 250.0), "control": null }),
+        "canvas-drag-1",
+    );
+    back["params"]["style"] = json!({ "path": "straight" });
+    assert_eq!(rig.key(Key::Escape), [back]);
+    // An arrow that is already curved keeps its path.
+    let mut rig = Rig::with(&[4]);
+    let curved = match &rig.doc.annotations()[3].shape {
+        Shape::Arrow {
+            start,
+            end,
+            control,
+            style,
+        } => Shape::Arrow {
+            start: *start,
+            end: *end,
+            control: *control,
+            style: ArrowStyle {
+                path: ArrowPath::Curved,
+                ..*style
+            },
+        },
+        other => panic!("not an arrow: {other:?}"),
+    };
+    rig.doc
+        .apply(Op::Update {
+            annotation: Annotation {
+                id: id(4),
+                shape: curved,
+            },
+        })
+        .unwrap();
+    // The default bend of a curved arrow: 20% of 100 px to the left, (250, 230).
+    rig.down(250.0, 230.0, NONE);
+    assert_eq!(
+        rig.mv(250.0, 210.0, NONE),
+        [bend(p(250.0, 210.0), None, "canvas-drag-1")]
     );
     rig.up(255.0, 215.0, NONE);
     // The tip still moves the end.
     rig.down(300.0, 250.0, NONE);
     assert_eq!(
         rig.mv(310.0, 250.0, NONE),
-        [update(4, json!({ "end": p(310.0, 250.0) }), "canvas-drag-2")]
+        [update(
+            4,
+            json!({ "end": p(310.0, 250.0) }),
+            "canvas-drag-2"
+        )]
     );
 }
 
@@ -511,14 +641,19 @@ fn hovering_outlines_the_annotation_under_the_pointer() {
 }
 
 #[test]
-fn resizing_works_at_any_zoom() {
-    // At 2x the handle reach is 3.5 document px.
+fn resizing_works_at_any_zoom_and_keeps_the_grab_offset() {
+    // At 2x the handle reach is 3.5 document px. Grabbed 3 px right of its center, the
+    // handle stays 3 px left of the pointer.
     let mut rig = Rig::with(&[1]);
     rig.view = View::new(2.0, 0.0, 0.0);
     rig.down(153.0, 150.0, NONE);
     assert_eq!(
         rig.mv(160.0, 150.0, NONE),
-        [update(1, json!({ "rect": r(100.0, 100.0, 60.0, 50.0) }), "canvas-drag-1")]
+        [update(
+            1,
+            json!({ "rect": r(100.0, 100.0, 57.0, 50.0) }),
+            "canvas-drag-1"
+        )]
     );
     // At 1/4, 3 screen px is 12 document px, so a 10 px move is still a click.
     let mut rig = Rig::new();

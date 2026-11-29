@@ -44,11 +44,23 @@ impl Rig {
     }
 
     fn ctx(&self) -> Context<'_> {
-        context(&self.doc, &self.selection, self.tool, self.view, self.style.as_ref())
+        context(
+            &self.doc,
+            &self.selection,
+            self.tool,
+            self.view,
+            self.style.as_ref(),
+        )
     }
 
     fn run(&mut self, input: Input) -> (Vec<Value>, bool) {
-        let ctx = context(&self.doc, &self.selection, self.tool, self.view, self.style.as_ref());
+        let ctx = context(
+            &self.doc,
+            &self.selection,
+            self.tool,
+            self.view,
+            self.style.as_ref(),
+        );
         let out = self.ctl.handle(&ctx, input);
         for c in &out.commands {
             if c.id == "snap.tool.set" {
@@ -153,7 +165,10 @@ const SHIFT_ALT: Modifiers = Modifiers {
 fn the_factory_builds_each_drawing_tool_and_idles_the_rest() {
     for id in ToolId::ALL {
         assert_eq!(tools::factory(id).id(), id);
-        assert_eq!(DrawKind::of(id).map(|k| k.tool()), DrawKind::of(id).map(|_| id));
+        assert_eq!(
+            DrawKind::of(id).map(|k| k.tool()),
+            DrawKind::of(id).map(|_| id)
+        );
     }
     let drawing: Vec<ToolId> = DrawKind::ALL.iter().map(|k| k.tool()).collect();
     assert_eq!(
@@ -273,7 +288,10 @@ fn shift_snaps_a_line_and_an_arrow_to_fifteen_degrees() {
         rig.down(0.0, 0.0, NONE);
         assert_eq!(
             rig.up(30.0, 40.0, NONE),
-            [add(kind, json!({ "start": p(0.0, 0.0), "end": p(30.0, 40.0) }))]
+            [add(
+                kind,
+                json!({ "start": p(0.0, 0.0), "end": p(30.0, 40.0) })
+            )]
         );
     }
 }
@@ -387,9 +405,7 @@ fn esc_or_a_tool_switch_mid_drag_drops_the_shape() {
 #[test]
 fn the_wheel_changes_the_tool_width() {
     let mut rig = Rig::new(ToolId::Pen);
-    let set = |tool: &str, width: f64| {
-        json!({ "id": "snap.tool.style.set", "params": { "tool": tool, "style": { "width": width } } })
-    };
+    let set = |tool: &str, width: f64| json!({ "id": "snap.tool.style.set", "params": { "tool": tool, "style": { "width": width } } });
     // 4 px * 1.15 = 4.6, to the half pixel 4.5; 4 / 1.15 = 3.48, to 3.5.
     assert_eq!(rig.wheel(1.0, NONE), (vec![set("pen", 4.5)], true));
     assert_eq!(rig.wheel(-1.0, NONE), (vec![set("pen", 3.5)], true));
@@ -430,7 +446,10 @@ fn drawing_works_at_any_zoom() {
     rig.down(10.0, 10.0, NONE);
     assert_eq!(
         rig.up(11.0, 10.0, NONE),
-        [add("line", json!({ "start": p(10.0, 10.0), "end": p(11.0, 10.0) }))]
+        [add(
+            "line",
+            json!({ "start": p(10.0, 10.0), "end": p(11.0, 10.0) })
+        )]
     );
 }
 

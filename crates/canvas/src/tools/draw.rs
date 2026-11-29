@@ -20,8 +20,8 @@
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use shade_core::Point;
-use shade_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
 use shade_doc::annotation::MAX_POINTS;
+use shade_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
 use shade_doc::{Points, Shape};
 
 use crate::display::{DisplayItem, DisplayList};
@@ -311,14 +311,7 @@ impl Tool for Draw {
         self.stroke = None;
     }
 
-    fn wheel(
-        &mut self,
-        cx: &mut ToolCx<'_, '_>,
-        _: Point,
-        _: f64,
-        dy: f64,
-        _: Modifiers,
-    ) -> bool {
+    fn wheel(&mut self, cx: &mut ToolCx<'_, '_>, _: Point, _: f64, dy: f64, _: Modifiers) -> bool {
         if dy == 0.0 {
             return false;
         }

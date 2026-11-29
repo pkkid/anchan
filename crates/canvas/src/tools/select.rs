@@ -7,13 +7,15 @@
 //! - **Drag a box** from empty canvas to select every annotation whose bounds it meets; with
 //!   Ctrl it adds them to the selection.
 //! - **Drag** a selected annotation (or the group) to move it: `snap.annot.move` with the
-//!   step since the last move, coalesced with the drag's key.
+//!   step since the document's last position, coalesced with the drag's key. The UI runs each
+//!   event's commands before the next event, so the offset is read back from the document.
 //! - **Drag a handle** (one annotation selected) to resize it: `snap.annot.update` with the new
 //!   geometry, coalesced. Box handles move their corner or edge against the opposite one;
 //!   Shift on a corner makes the box square and Alt resizes from the center. Pen and
 //!   highlighter strokes scale their points into the new box. Line and arrow ends follow the
 //!   pointer (Shift: 15 degree steps around the other end), and an arrow's bend handle sets
-//!   its `control`.
+//!   its `control` (a straight arrow turns curved, since a straight path has no bend). The
+//!   handle keeps its offset from the pointer, so grabbing it off-center does not jump.
 //! - **Esc** mid-drag puts back what the drag changed (a move back by the total, or the
 //!   original geometry), inside the drag's undo step. **Delete** is the controller's.
 //!
@@ -23,6 +25,7 @@
 use serde_json::{Value, json};
 use shade_core::{AnnotationId, Point, Rect};
 use shade_doc::Shape;
+use shade_doc::style::ArrowPath;
 
 use crate::display::{DisplayItem, DisplayList, Outline, OutlinePath, OutlineRole};
 use crate::handles::HandleId;
@@ -41,8 +44,10 @@ enum State {
     Move {
         ids: Vec<AnnotationId>,
         start: Point,
-        /// The offset already sent.
-        applied: (f64, f64),
+        /// Where `clicked`'s [`anchor`] was at the press. The offset already applied is read
+        /// back from the document, so a refused move or another step on top cannot skew the
+        /// next step or the Esc restore.
+        reference: Point,
         moved: bool,
         /// The annotation pressed on.
         clicked: AnnotationId,
@@ -54,6 +59,8 @@ enum State {
         id: AnnotationId,
         handle: HandleId,
         start: Point,
+        /// From the press to the handle's center, so the handle does not jump to the pointer.
+        grab: (f64, f64),
         original: Box<Shape>,
         /// The geometry last sent, if any.
         last: Option<Value>,
@@ -209,6 +216,34 @@ pub fn resize(shape: &Shape, handle: HandleId, p: Point, mods: Modifiers) -> Opt
     }
 }
 
+/// A point every move carries along: the first point, start, origin, center or corner.
+fn anchor(shape: &Shape) -> Point {
+    match shape {
+        Shape::Pen { points, .. } | Shape::Highlighter { points, .. } => {
+            points.as_slice().first().copied().unwrap_or(Point::ZERO)
+        }
+        Shape::Line { start, .. } | Shape::Arrow { start, .. } => *start,
+        Shape::Rect { rect, .. } | Shape::Oval { rect, .. } | Shape::Hide { rect, .. } => {
+            clamped(rect.x(), rect.y())
+        }
+        Shape::Text { origin, .. } => *origin,
+        Shape::Number { center, .. } => *center,
+    }
+}
+
+/// How far `clicked` has moved from `reference`, or `None` when it is gone.
+fn applied(ctx: &Context<'_>, clicked: AnnotationId, reference: Point) -> Option<(f64, f64)> {
+    let now = anchor(&ctx.doc.annotation(clicked)?.shape);
+    Some((now.x() - reference.x(), now.y() - reference.y()))
+}
+
+/// True when dragging `handle` bends a straight arrow, which turns it curved: a straight
+/// path ignores its control point.
+fn bends_straight(shape: &Shape, handle: HandleId) -> bool {
+    matches!(shape, Shape::Arrow { style, .. } if style.path == ArrowPath::Straight)
+        && handle == HandleId::Bend
+}
+
 /// The full geometry of `shape`, the keys a resize may have changed, to put it back.
 fn geometry_of(shape: &Shape) -> Option<Value> {
     match shape {
@@ -237,42 +272,48 @@ impl Select {
             State::Move {
                 ids,
                 start,
-                applied,
+                reference,
                 moved,
+                clicked,
                 ..
             } => {
                 if !*moved && distance(*start, p) <= threshold {
                     return;
                 }
                 *moved = true;
+                let Some(applied) = applied(cx.ctx, *clicked, *reference) else {
+                    return;
+                };
                 let total = (p.x() - start.x(), p.y() - start.y());
                 let (dx, dy) = (total.0 - applied.0, total.1 - applied.1);
                 if dx == 0.0 && dy == 0.0 {
                     return;
                 }
                 cx.emit_coalesced("snap.annot.move", json!({ "ids": ids, "dx": dx, "dy": dy }));
-                *applied = total;
             }
             State::Resize {
                 id,
                 handle,
                 start,
+                grab,
                 original,
                 last,
             } => {
                 if last.is_none() && distance(*start, p) <= threshold {
                     return;
                 }
+                let p = clamped(p.x() + grab.0, p.y() + grab.1);
                 let Some(geometry) = resize(original, *handle, p, mods) else {
                     return;
                 };
                 if last.as_ref() == Some(&geometry) {
                     return;
                 }
-                cx.emit_coalesced(
-                    "snap.annot.update",
-                    json!({ "ids": [id], "geometry": geometry }),
-                );
+                let mut params = json!({ "ids": [id], "geometry": geometry });
+                if bends_straight(original, *handle) {
+                    params["style"] = json!({ "path": ArrowPath::Curved });
+                }
+                cx.emit_coalesced("snap.annot.update", params);
                 *last = Some(geometry);
             }
             State::Marquee {
@@ -307,6 +348,7 @@ impl Tool for Select {
                 id: h.id,
                 handle: h.handle,
                 start: p,
+                grab: (h.pos.x() - p.x(), h.pos.y() - p.y()),
                 original: Box::new(a.shape.clone()),
                 last: None,
             };
@@ -335,7 +377,7 @@ impl Tool for Select {
                     narrow: was && ids.len() > 1,
                     ids,
                     start: p,
-                    applied: (0.0, 0.0),
+                    reference: ctx.doc.annotation(hit.id).map_or(p, |a| anchor(&a.shape)),
                     moved: false,
                     clicked: hit.id,
                 };
@@ -393,23 +435,34 @@ impl Tool for Select {
 
     fn cancel(&mut self, cx: &mut ToolCx<'_, '_>) {
         match std::mem::take(&mut self.state) {
-            State::Move { ids, applied, .. } if applied != (0.0, 0.0) => {
-                cx.emit_coalesced(
-                    "snap.annot.move",
-                    json!({ "ids": ids, "dx": -applied.0, "dy": -applied.1 }),
-                );
+            State::Move {
+                ids,
+                reference,
+                clicked,
+                ..
+            } => {
+                if let Some(applied) = applied(cx.ctx, clicked, reference)
+                    && applied != (0.0, 0.0)
+                {
+                    cx.emit_coalesced(
+                        "snap.annot.move",
+                        json!({ "ids": ids, "dx": -applied.0, "dy": -applied.1 }),
+                    );
+                }
             }
             State::Resize {
                 id,
+                handle,
                 original,
                 last: Some(_),
                 ..
             } => {
                 if let Some(geometry) = geometry_of(&original) {
-                    cx.emit_coalesced(
-                        "snap.annot.update",
-                        json!({ "ids": [id], "geometry": geometry }),
-                    );
+                    let mut params = json!({ "ids": [id], "geometry": geometry });
+                    if bends_straight(&original, handle) {
+                        params["style"] = json!({ "path": ArrowPath::Straight });
+                    }
+                    cx.emit_coalesced("snap.annot.update", params);
                 }
             }
             _ => {}
