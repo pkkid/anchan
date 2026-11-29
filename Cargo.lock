@@ -2907,6 +2907,11 @@ dependencies = [
 [[package]]
 name = "shade-platform-linux"
 version = "0.1.0"
+dependencies = [
+ "shade-core",
+ "shade-platform",
+ "x11rb-protocol",
+]
 
 [[package]]
 name = "shade-platform-macos"
