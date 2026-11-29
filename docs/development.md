@@ -72,6 +72,26 @@ SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit swatch_sheet
 
 Widgets and tests take every color from `Tokens`; none writes one of its own.
 
+### Render fingerprints
+
+`render` output is checked against PNG baselines ("fingerprints") through the harness in
+`crates/render/tests/render/support.rs`. `assert_fingerprint("name", &pixmap)` compares a
+render with `crates/render/tests/render/fingerprints/name.png`:
+
+- a pixel counts as changed when a channel moves by more than 4, and up to 0.2% of pixels may
+  change (glyph antialiasing can move a step between platforms); sizes must match exactly;
+- on a mismatch the actual image and a diff (changed pixels in red over a faded copy) are
+  saved to `<temp dir>/shade-fingerprints/name.png` and `name.diff.png`, and the failure names
+  them. A missing baseline fails.
+
+Fingerprints run in the Windows and macOS check too, since `shade-render` is a core crate. To
+add or accept one, run with `SHADE_UPDATE_FINGERPRINTS=1`, look at the PNG and commit it, so
+the change is reviewed as an image diff in the PR:
+
+```sh
+SHADE_UPDATE_FINGERPRINTS=1 cargo test -p shade-render
+```
+
 ### The local gate
 
 `cargo xtask ci` is the gate. Run it on this machine before every push (see architecture.md

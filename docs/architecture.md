@@ -279,7 +279,7 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   | Need | Crate |
   |---|---|
   | Paths and fills | `tiny-skia` |
-  | Text shaping and raster | `cosmic-text` or `parley` + `swash` |
+  | Text shaping and raster | `cosmic-text` (with `swash`), bundled fonts only |
   | Codecs | `image` and `png` |
   | Blur and pixelate | our own code in `render` |
 

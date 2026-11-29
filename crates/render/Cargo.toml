@@ -10,3 +10,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+cosmic-text.workspace = true
+tiny-skia.workspace = true
+shade-core.workspace = true
+

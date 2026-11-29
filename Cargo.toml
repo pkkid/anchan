@@ -20,6 +20,7 @@ shade-engine = { path = "crates/engine" }
 shade-fs = { path = "crates/fs" }
 shade-platform = { path = "crates/platform" }
 shade-mcp = { path = "crates/mcp" }
+shade-render = { path = "crates/render" }
 shade-ui-kit = { path = "crates/ui-kit" }
 base64 = "0.22"
 getrandom = "0.4"
@@ -33,6 +34,9 @@ eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayl
 egui_kittest = { version = "0.37", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 schemars = "1.2"
+# Text shaping and raster for render (docs/architecture.md §6): no system fonts (fontconfig
+# off), only the bundled faces, so text is the same on every machine.
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 proptest = { version = "1.11", default-features = false, features = ["std"] }

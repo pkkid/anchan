@@ -5,7 +5,7 @@ egui tokens and widgets (Adwaita, Fluent and macOS token sets).
 | Module | What it holds |
 |---|---|
 | `tokens` | `Tokens` (every token of docs/ux-guidelines.md §4, dark and light, accent as an input) and `apply`, which maps them onto egui's `Style` |
-| `fonts` | the bundled Adwaita Sans and Adwaita Mono (OFL-1.1, see `assets/fonts/OFL.txt`) |
+| `fonts` | the bundled Adwaita Sans and Adwaita Mono as egui families; the files live in `shade_render::fonts` (OFL-1.1, see `crates/render/assets/fonts/OFL.txt`) |
 | `testing` | the headless harness (`TestUi`), the CPU rasterizer (`testing::raster`) and `assert_snapshot!` |
 
 Test it alone with `cargo test -p shade-ui-kit`. Snapshot baselines live in
