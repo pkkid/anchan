@@ -67,8 +67,8 @@ reason = "Boost licence, permissive and notice only. Error type used by clipboar
 
 [[native]]
 crate = "windows-sys"
-under = ["shade-platform-windows", "shade-ui", "shade-ui-kit"]
-reason = "Raw Win32 bindings generated in Rust; links system DLLs that ship with Windows, no C build step. eframe and winit need it for windows on Windows."
+under = ["shade-platform-windows", "shade-platform-linux", "shade-ui", "shade-ui-kit"]
+reason = "Raw Win32 bindings generated in Rust; links system DLLs that ship with Windows, no C build step. eframe and winit need it for windows on Windows. Under shade-platform-linux it is only the Windows target of zbus's async-io, rustix and uds_windows (the portals); Linux builds never compile it."
 
 [[native]]
 crate = "objc2*"

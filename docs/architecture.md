@@ -236,10 +236,18 @@ Error codes:
 |---|---|---|---|
 | Capture | Screenshot portal (interactive for area and window, non-interactive for screen) | Graphics Capture | ScreenCaptureKit |
 | Eyedropper source | Non-interactive portal screenshot, frozen under Shade's loupe overlay; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
-| Clipboard | GDK clipboard (image and file) | Win32 | NSPasteboard |
+| Clipboard | X11 `CLIPBOARD` selection over Xwayland, bridged to Wayland by Mutter (text and image) | Win32 | NSPasteboard |
 | Global keys | User-bound GNOME shortcuts calling the CLI; GlobalShortcuts portal optional | RegisterHotKey | Carbon or event tap |
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
 | Ruler window | Undecorated, translucent; move and resize via compositor drag; on-top via GNOME's window menu | Topmost layered window | Floating NSWindow |
+| Appearance | Settings portal (`color-scheme`, `accent-color`) | Registry and UISettings | NSAppearance |
+| File dialogs | FileChooser portal | IFileDialog | NSOpenPanel, NSSavePanel |
+| Single instance | D-Bus name ownership | Loopback control channel | Loopback control channel |
+
+On Linux, the portals go through `ashpd` on `zbus` (pure Rust, no tokio) behind a
+`PortalBackend` seam, so tests run with a fake portal and no bus
+(crates/platform-linux/README.md). `shade_platform_linux::platform()` builds the Linux
+`Platform` from the services built so far and fills the rest with Fixture services.
 
 The traits live in `platform` (crates/platform/README.md has the details):
 
@@ -251,6 +259,9 @@ The traits live in `platform` (crates/platform/README.md has the details):
 | `Shortcuts` | `bind`, `unbind`, `bindings`, and `take_activations` for pressed shortcuts |
 | `Tray` | `show(TrayMenu)`, `hide`, and `take_clicks` for chosen menu entries |
 | `Notifier` | `notify(Notification { title, body })` |
+| `Appearance` | `color_scheme()` (`Light`, `Dark` or `NoPreference`) and `accent()` (an optional color) |
+| `FileChooser` | `open(FileRequest)` and `save(FileRequest)` return the chosen path, or `cancelled` |
+| `Instance` | `acquire()` returns `Primary` or `Secondary`; `forward(InstanceRequest)` from a secondary, `take_requests()` in the primary |
 
 The `Session` holds one `Platform`, a boxed service per trait, set with
 `Session::with_platform`. Calls fail with the shared error codes: `unsupported`, `cancelled`,

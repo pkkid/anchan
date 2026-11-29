@@ -10,7 +10,11 @@ publish.workspace = true
 
 [dependencies]
 shade-core.workspace = true
+shade-fs.workspace = true
 shade-platform.workspace = true
+ashpd = { workspace = true, features = ["async-io", "screenshot"] }
+async-io.workspace = true
+zbus = { workspace = true, features = ["async-io"] }
 x11rb-protocol.workspace = true
 
 [lints]

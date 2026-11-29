@@ -22,6 +22,8 @@ shade-platform = { path = "crates/platform" }
 shade-mcp = { path = "crates/mcp" }
 shade-render = { path = "crates/render" }
 shade-ui-kit = { path = "crates/ui-kit" }
+ashpd = { version = "0.13", default-features = false }
+async-io = "2"
 base64 = "0.22"
 getrandom = "0.4"
 image-webp = "0.2"
@@ -45,6 +47,9 @@ zune-core = "0.5"
 zune-jpeg = "0.5"
 toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }
 x11rb-protocol = { version = "0.13", default-features = false, features = ["std"] }
+# D-Bus for the portals: zbus on its own async-io executor, no tokio. ashpd 0.13 is the newest
+# on zbus 5, the version AccessKit already brings in.
+zbus = { version = "5.13", default-features = false }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

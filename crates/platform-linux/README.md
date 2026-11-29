@@ -5,6 +5,54 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 | Module | What it holds |
 |---|---|
 | `clipboard` | `LinuxClipboard` (the `Clipboard` trait over a `Selection` seam), `X11Selection` (the real seam) and the format conversion between them. |
+| `portal` | Shared portal plumbing: the session bus connection, `block_on`, `Parent` window handles, `Failure` and its error codes, and the `PortalBackend` seam with `DesktopPortal`, the real one. |
+| `screenshot` | `PortalScreen` (`ScreenSource` on the Screenshot portal) and the capped read of the file it saves. |
+| `pick_color` | `PortalSampler` (`ColorSampler` on the PickColor portal). |
+
+`shade_platform_linux::platform()` builds the Linux `Platform`: the portals and the X11
+clipboard, with `Fixture` services for what is not built yet (shortcuts, tray, notifier,
+appearance, file chooser, single instance). Building it touches no desktop; each service
+connects when first called.
+
+## Portals
+
+Portal services talk to xdg-desktop-portal through `ashpd` 0.13 on `zbus` 5 with zbus's own
+`async-io` executor: pure Rust, no tokio, and the same zbus AccessKit already brings in. Every
+call goes through the `PortalBackend` seam, so the call Shade builds and the way it handles the
+answer are tested with a fake portal and no bus (`tests/platform-linux/screenshot.rs` and
+`pick_color.rs`). `DesktopPortal` is the only code that touches D-Bus.
+
+- **Connection.** One session bus connection per process (`portal::connection`), opened on the
+  first call. A failed open is not kept, so a later call tries again.
+- **Blocking.** `portal::block_on` runs one call to its end on the calling thread. An
+  interactive call waits for the user.
+- **Parent window.** `Parent::X11(xid)` or `Parent::Wayland(handle)` (an `xdg-foreign` export),
+  parsed from and printed as the portal's `x11:<hex>` / `wayland:<handle>` form. Set with
+  `set_parent`; without one the dialog stands alone.
+- **Errors.** A dismissed dialog (response 1) is `cancelled`. A refusal (response 2,
+  `NotAllowed`, `AccessDenied`) is `permission_denied`. No session bus, no portal frontend or
+  no backend for the interface (`ServiceUnknown`, `UnknownInterface`, `UnknownMethod`, ...) is
+  `unsupported`. Anything else on the bus is `io`.
+
+### Screenshot
+
+- `Screen` asks for a non-interactive capture of every monitor. `Area` and `Window` ask for an
+  interactive one: GNOME shows its own screenshot UI and the user picks the area or window
+  there; Shade cannot preselect which.
+- `pointer` is carried in `ScreenshotCall`, but the portal has no option for it, so
+  `DesktopPortal` drops it. GNOME's interactive UI has its own pointer toggle.
+- The portal answers a `file://` URI. Shade decodes `%XX` escapes, refuses any other URI with
+  `io`, and reads the file with `shade_fs::read_limited` capped at `MAX_FILE_BYTES` (a
+  `MAX_PIXELS` image stored raw, plus 1 MiB). A larger file is `bad_params` after reading at
+  most one byte past the cap. A file that is not a PNG is `io`.
+- The portal does not report the screen's scale, so a screenshot carries the scale set with
+  `PortalScreen::set_scale` (1 until set; the UI knows its monitor's scale).
+- The saved file is left where the portal put it (see the parent issue's open question 3).
+
+### PickColor
+
+GNOME shows its own crosshair. The answer is sRGB floats; values a hair outside `0..=1` are
+clamped, a NaN or infinity is `io`. The color is opaque.
 
 ## Clipboard
 
@@ -56,4 +104,4 @@ Mutter stalls a Wayland paste when an `INCR` chunk arrives while that paste is w
 16 MB, so only a Wayland paste of something that large can still stall while Shade owns the
 clipboard. Mutter's own copy reads every size correctly, and Shade reads `INCR` from Mutter.
 
-Test it alone with `cargo test -p shade-platform-linux`.
+Test it alone with `cargo test -p shade-platform-linux`. No display or session bus is needed.
