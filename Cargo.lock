@@ -2914,11 +2914,14 @@ name = "shade"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "shade-control",
  "shade-core",
  "shade-engine",
  "shade-fs",
  "shade-mcp",
  "shade-platform",
+ "shade-platform-linux",
+ "shade-ui",
 ]
 
 [[package]]

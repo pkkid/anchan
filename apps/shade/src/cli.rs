@@ -9,9 +9,11 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use shade_core::{Error, app};
-use shade_engine::{Config, Envelope, Session};
+use shade_engine::{Config, Envelope, Session, Tool};
 use shade_fs::AppDirs;
 use shade_platform::{Fixture, Platform};
+
+use crate::launch::{self, Launch};
 
 /// Exit code when every step succeeded.
 pub const EXIT_OK: u8 = 0;
@@ -27,7 +29,11 @@ Usage: shade [--version | --help]
        shade run <id> [--params <json>] [--confirm] [--screen <png>]
        shade run <script.jsonl | -> [--keep-going] [--screen <png>]
        shade mcp [--screen <png>]
+       shade pick [--window | --mini] [--screen <png>]
+       shade serve [--screen <png>]
 
+`shade pick` opens the loupe (--window the Pick editor, --mini the mini picker) in the
+running Shade, or starts one. `shade serve` is a headless primary for tests.
 Every command prints one JSON envelope per line: {\"ok\": true, \"result\": ...} or
 {\"ok\": false, \"error\": {\"code\", \"message\", \"suggestions\"?}}.
 `shade mcp` serves the commands as MCP tools over stdin and stdout until stdin closes.
@@ -49,6 +55,18 @@ pub enum Action {
     Run(RunArgs),
     /// `mcp [--screen <png>]`: the MCP server on stdin and stdout.
     Mcp {
+        /// A PNG to use as the fixture screen.
+        screen: Option<PathBuf>,
+    },
+    /// A shortcut line (`pick ...`): forwarded to the running Shade, or run by a new one.
+    Launch {
+        /// The command and the window a new primary starts with.
+        launch: Launch,
+        /// A PNG to use as the fixture screen; runs headless, with no window.
+        screen: Option<PathBuf>,
+    },
+    /// `serve [--screen <png>]`: a headless primary with no window, for tests.
+    Serve {
         /// A PNG to use as the fixture screen.
         screen: Option<PathBuf>,
     },
@@ -106,8 +124,9 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Action, Usage>
         "commands" => parse_commands(rest),
         "run" => parse_run(rest),
         "mcp" => parse_mcp(rest),
-        // The shortcut lines (`snap --area`, `pick`, `ruler`) add arms
-        // here.
+        "pick" => parse_pick(rest),
+        "serve" => parse_screen_only("serve", rest).map(|screen| Action::Serve { screen }),
+        // The other shortcut lines (`snap --area`, `ruler`) add arms here, as `pick` does.
         other if other.starts_with('-') => usage(format!("unknown option '{other}'")),
         other => usage(format!("unknown command '{other}'")),
     }
@@ -188,6 +207,11 @@ fn parse_commands(rest: Vec<OsString>) -> Result<Action, Usage> {
 }
 
 fn parse_mcp(rest: Vec<OsString>) -> Result<Action, Usage> {
+    parse_screen_only("mcp", rest).map(|screen| Action::Mcp { screen })
+}
+
+/// A subcommand whose only option is `--screen <png>`.
+fn parse_screen_only(command: &str, rest: Vec<OsString>) -> Result<Option<PathBuf>, Usage> {
     let mut screen = None;
     let mut rest = rest.into_iter();
     while let Some(arg) = rest.next() {
@@ -195,11 +219,44 @@ fn parse_mcp(rest: Vec<OsString>) -> Result<Action, Usage> {
             Arg::Flag(name, inline) if name == "--screen" => {
                 screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
             }
-            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for mcp")),
+            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for {command}")),
             Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
         }
     }
-    Ok(Action::Mcp { screen })
+    Ok(screen)
+}
+
+/// `pick` opens the loupe (`pick.loupe.open`); `--window` the Pick editor and `--mini` the
+/// mini picker (`app.open`).
+fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut screen = None;
+    let mut window: Option<Tool> = None;
+    let mut rest = rest.into_iter();
+    while let Some(arg) = rest.next() {
+        let (name, inline) = match classify(arg)? {
+            Arg::Flag(name, inline) => (name, inline),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        };
+        let tool = match name.as_str() {
+            "--screen" => {
+                screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
+                continue;
+            }
+            "--window" => Tool::Pick,
+            "--mini" => Tool::PickMini,
+            _ => return usage(format!("unknown option '{name}' for pick")),
+        };
+        switch(&name, inline)?;
+        if window.is_some_and(|w| w != tool) {
+            return usage("--window and --mini cannot be used together");
+        }
+        window = Some(tool);
+    }
+    let launch = match window {
+        Some(tool) => Launch::open(tool),
+        None => Launch::command("pick.loupe.open", json!({})),
+    };
+    Ok(Action::Launch { launch, screen })
 }
 
 fn parse_run(rest: Vec<OsString>) -> Result<Action, Usage> {
@@ -337,6 +394,8 @@ fn dispatch(
                 }
             }
         }
+        Action::Launch { launch, screen } => launch::launch(&launch, screen.as_deref(), out),
+        Action::Serve { screen } => launch::serve(screen.as_deref(), out),
         Action::Run(RunArgs { target, screen }) => {
             let mut session = new_session(screen)?;
             match target {
@@ -518,7 +577,7 @@ mod tests {
     fn unknown_args_and_subcommands_are_usage_errors() {
         assert_eq!(err(&["--bogus"]), "unknown option '--bogus'");
         assert_eq!(err(&["snap", "--area"]), "unknown command 'snap'");
-        assert_eq!(err(&["pick"]), "unknown command 'pick'");
+        assert_eq!(err(&["ruler"]), "unknown command 'ruler'");
     }
 
     #[test]
@@ -533,6 +592,47 @@ mod tests {
         assert!(err(&["mcp", "--confirm"]).contains("unknown option '--confirm' for mcp"));
         assert!(err(&["mcp", "x"]).contains("unexpected"));
         assert!(err(&["mcp", "--screen"]).contains("needs a value"));
+    }
+
+    #[test]
+    fn parses_pick() {
+        let pick = |list: &[&str]| match run(list) {
+            Action::Launch { launch, screen } => (launch, screen),
+            other => panic!("{other:?}"),
+        };
+        let (loupe, screen) = pick(&["pick"]);
+        assert_eq!(loupe, Launch::command("pick.loupe.open", json!({})));
+        assert_eq!(loupe.opens, None);
+        assert_eq!(screen, None);
+        let (window, _) = pick(&["pick", "--window"]);
+        assert_eq!(window.id, "app.open");
+        assert_eq!(window.params, json!({"tool": "pick"}));
+        assert_eq!(window.opens, Some(Tool::Pick));
+        let (mini, screen) = pick(&["pick", "--mini", "--screen=s.png"]);
+        assert_eq!(mini.params, json!({"tool": "pick-mini"}));
+        assert_eq!(mini.opens, Some(Tool::PickMini));
+        assert_eq!(screen, Some(PathBuf::from("s.png")));
+        assert_eq!(
+            pick(&["pick", "--mini", "--mini"]).0.opens,
+            Some(Tool::PickMini)
+        );
+        assert!(err(&["pick", "--window", "--mini"]).contains("cannot be used together"));
+        assert!(err(&["pick", "--mini=yes"]).contains("takes no value"));
+        assert!(err(&["pick", "--area"]).contains("unknown option '--area' for pick"));
+        assert!(err(&["pick", "x"]).contains("unexpected"));
+        assert!(err(&["pick", "--screen"]).contains("needs a value"));
+    }
+
+    #[test]
+    fn parses_serve() {
+        assert_eq!(run(&["serve"]), Action::Serve { screen: None });
+        assert_eq!(
+            run(&["serve", "--screen", "s.png"]),
+            Action::Serve {
+                screen: Some(PathBuf::from("s.png"))
+            }
+        );
+        assert!(err(&["serve", "--window"]).contains("unknown option '--window' for serve"));
     }
 
     #[test]
