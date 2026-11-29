@@ -10,8 +10,15 @@ publish.workspace = true
 
 [dependencies]
 shade-core.workspace = true
+shade-fs.workspace = true
 shade-platform.workspace = true
 x11rb-protocol.workspace = true
+
+# The portals. ashpd builds on Unix only; the whole workspace is built on Windows in CI.
+[target.'cfg(unix)'.dependencies]
+ashpd = { workspace = true, features = ["async-io", "screenshot"] }
+async-io.workspace = true
+zbus = { workspace = true, features = ["async-io"] }
 
 [lints]
 workspace = true
