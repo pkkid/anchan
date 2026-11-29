@@ -2,5 +2,13 @@
 
 #[path = "shade/cli.rs"]
 mod cli;
+#[path = "shade/commands.rs"]
+mod commands;
 #[path = "shade/packaging.rs"]
 mod packaging;
+#[path = "shade/run.rs"]
+mod run;
+#[path = "shade/script.rs"]
+mod script;
+#[path = "shade/support.rs"]
+mod support;

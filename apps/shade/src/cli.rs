@@ -1,0 +1,583 @@
+//! Command line parsing and printing. Everything else goes through `Session::execute`.
+//!
+//! The CLI is thin (AGENTS.md rule 2): it turns arguments into command ids and params, runs
+//! them on one headless [`Session`], and prints each [`Envelope`] as one line of JSON.
+
+use std::ffi::OsString;
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+
+use serde_json::{Map, Value, json};
+use shade_core::{Error, app};
+use shade_engine::{Envelope, Session};
+use shade_platform::{Fixture, Platform};
+
+/// Exit code when every step succeeded.
+pub const EXIT_OK: u8 = 0;
+/// Exit code when a command failed (or output could not be written).
+pub const EXIT_FAILED: u8 = 1;
+/// Exit code for a usage error: bad arguments, unreadable input, a bad `--screen`.
+pub const EXIT_USAGE: u8 = 2;
+
+/// The help text, also printed after a usage error.
+pub const USAGE: &str = "\
+Usage: shade [--version | --help]
+       shade commands [--filter <text>]
+       shade run <id> [--params <json>] [--confirm] [--screen <png>]
+       shade run <script.jsonl | -> [--keep-going] [--screen <png>]
+
+Every command prints one JSON envelope per line: {\"ok\": true, \"result\": ...} or
+{\"ok\": false, \"error\": {\"code\", \"message\", \"suggestions\"?}}.
+Exit codes: 0 when every step succeeds, 1 when a command fails, 2 for usage errors.";
+
+/// What the command line asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// `--version`.
+    Version,
+    /// `--help`, or no arguments.
+    Help,
+    /// `commands [--filter <text>]`: runs `app.commands`.
+    Commands {
+        /// Keep only commands whose id or label contains this.
+        filter: Option<String>,
+    },
+    /// `run ...`.
+    Run(RunArgs),
+}
+
+/// The arguments of `shade run`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunArgs {
+    /// One command or a script.
+    pub target: Target,
+    /// A PNG to use as the fixture screen.
+    pub screen: Option<PathBuf>,
+}
+
+/// What `shade run` runs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// `run <id> [--params <json>] [--confirm]`.
+    Command {
+        /// The command id.
+        id: String,
+        /// The parsed `--params` (`null` when absent), with `"confirm": true` merged in.
+        params: Value,
+    },
+    /// `run <script.jsonl | -> [--keep-going]`.
+    Script {
+        /// The file, or `None` for stdin.
+        path: Option<PathBuf>,
+        /// Run every line even after one fails.
+        keep_going: bool,
+    },
+}
+
+/// A usage error: what was wrong with the arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Usage(pub String);
+
+fn usage<T>(message: impl Into<String>) -> Result<T, Usage> {
+    Err(Usage(message.into()))
+}
+
+/// Parses the arguments after the program name.
+pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Action, Usage> {
+    let mut args = args.into_iter();
+    let Some(first) = args.next() else {
+        return Ok(Action::Help);
+    };
+    let Some(first) = first.to_str() else {
+        return usage(format!("argument is not valid UTF-8: {first:?}"));
+    };
+    let rest: Vec<OsString> = args.collect();
+    match first {
+        "--version" | "-V" => no_more(rest, Action::Version),
+        "--help" | "-h" => no_more(rest, Action::Help),
+        "commands" => parse_commands(rest),
+        "run" => parse_run(rest),
+        // `shade mcp` (#21) and the shortcut lines (`snap --area`, `pick`, `ruler`) add arms
+        // here.
+        other if other.starts_with('-') => usage(format!("unknown option '{other}'")),
+        other => usage(format!("unknown command '{other}'")),
+    }
+}
+
+fn no_more(rest: Vec<OsString>, action: Action) -> Result<Action, Usage> {
+    match rest.first() {
+        None => Ok(action),
+        Some(extra) => usage(format!("unexpected argument {extra:?}")),
+    }
+}
+
+/// One argument after the subcommand: an option with its inline value, or a positional.
+enum Arg {
+    Flag(String, Option<String>),
+    Positional(OsString),
+}
+
+/// Splits `--name=value`; keeps positionals as raw `OsString` so paths need not be UTF-8.
+fn classify(arg: OsString) -> Result<Arg, Usage> {
+    match arg.to_str() {
+        Some("-") => Ok(Arg::Positional(arg)),
+        Some(text) if text.starts_with('-') => Ok(match text.split_once('=') {
+            Some((name, value)) => Arg::Flag(name.to_owned(), Some(value.to_owned())),
+            None => Arg::Flag(text.to_owned(), None),
+        }),
+        Some(_) => Ok(Arg::Positional(arg)),
+        None if arg.to_string_lossy().starts_with('-') => {
+            usage(format!("argument is not valid UTF-8: {arg:?}"))
+        }
+        None => Ok(Arg::Positional(arg)),
+    }
+}
+
+/// The value of an option: inline (`--x=v`) or the next argument (`--x v`).
+fn value_of(
+    name: &str,
+    inline: Option<String>,
+    rest: &mut impl Iterator<Item = OsString>,
+) -> Result<OsString, Usage> {
+    match inline {
+        Some(v) => Ok(OsString::from(v)),
+        None => match rest.next() {
+            Some(v) => Ok(v),
+            None => usage(format!("{name} needs a value")),
+        },
+    }
+}
+
+fn text_value(name: &str, value: OsString) -> Result<String, Usage> {
+    value
+        .into_string()
+        .or_else(|v| usage(format!("{name} is not valid UTF-8: {v:?}")))
+}
+
+fn switch(name: &str, inline: Option<String>) -> Result<bool, Usage> {
+    match inline {
+        None => Ok(true),
+        Some(_) => usage(format!("{name} takes no value")),
+    }
+}
+
+fn parse_commands(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut filter = None;
+    let mut rest = rest.into_iter();
+    while let Some(arg) = rest.next() {
+        match classify(arg)? {
+            Arg::Flag(name, inline) if name == "--filter" => {
+                filter = Some(text_value(&name, value_of(&name, inline, &mut rest)?)?);
+            }
+            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for commands")),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        }
+    }
+    Ok(Action::Commands { filter })
+}
+
+fn parse_run(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut target: Option<OsString> = None;
+    let mut params: Option<String> = None;
+    let mut confirm = false;
+    let mut keep_going = false;
+    let mut screen = None;
+    let mut rest = rest.into_iter();
+    while let Some(arg) = rest.next() {
+        match classify(arg)? {
+            Arg::Flag(name, inline) => match name.as_str() {
+                "--params" => {
+                    params = Some(text_value(&name, value_of(&name, inline, &mut rest)?)?);
+                }
+                "--screen" => {
+                    screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
+                }
+                "--confirm" => confirm = switch(&name, inline)?,
+                "--keep-going" => keep_going = switch(&name, inline)?,
+                _ => return usage(format!("unknown option '{name}' for run")),
+            },
+            Arg::Positional(p) if target.is_none() => target = Some(p),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        }
+    }
+    let Some(target) = target else {
+        return usage("run needs a command id or a script");
+    };
+    let target = if is_script(&target) {
+        if params.is_some() || confirm {
+            return usage(
+                "--params and --confirm are for one command; a script line has its own params",
+            );
+        }
+        let path = (target != "-").then(|| PathBuf::from(target));
+        Target::Script { path, keep_going }
+    } else {
+        if keep_going {
+            return usage("--keep-going is for scripts");
+        }
+        let id = text_value("the command id", target)?;
+        Target::Command {
+            id,
+            params: command_params(params.as_deref(), confirm)?,
+        }
+    };
+    Ok(Action::Run(RunArgs { target, screen }))
+}
+
+/// A script is `-` (stdin) or a path ending in `.jsonl`; anything else is a command id.
+fn is_script(target: &OsString) -> bool {
+    target == "-" || target.to_string_lossy().ends_with(".jsonl")
+}
+
+/// `--params` as JSON (`null` when absent), with `"confirm": true` added for `--confirm`.
+/// Params that are not an object are passed on as given, so `execute` reports them.
+fn command_params(params: Option<&str>, confirm: bool) -> Result<Value, Usage> {
+    let mut value = match params {
+        None => Value::Null,
+        Some(text) => serde_json::from_str(text)
+            .or_else(|e| usage(format!("--params is not valid JSON: {e}")))?,
+    };
+    if confirm {
+        if value.is_null() {
+            value = Value::Object(Map::new());
+        }
+        if let Value::Object(map) = &mut value {
+            map.insert("confirm".to_owned(), Value::Bool(true));
+        }
+    }
+    Ok(value)
+}
+
+/// Where the CLI reads and writes, so tests can run it in process.
+pub struct Io<'a> {
+    /// Script input for `run -`.
+    pub stdin: &'a mut dyn BufRead,
+    /// Envelopes and help.
+    pub stdout: &'a mut dyn Write,
+    /// Usage errors.
+    pub stderr: &'a mut dyn Write,
+}
+
+/// Runs the command line and returns the exit code.
+pub fn main_with<I: IntoIterator<Item = OsString>>(args: I, io: Io<'_>) -> u8 {
+    let result = match parse(args) {
+        Ok(action) => dispatch(action, io.stdin, io.stdout),
+        Err(usage) => Err(usage),
+    };
+    match result {
+        Ok(code) => code,
+        Err(Usage(message)) => {
+            // Nothing more to do if stderr itself is closed.
+            let _ = writeln!(io.stderr, "shade: {message}\n{USAGE}");
+            EXIT_USAGE
+        }
+    }
+}
+
+/// The version line, from the app identity in `shade_core::app`.
+pub fn version_line() -> String {
+    format!("{} {} ({})", app::BIN_NAME, app::VERSION, app::APP_ID)
+}
+
+fn dispatch(action: Action, stdin: &mut dyn BufRead, out: &mut dyn Write) -> Result<u8, Usage> {
+    match action {
+        Action::Version => Ok(print_line(out, &version_line())),
+        Action::Help => Ok(print_line(out, USAGE)),
+        Action::Commands { filter } => {
+            let mut session = new_session(None)?;
+            let params = match filter {
+                Some(filter) => json!({ "filter": filter }),
+                None => Value::Null,
+            };
+            Ok(run_one(&mut session, "app.commands", params, out))
+        }
+        Action::Run(RunArgs { target, screen }) => {
+            let mut session = new_session(screen)?;
+            match target {
+                Target::Command { id, params } => Ok(run_one(&mut session, &id, params, out)),
+                Target::Script { path, keep_going } => match path {
+                    None => run_script(&mut session, stdin, keep_going, out),
+                    Some(path) => {
+                        let file = std::fs::File::open(&path).or_else(|e| {
+                            usage(format!("cannot read script {}: {e}", path.display()))
+                        })?;
+                        let mut reader = io::BufReader::new(file);
+                        run_script(&mut session, &mut reader, keep_going, out)
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// A headless session, on a fixture whose screen is `screen` when given.
+fn new_session(screen: Option<PathBuf>) -> Result<Session, Usage> {
+    let session = Session::new().or_else(|e| usage(format!("cannot start: {}", e.message)))?;
+    Ok(match screen {
+        None => session,
+        Some(path) => {
+            let fixture = Fixture::from_screen_file(&path)
+                .or_else(|e| usage(format!("--screen: {}", e.message)))?;
+            session.with_platform(Platform::fixture(&fixture))
+        }
+    })
+}
+
+fn run_one(session: &mut Session, id: &str, params: Value, out: &mut dyn Write) -> u8 {
+    let envelope = session.execute_envelope(id, params);
+    print_envelope(out, &envelope)
+}
+
+/// One `{"id", "params"?}` object per line; blank lines are skipped. Prints one envelope per
+/// step and stops at the first failure unless `keep_going`, or after `app.quit`.
+fn run_script(
+    session: &mut Session,
+    input: &mut dyn BufRead,
+    keep_going: bool,
+    out: &mut dyn Write,
+) -> Result<u8, Usage> {
+    let mut code = EXIT_OK;
+    for (index, line) in input.lines().enumerate() {
+        let line = line.or_else(|e| usage(format!("cannot read script: {e}")))?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let envelope = match script_step(&line) {
+            Ok((id, params)) => session.execute_envelope(&id, params),
+            Err(error) => Envelope::err(
+                Error::bad_params(format!("script line {}: {}", index + 1, error.message)),
+                Vec::new(),
+            ),
+        };
+        let failed = !envelope.is_ok();
+        if write_envelope(out, &envelope).is_err() {
+            return Ok(EXIT_FAILED);
+        }
+        if failed {
+            code = EXIT_FAILED;
+            if !keep_going {
+                break;
+            }
+        }
+        if session.quit_requested() {
+            break;
+        }
+    }
+    Ok(code)
+}
+
+/// Reads one script line: an object with a string `id` and optional `params`.
+fn script_step(line: &str) -> Result<(String, Value), Error> {
+    let value: Value = serde_json::from_str(line)
+        .map_err(|e| Error::bad_params(format!("not valid JSON: {e}")))?;
+    let Value::Object(mut map) = value else {
+        return Err(Error::bad_params(
+            r#"expected {"id": "...", "params": {...}}"#,
+        ));
+    };
+    let id = match map.remove("id") {
+        Some(Value::String(id)) => id,
+        Some(_) => return Err(Error::bad_params("`id` must be a string")),
+        None => return Err(Error::bad_params("missing `id`")),
+    };
+    let params = map.remove("params").unwrap_or(Value::Null);
+    if let Some(key) = map.keys().next() {
+        return Err(Error::bad_params(format!(
+            "unknown key `{key}`; a line has only `id` and `params`"
+        )));
+    }
+    Ok((id, params))
+}
+
+/// Prints the envelope as one line. Returns the exit code for it.
+fn print_envelope(out: &mut dyn Write, envelope: &Envelope) -> u8 {
+    match write_envelope(out, envelope) {
+        Ok(()) if envelope.is_ok() => EXIT_OK,
+        // A closed pipe is not worth a panic; report it through the exit code.
+        _ => EXIT_FAILED,
+    }
+}
+
+fn write_envelope(out: &mut dyn Write, envelope: &Envelope) -> io::Result<()> {
+    serde_json::to_writer(&mut *out, envelope).map_err(io::Error::from)?;
+    writeln!(out)?;
+    out.flush()
+}
+
+fn print_line(out: &mut dyn Write, text: &str) -> u8 {
+    match writeln!(out, "{text}").and_then(|()| out.flush()) {
+        Ok(()) => EXIT_OK,
+        Err(_) => EXIT_FAILED,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    fn run(list: &[&str]) -> Action {
+        parse(args(list)).unwrap()
+    }
+
+    fn err(list: &[&str]) -> String {
+        parse(args(list)).unwrap_err().0
+    }
+
+    fn command(id: &str, params: Value) -> Action {
+        Action::Run(RunArgs {
+            target: Target::Command {
+                id: id.to_owned(),
+                params,
+            },
+            screen: None,
+        })
+    }
+
+    #[test]
+    fn parses_version_flags() {
+        assert_eq!(run(&["--version"]), Action::Version);
+        assert_eq!(run(&["-V"]), Action::Version);
+        assert!(err(&["--version", "x"]).contains("unexpected"));
+    }
+
+    #[test]
+    fn no_args_or_help_shows_usage() {
+        assert_eq!(run(&[]), Action::Help);
+        assert_eq!(run(&["--help"]), Action::Help);
+        assert_eq!(run(&["-h"]), Action::Help);
+    }
+
+    #[test]
+    fn unknown_args_and_subcommands_are_usage_errors() {
+        assert_eq!(err(&["--bogus"]), "unknown option '--bogus'");
+        assert_eq!(err(&["snap", "--area"]), "unknown command 'snap'");
+        assert_eq!(err(&["pick"]), "unknown command 'pick'");
+    }
+
+    #[test]
+    fn version_line_uses_app_constants() {
+        assert_eq!(
+            version_line(),
+            format!(
+                "shade {} (io.github.pkkid.Shade)",
+                env!("CARGO_PKG_VERSION")
+            )
+        );
+    }
+
+    #[test]
+    fn parses_commands() {
+        assert_eq!(run(&["commands"]), Action::Commands { filter: None });
+        let about = Action::Commands {
+            filter: Some("about".to_owned()),
+        };
+        assert_eq!(run(&["commands", "--filter", "about"]), about);
+        assert_eq!(run(&["commands", "--filter=about"]), about);
+        assert!(err(&["commands", "--filter"]).contains("needs a value"));
+        assert!(err(&["commands", "--confirm"]).contains("unknown option"));
+        assert!(err(&["commands", "x"]).contains("unexpected"));
+    }
+
+    #[test]
+    fn parses_one_command() {
+        assert_eq!(
+            run(&["run", "app.about"]),
+            command("app.about", Value::Null)
+        );
+        assert_eq!(
+            run(&["run", "--params", r#"{"a":1}"#, "app.about"]),
+            command("app.about", json!({"a": 1}))
+        );
+        assert_eq!(
+            run(&["run", "app.about", "--confirm"]),
+            command("app.about", json!({"confirm": true}))
+        );
+        assert_eq!(
+            run(&["run", "app.about", "--params={\"a\":1}", "--confirm"]),
+            command("app.about", json!({"a": 1, "confirm": true}))
+        );
+        // Non-objects reach `execute`, which rejects them as bad_params.
+        assert_eq!(
+            run(&["run", "app.about", "--params", "[1]", "--confirm"]),
+            command("app.about", json!([1]))
+        );
+        assert!(err(&["run", "app.about", "--params", "{"]).contains("not valid JSON"));
+        assert!(err(&["run"]).contains("needs a command id"));
+        assert!(err(&["run", "a.b", "c.d"]).contains("unexpected"));
+        assert!(err(&["run", "a.b", "--keep-going"]).contains("for scripts"));
+        assert!(err(&["run", "a.b", "--confirm=yes"]).contains("takes no value"));
+        assert!(err(&["run", "a.b", "--nope"]).contains("unknown option"));
+    }
+
+    #[test]
+    fn parses_scripts() {
+        assert_eq!(
+            run(&["run", "steps.jsonl", "--keep-going", "--screen", "s.png"]),
+            Action::Run(RunArgs {
+                target: Target::Script {
+                    path: Some(PathBuf::from("steps.jsonl")),
+                    keep_going: true,
+                },
+                screen: Some(PathBuf::from("s.png")),
+            })
+        );
+        assert_eq!(
+            run(&["run", "-"]),
+            Action::Run(RunArgs {
+                target: Target::Script {
+                    path: None,
+                    keep_going: false
+                },
+                screen: None,
+            })
+        );
+        assert!(err(&["run", "s.jsonl", "--confirm"]).contains("own params"));
+        assert!(err(&["run", "s.jsonl", "--params", "{}"]).contains("own params"));
+    }
+
+    #[test]
+    fn script_lines_are_strict() {
+        assert_eq!(
+            script_step(r#"{"id": "app.about"}"#).unwrap(),
+            ("app.about".to_owned(), Value::Null)
+        );
+        assert_eq!(
+            script_step(r#"{"id": "a.b", "params": {"x": 1}}"#).unwrap(),
+            ("a.b".to_owned(), json!({"x": 1}))
+        );
+        for bad in [
+            "{",
+            "[]",
+            r#"{"params": {}}"#,
+            r#"{"id": 1}"#,
+            r#"{"id": "a.b", "x": 1}"#,
+        ] {
+            assert!(script_step(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn closed_stdout_is_a_failure_not_a_panic() {
+        struct Closed;
+        impl Write for Closed {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut stdin = io::empty();
+        let mut stderr = Vec::new();
+        let io = Io {
+            stdin: &mut stdin,
+            stdout: &mut Closed,
+            stderr: &mut stderr,
+        };
+        assert_eq!(main_with(args(&["run", "app.about"]), io), EXIT_FAILED);
+    }
+}
