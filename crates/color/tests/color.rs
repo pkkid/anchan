@@ -15,6 +15,8 @@ mod gamut;
 mod harmony;
 #[path = "color/names.rs"]
 mod names;
+#[path = "color/palette.rs"]
+mod palette;
 #[path = "color/parse.rs"]
 mod parse;
 #[path = "color/tints.rs"]
