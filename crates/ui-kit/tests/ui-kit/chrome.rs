@@ -587,3 +587,89 @@ fn dialog_responses_fire_by_click_and_block_the_window() {
     let image = ui.render().unwrap();
     assert_eq!(image.width(), 480);
 }
+
+#[test]
+fn a_reopened_dialog_focuses_the_safe_default_again() {
+    let t = tokens(Scheme::Dark);
+    let open = Rc::new(Cell::new(true));
+    let shown = Rc::clone(&open);
+    let dialog = discard_dialog();
+    let mut ui = TestUi::new(t, Vec2::new(480.0, 320.0), move |ui| {
+        let _ = ui.add(Button::new(&t, "Behind"));
+        if shown.get() {
+            let _ = dialog.show(&t, ui.ctx());
+        }
+    })
+    .unwrap();
+    assert!(ui.get("Cancel").unwrap().is_focused());
+    // The caller closes it without a response; its buttons and their focus go away.
+    open.set(false);
+    ui.run().unwrap();
+    assert!(!ui.has("Cancel"));
+    open.set(true);
+    ui.run().unwrap();
+    assert!(
+        ui.get("Cancel").unwrap().is_focused(),
+        "reopening focuses the default"
+    );
+}
+
+#[test]
+fn every_row_exposes_its_title_and_subtitle() {
+    let t = tokens(Scheme::Dark);
+    let mut ui = TestUi::new(t, Vec2::new(400.0, 300.0), move |ui| {
+        let mut on = false;
+        Card::new(&t).show(ui, |card| {
+            let _ = card.row(Row::new("Plain").subtitle("Just text"));
+            let _ = card.row(Row::new("Export palette").button("Export"));
+            let _ = card.row(
+                Row::new("Live preview")
+                    .subtitle("Updates as you drag")
+                    .switch(&mut on),
+            );
+            let _ = card.row(
+                Row::new("Color formats")
+                    .subtitle("Hex, RGB, HSL")
+                    .chevron(),
+            );
+        });
+    })
+    .unwrap();
+    let description = |ui: &TestUi<'_>, label: &str| {
+        ui.get(label)
+            .ok()
+            .and_then(|n| n.accesskit_node().description())
+    };
+    assert_eq!(description(&ui, "Plain").as_deref(), Some("Just text"));
+    assert!(ui.has("Export palette") && ui.has("Export"));
+    assert_eq!(
+        ui.get("Live preview").unwrap().accesskit_node().role(),
+        egui::Role::Switch
+    );
+    assert_eq!(
+        description(&ui, "Live preview").as_deref(),
+        Some("Updates as you drag")
+    );
+    assert_eq!(
+        description(&ui, "Color formats").as_deref(),
+        Some("Hex, RGB, HSL")
+    );
+}
+
+#[test]
+fn submenus_share_the_popover_frame() {
+    let (mut ui, _) = open(Scheme::Dark, false).unwrap();
+    ui.click("Main menu").unwrap();
+    ui.get("Background").unwrap().hover();
+    ui.run().unwrap();
+    let item = ui.get("Light").unwrap().rect();
+    assert_eq!(item.height(), 32.0);
+    let t = tokens(Scheme::Dark);
+    let frame = rects(&mut ui)
+        .into_iter()
+        .find(|r| r.fill == t.colors.popover_bg && r.rect.contains_rect(item));
+    let frame = frame.unwrap();
+    assert_eq!(frame.corner_radius, CornerRadius::same(12));
+    assert_eq!(frame.stroke.width, 0.0, "no outline, like the root popover");
+    assert_eq!(item.min.x - frame.rect.min.x, menu::metrics(&t).padding);
+}

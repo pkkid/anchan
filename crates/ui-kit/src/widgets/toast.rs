@@ -153,7 +153,9 @@ impl Toasts {
             if left <= 0.0 {
                 event = Some(ToastEvent::Dismissed(toast.id));
             } else {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+                let wait = std::time::Duration::try_from_secs_f64(left)
+                    .unwrap_or(std::time::Duration::from_secs_f64(DEFAULT_SECONDS));
+                ctx.request_repaint_after(wait);
             }
         }
         if event.is_some() {

@@ -155,9 +155,13 @@ impl AlertDialog {
             .kind(egui::UiKind::Modal)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO);
         let default = self.default_id().map(str::to_string);
-        let opened_key = self.id.with("opened");
-        let first_frame = !ctx.data(|d| d.get_temp::<bool>(opened_key).unwrap_or(false));
-        ctx.data_mut(|d| d.insert_temp(opened_key, true));
+        // The dialog opens on the first pass it is shown after a pass it was not, however the
+        // caller closed it.
+        let shown_key = self.id.with("shown-pass");
+        let pass = ctx.cumulative_pass_nr();
+        let last = ctx.data(|d| d.get_temp::<u64>(shown_key));
+        let first_frame = !matches!(last, Some(p) if p + 1 >= pass);
+        ctx.data_mut(|d| d.insert_temp(shown_key, pass));
 
         let mut chosen = None;
         let modal = Modal::new(self.id)
@@ -220,7 +224,7 @@ impl AlertDialog {
             }
         }
         if chosen.is_some() {
-            ctx.data_mut(|d| d.remove::<bool>(opened_key));
+            ctx.data_mut(|d| d.remove::<u64>(shown_key));
         }
         chosen
     }

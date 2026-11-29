@@ -57,6 +57,20 @@ pub fn frame(tokens: &Tokens) -> Frame {
         .inner_margin(Margin::same(m.padding as i8))
 }
 
+/// The egui style a submenu is drawn with, so its frame matches [`frame`].
+fn submenu_style(tokens: &Tokens) -> egui::style::StyleModifier {
+    let t = *tokens;
+    egui::style::StyleModifier::new(move |style: &mut egui::Style| {
+        let m = metrics(&t);
+        let v = &mut style.visuals;
+        v.window_fill = t.colors.popover_bg;
+        v.window_stroke = Stroke::NONE;
+        v.menu_corner_radius = CornerRadius::same(m.radius);
+        v.popup_shadow = t.shadows.large;
+        style.spacing.menu_margin = Margin::same(m.padding as i8);
+    })
+}
+
 /// Opens a popover menu below `button` when it is clicked, and shows it while it is open.
 /// Returns what `content` returned while the menu is open.
 pub fn popover<R>(
@@ -184,7 +198,9 @@ impl Menu<'_, '_> {
         let response = self.add(label, None, Mark::None, true);
         let tokens = self.tokens;
         let m = metrics(tokens);
+        let config = egui::containers::menu::MenuConfig::new().style(submenu_style(tokens));
         egui::containers::menu::SubMenu::new()
+            .config(config)
             .show(self.ui, &response, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.set_min_width(m.min_width);

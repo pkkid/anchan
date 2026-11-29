@@ -196,10 +196,14 @@ impl CardUi<'_, '_> {
                 .layout(Layout::right_to_left(Align::Center)),
         );
         let title = row.title.clone();
+        let row_id = response.id;
+        let row_response = response.clone();
+        let mut switch_id = None;
         match row.trailing {
             Trailing::None => {}
             Trailing::Switch(on) => {
                 let r = trailing_ui.add(Switch::new(tokens, on, &title));
+                switch_id = Some(r.id);
                 trailing_w = r.rect.width();
                 if r.changed() {
                     response.mark_changed();
@@ -215,10 +219,8 @@ impl CardUi<'_, '_> {
                 let pos = Pos2::new(content.max.x - size.x, rect.center().y - size.y / 2.0);
                 trailing_ui.painter().galley(pos, galley, c.fg_dim);
                 trailing_w = size.x;
-                let row_title = title.clone();
-                response.widget_info(|| egui::WidgetInfo::labeled(Role::Row, enabled, &row_title));
                 ui.ctx()
-                    .accesskit_node_builder(response.id, |node| node.set_value(value));
+                    .accesskit_node_builder(row_id, |node| node.set_value(value));
             }
             Trailing::Button(label) => {
                 let r = trailing_ui.add(Button::new(tokens, label));
@@ -236,6 +238,18 @@ impl CardUi<'_, '_> {
                 response
                     .widget_info(|| egui::WidgetInfo::labeled(Role::Button, enabled, &row_title));
             }
+        }
+
+        // The row names itself by its title, except a switch row, whose switch carries the
+        // title; the subtitle is the description of whichever node is named.
+        if !activatable && switch_id.is_none() {
+            row_response.widget_info(|| egui::WidgetInfo::labeled(Role::Row, enabled, &title));
+        }
+        if let Some(sub) = &row.subtitle {
+            let named = switch_id.unwrap_or(row_id);
+            let sub = sub.clone();
+            ui.ctx()
+                .accesskit_node_builder(named, |node| node.set_description(sub));
         }
 
         // Title and subtitle, left-aligned and centered as a block.
