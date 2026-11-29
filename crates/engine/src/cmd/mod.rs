@@ -24,6 +24,7 @@ areas! {
     ruler,
     snap,
     snap_frame,
+    snap_annot,
 }
 
 /// Every built-in command, area by area.

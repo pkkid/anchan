@@ -12,7 +12,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `session` | `Session` and the execute contract. |
 | `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
 | `loupe` | `Loupe`: the eyedropper's frozen screen (`Session::loupe`) and the colors a multi-pick has collected. |
-| `snap` | `SnapState`: the Snap document (a `shade_doc::Document`), the file it came from, its format and dirty flag; `DocChange`, its step on the Doc stack (a whole-state swap, or one `shade_doc::Op` with its exact inverse); and the PNG, JPEG (zune-jpeg), WebP (image-webp) and `.shade` readers, capped before any pixels are allocated. |
+| `snap` | `SnapState`: the Snap document (a `shade_doc::Document`), the file it came from, its format, dirty flag and annotation selection; `DocChange`, its step on the Doc stack (a whole-state swap, or one `shade_doc::Op` with its exact inverse); and the PNG, JPEG (zune-jpeg), WebP (image-webp) and `.shade` readers, capped before any pixels are allocated. |
 | `config` | `Config`, the one JSON config file (`shade.json`): sections, safe saves, backups. |
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `ruler` | The ruler's fields (its `ruler.*` settings), the presets, and `RulerDrag`, which groups a resize drag's `ruler.length.set` calls. |
@@ -21,7 +21,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
 | `view` | `WindowRequest` (`OpenTool`, `CloseTool`, `ShowWindowMenu`, `Toast`) and `Tool`: the window outbox commands push onto and the UI drains each frame with `Session::take_window_requests`. Without a window, pushes are dropped (there is no UI to act). |
 | `keymap` | `Keymap`: resolves `(Context, accel)` to a `Binding { id, params }` from each spec's `keys` plus the `EXTRA` table (bindings with params or in another context), context first, then global. Building fails on two bindings for one accel in one context. docs/commands.md (Keys) lists every binding. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library), `cmd/ruler.rs`, `cmd/snap.rs` (the Snap engine core: capture, open, paste, new, inspect, undo, crop, rotate), and `cmd/snap_frame.rs` (`snap.frame.*` and `snap.look.*`). |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library), `cmd/ruler.rs`, `cmd/snap.rs` (the Snap engine core: capture, open, paste, new, inspect, undo, crop, rotate), `cmd/snap_annot.rs` (`snap.annot.*` and `snap.tool.*`: annotation edits as `shade_doc::Op`s, the selection, and the tool and its remembered style as settings), and `cmd/snap_frame.rs` (`snap.frame.*` and `snap.look.*`). |
 
 ## The execute contract
 

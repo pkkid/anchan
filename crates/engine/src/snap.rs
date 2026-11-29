@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use shade_core::image::MAX_PIXELS;
-use shade_core::{Error, RgbaImage};
+use shade_core::{AnnotationId, Error, RgbaImage};
 use shade_doc::file::MAX_SHADE_BYTES;
 use shade_doc::{Document, EmbeddedImage, Op};
 use shade_fs::DEFAULT_READ_LIMIT;
@@ -59,6 +59,9 @@ pub struct SnapState {
     path: Option<PathBuf>,
     format: Option<SourceFormat>,
     dirty: bool,
+    /// The selected annotations (view state, not on the undo stack). Ids an undo or delete
+    /// removed are skipped on read.
+    selection: Vec<AnnotationId>,
 }
 
 impl SnapState {
@@ -73,6 +76,7 @@ impl SnapState {
             path,
             format,
             dirty,
+            selection: Vec::new(),
         }
     }
 
@@ -96,6 +100,23 @@ impl SnapState {
         self.dirty
     }
 
+    /// The selected annotations that still exist, in the order they were selected.
+    pub fn selection(&self) -> Vec<AnnotationId> {
+        let Some(doc) = &self.document else {
+            return Vec::new();
+        };
+        self.selection
+            .iter()
+            .copied()
+            .filter(|&id| doc.annotation(id).is_some())
+            .collect()
+    }
+
+    /// Replaces the selection. `snap.annot.select` checks the ids first.
+    pub(crate) fn set_selection(&mut self, ids: Vec<AnnotationId>) {
+        self.selection = ids;
+    }
+
     /// What `snap.inspect` and every Snap edit return. See docs/commands.md, snap.
     pub fn to_json(&self) -> Value {
         let Some(doc) = &self.document else {
@@ -114,6 +135,7 @@ impl SnapState {
             "crop": { "shot": crop.shot, "image": crop.image },
             "frame": doc.frame(),
             "annotations": doc.annotations(),
+            "selection": self.selection(),
         })
     }
 }

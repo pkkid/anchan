@@ -14,6 +14,10 @@
 use serde_json::{Map, Value, json};
 use shade_color::Format;
 use shade_core::{Error, ErrorCode, Result};
+use shade_doc::AnnotationKind;
+use shade_doc::style::{
+    ArrowStyle, HideStyle, LineStyle, NumberStyle, ShapeStyle, StrokeStyle, TextStyle,
+};
 
 use crate::config::Config;
 
@@ -56,6 +60,9 @@ pub enum Kind {
         /// The largest coordinate.
         max: i64,
     },
+    /// An annotation tool's style: an object of that kind's style type (`shade_doc::style`),
+    /// every field given. Stored as the style serializes.
+    Style(AnnotationKind),
 }
 
 /// A setting's default.
@@ -71,6 +78,8 @@ pub enum DefaultValue {
     List(&'static [&'static str]),
     /// `null`, for [`Kind::Point`]: no value.
     Null,
+    /// For [`Kind::Style`]: the built-in style of that kind.
+    Style(AnnotationKind),
 }
 
 impl DefaultValue {
@@ -81,6 +90,7 @@ impl DefaultValue {
             DefaultValue::Int(n) => json!(n),
             DefaultValue::List(l) => json!(l),
             DefaultValue::Null => Value::Null,
+            DefaultValue::Style(kind) => default_style(kind),
         }
     }
 }
@@ -120,8 +130,82 @@ pub const RULER_PRESETS: &[&str] = &["paper", "ink", "highlighter", "glass"];
 /// How far from the origin a stored ruler position may be, in px, either way.
 pub const MAX_POSITION: i64 = 65_536;
 
+/// The Snap tools, as `snap.tool` stores them and `snap.tool.set` takes them.
+pub const SNAP_TOOLS: &[&str] = &[
+    "select",
+    "pen",
+    "highlighter",
+    "line",
+    "arrow",
+    "rect",
+    "oval",
+    "text",
+    "number",
+    "hide",
+    "crop",
+    "eyedropper",
+];
+
 const fn key(key: &'static str, kind: Kind, default: DefaultValue) -> KeySpec {
     KeySpec { key, kind, default }
+}
+
+const fn style_key(key: &'static str, kind: AnnotationKind) -> KeySpec {
+    KeySpec {
+        key,
+        kind: Kind::Style(kind),
+        default: DefaultValue::Style(kind),
+    }
+}
+
+/// The settings key that holds `kind`'s tool style: `snap.style.<kind>`.
+pub fn style_key_of(kind: AnnotationKind) -> &'static str {
+    match kind {
+        AnnotationKind::Pen => "snap.style.pen",
+        AnnotationKind::Highlighter => "snap.style.highlighter",
+        AnnotationKind::Line => "snap.style.line",
+        AnnotationKind::Arrow => "snap.style.arrow",
+        AnnotationKind::Rect => "snap.style.rect",
+        AnnotationKind::Oval => "snap.style.oval",
+        AnnotationKind::Text => "snap.style.text",
+        AnnotationKind::Number => "snap.style.number",
+        AnnotationKind::Hide => "snap.style.hide",
+    }
+}
+
+/// The built-in style of `kind`, as JSON.
+pub fn default_style(kind: AnnotationKind) -> Value {
+    let v = match kind {
+        AnnotationKind::Pen => serde_json::to_value(StrokeStyle::pen()),
+        AnnotationKind::Highlighter => serde_json::to_value(StrokeStyle::highlighter()),
+        AnnotationKind::Line => serde_json::to_value(LineStyle::default()),
+        AnnotationKind::Arrow => serde_json::to_value(ArrowStyle::default()),
+        AnnotationKind::Rect | AnnotationKind::Oval => serde_json::to_value(ShapeStyle::default()),
+        AnnotationKind::Text => serde_json::to_value(TextStyle::default()),
+        AnnotationKind::Number => serde_json::to_value(NumberStyle::default()),
+        AnnotationKind::Hide => serde_json::to_value(HideStyle::default()),
+    };
+    // The style types serialize to plain objects; this cannot fail.
+    v.unwrap_or(Value::Null)
+}
+
+/// `value` read as a `kind` style and written back in its canonical form, or why not.
+pub fn check_style(kind: AnnotationKind, value: &Value) -> std::result::Result<Value, String> {
+    fn round<T: serde::de::DeserializeOwned + serde::Serialize>(
+        v: &Value,
+    ) -> std::result::Result<Value, String> {
+        let typed: T = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+        serde_json::to_value(typed).map_err(|e| e.to_string())
+    }
+    match kind {
+        AnnotationKind::Pen | AnnotationKind::Highlighter => round::<StrokeStyle>(value),
+        AnnotationKind::Line => round::<LineStyle>(value),
+        AnnotationKind::Arrow => round::<ArrowStyle>(value),
+        AnnotationKind::Rect | AnnotationKind::Oval => round::<ShapeStyle>(value),
+        AnnotationKind::Text => round::<TextStyle>(value),
+        AnnotationKind::Number => round::<NumberStyle>(value),
+        AnnotationKind::Hide => round::<HideStyle>(value),
+    }
 }
 
 /// Every setting, in the order docs/commands.md lists them.
@@ -223,6 +307,25 @@ pub static KEYS: &[KeySpec] = &[
         },
         DefaultValue::Null,
     ),
+    key(
+        "snap.tool",
+        Kind::Choice(SNAP_TOOLS),
+        DefaultValue::Str("select"),
+    ),
+    key(
+        "snap.remember_default",
+        Kind::Bool,
+        DefaultValue::Bool(true),
+    ),
+    style_key("snap.style.pen", AnnotationKind::Pen),
+    style_key("snap.style.highlighter", AnnotationKind::Highlighter),
+    style_key("snap.style.line", AnnotationKind::Line),
+    style_key("snap.style.arrow", AnnotationKind::Arrow),
+    style_key("snap.style.rect", AnnotationKind::Rect),
+    style_key("snap.style.oval", AnnotationKind::Oval),
+    style_key("snap.style.text", AnnotationKind::Text),
+    style_key("snap.style.number", AnnotationKind::Number),
+    style_key("snap.style.hide", AnnotationKind::Hide),
 ];
 
 /// The spec for `key`, or `not_found` naming the keys in the same area.
@@ -319,6 +422,9 @@ impl KeySpec {
                     _ => Err(want()),
                 }
             }
+            Kind::Style(kind) => {
+                check_style(kind, value).map_err(|e| bad(format!("a {kind:?} style ({e})")))
+            }
         }
     }
 
@@ -338,6 +444,7 @@ impl KeySpec {
             Kind::List { of, max } => json!({ "type": "list", "values": of, "max": max }),
             Kind::Color => json!({ "type": "color" }),
             Kind::Point { min, max } => json!({ "type": "point", "min": min, "max": max }),
+            Kind::Style(kind) => json!({ "type": "style", "kind": kind }),
         }
     }
 }
@@ -410,7 +517,7 @@ impl<'a> SettingsMut<'a> {
         let new = spec.check(value)?;
         self.config.edit_section(SECTION, |section| {
             let previous = current(Some(section), spec);
-            insert(section, spec.key, new)?;
+            insert(section, spec, new)?;
             Ok(previous)
         })
     }
@@ -429,7 +536,7 @@ impl<'a> SettingsMut<'a> {
             let mut previous = Vec::with_capacity(checked.len());
             for (spec, new) in checked {
                 previous.push(current(Some(&next), spec));
-                insert(&mut next, spec.key, new)?;
+                insert(&mut next, spec, new)?;
             }
             *section = next;
             Ok(previous)
@@ -444,7 +551,7 @@ impl<'a> SettingsMut<'a> {
         self.config.edit_section(SECTION, |section| {
             let previous = current(Some(section), spec);
             let new = spec.check(&next(&previous))?;
-            insert(section, spec.key, new)?;
+            insert(section, spec, new)?;
             Ok(previous)
         })
     }
@@ -454,7 +561,7 @@ impl<'a> SettingsMut<'a> {
         let spec = spec(key)?;
         self.config.edit_section(SECTION, |section| {
             let previous = current(Some(section), spec);
-            remove(section, spec.key)?;
+            remove(section, spec)?;
             Ok(previous)
         })
     }
@@ -481,6 +588,12 @@ fn not_an_object(value: Option<&Value>, key: &str) -> Result<()> {
     }
 }
 
+/// Whether `spec`'s value is itself an object (a style), so the object at its key is the
+/// value and not a group of unknown keys.
+fn holds_object(spec: &KeySpec) -> bool {
+    matches!(spec.kind, Kind::Style(_))
+}
+
 fn lookup<'a>(section: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     let mut parts = key.split('.');
     let mut value = section.get(parts.next()?)?;
@@ -492,7 +605,8 @@ fn lookup<'a>(section: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
 
 /// Sets `key` (dotted) to `value`, making objects on the way. Fails, changing nothing, when a
 /// part of the path already holds something that is not an object.
-fn insert(section: &mut Map<String, Value>, key: &str, value: Value) -> Result<()> {
+fn insert(section: &mut Map<String, Value>, spec: &KeySpec, value: Value) -> Result<()> {
+    let key = spec.key;
     let parts: Vec<&str> = key.split('.').collect();
     let Some((last, path)) = parts.split_last() else {
         return Err(Error::internal("empty settings key"));
@@ -515,7 +629,9 @@ fn insert(section: &mut Map<String, Value>, key: &str, value: Value) -> Result<(
             }
         }
     }
-    not_an_object(at.and_then(|m| m.get(*last)), key)?;
+    if !holds_object(spec) {
+        not_an_object(at.and_then(|m| m.get(*last)), key)?;
+    }
     let mut map = section;
     for part in path {
         let entry = map
@@ -535,7 +651,8 @@ fn insert(section: &mut Map<String, Value>, key: &str, value: Value) -> Result<(
     Ok(())
 }
 
-fn remove(section: &mut Map<String, Value>, key: &str) -> Result<()> {
+fn remove(section: &mut Map<String, Value>, spec: &KeySpec) -> Result<()> {
+    let key = spec.key;
     let parts: Vec<&str> = key.split('.').collect();
     let Some((last, path)) = parts.split_last() else {
         return Ok(());
@@ -547,7 +664,9 @@ fn remove(section: &mut Map<String, Value>, key: &str) -> Result<()> {
             None => return Ok(()),
         }
     }
-    not_an_object(map.get(*last), key)?;
+    if !holds_object(spec) {
+        not_an_object(map.get(*last), key)?;
+    }
     // `shift_remove` keeps the order of the keys that remain.
     map.shift_remove(*last);
     Ok(())
