@@ -51,9 +51,10 @@ UI.
 `settings.get` without a key lists every setting. Each entry is
 `{ key, value, default, is_default, accepts }`, where `accepts` describes the type (`bool`,
 `choice` with `values`, `text` with `max`, `int` with `min`/`max`, `list` with `values`/`max`,
-`color`, `point` with `min`/`max`). A `color` takes any text the color parser reads (so a
-palette color can be pasted) and is stored as uppercase hex, `#RRGGBB` or `#RRGGBBAA`. A `point`
-is `[x, y]` or `null`.
+`color`, `point` with `min`/`max`, `style` with the annotation `kind`). A `color` takes any
+text the color parser reads (so a palette color can be pasted) and is stored as uppercase hex,
+`#RRGGBB` or `#RRGGBBAA`. A `point` is `[x, y]` or `null`. A `style` is a full style object of
+its kind, as `snap.inspect` shows it in an annotation.
 `settings.set` and `settings.reset` return `{ key, value, previous }`, so a change is undone by
 setting `previous` again; settings have no undo stack of their own. `settings.reset` resets one
 key to its default and is not Destructive. An unknown key is `not_found`, a value of the wrong
@@ -91,8 +92,9 @@ changes fail with `io` until it is fixed.
 | `ruler.lock` | bool: position locked | false |
 | `ruler.readout` | bool: show the cursor readout | true |
 | `ruler.position` | point: `[x, y]` px, each -65536 to 65536, or null to let the desktop place it | null |
-
-More keys (per-tool styles) arrive with the features that use them.
+| `snap.tool` | select \| pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide \| crop \| eyedropper: the active tool | select |
+| `snap.remember_default` | bool: "Remember as default", editing a selected annotation's style also sets its tool's style | true |
+| `snap.style.<kind>` | style: one key per drawing tool (pen, highlighter, line, arrow, rect, oval, text, number, hide), a full style object of that kind | the built-in style |
 
 ## snap
 
@@ -117,7 +119,7 @@ More keys (per-tool styles) arrive with the features that use them.
   replace it and `snap.crop.*` and `snap.rotate` edit it; each is one step on the Doc undo
   stack, so replacing unsaved work is undoable. Each returns the state `snap.inspect`
   describes: `{ open: false }` with no document, else `{ open, width, height, path, format,
-  dirty, rotation, crop: { shot, image }, frame, annotations }`. `snap.inspect` adds
+  dirty, rotation, crop: { shot, image }, frame, annotations, selection }`. `snap.inspect` adds
   `can_undo` and `can_redo`.
 - `snap.capture` waits `delay_ms` (at most 3600000) on the session clock, then captures.
   A cancelled selection answers `cancelled` and changes nothing. Then, per the
@@ -138,17 +140,52 @@ More keys (per-tool styles) arrive with the features that use them.
 
 ### snap.annot
 
-| Id | Label | Params | Effect | Status |
-|---|---|---|---|---|
-| `snap.annot.add` | Add annotation | `{ kind: pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide, geometry, style? }` | W | planned |
-| `snap.annot.update` | Edit annotation | `{ ids, style?, geometry?, text?, coalesce? }` | W | planned |
-| `snap.annot.move` | Move | `{ ids, dx, dy, coalesce? }` | W | planned |
-| `snap.annot.delete` | Delete | `{ ids }` | W | planned |
-| `snap.annot.reorder` | Reorder | `{ ids, to: front \| back \| forward \| backward \| index }` | W | planned |
-| `snap.annot.select` | Select | `{ ids }` (view state, not recorded in history) | Q | planned |
-| `snap.annot.clear` | Remove all annotations | `{}` | W | planned |
-| `snap.tool.set` | Choose tool | `{ tool }` | W | planned |
-| `snap.tool.style.set` | Set tool default style | `{ tool, style }` | W | planned |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `snap.annot.add` | Add annotation | `{ kind: pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide, geometry, style?, text? }` | W | H | available |
+| `snap.annot.update` | Edit annotation | `{ ids, style?, geometry?, text?, coalesce? }` | W | H | available |
+| `snap.annot.move` | Move | `{ ids, dx, dy, coalesce? }` | W | H | available |
+| `snap.annot.delete` | Delete | `{ ids }` | W | H | available |
+| `snap.annot.reorder` | Reorder | `{ ids, to: front \| back \| forward \| backward \| index }` | W | H | available |
+| `snap.annot.select` | Select | `{ ids }` (view state, not recorded in history) | Q | H | available |
+| `snap.annot.clear` | Remove all annotations | `{}` | W | H | available |
+| `snap.tool.set` | Choose tool | `{ tool }` | W | H | available |
+| `snap.tool.style.set` | Set tool default style | `{ tool, style }` | W | H | available |
+
+- Each edit is one step on the Doc undo stack and returns the document state (as
+  `snap.inspect`); `add` adds the new `id`. `update` and `move` with the same `coalesce` key in
+  a row are one step, so a whole drag undoes at once. An edit that changes nothing (a zero
+  move, a reorder that keeps the order, an update to the same values) records no step. `ids`
+  are non-empty and unique; an id that is not there is `not_found`. All are disabled with no
+  document; `clear` also when there are no annotations.
+- `geometry` is in source pixels: `{ points }` for pen and highlighter (1 to 100000 points
+  `{ x, y }`), `{ start, end }` for a line, `{ start, end, control? }` for an arrow, `{ rect }`
+  (`{ x, y, width, height }`) for rect, oval and hide, `{ origin }` for text and `{ center }`
+  for a number. `add` adds on top, styled with the tool's style; `text` is for text only. An
+  `update` with `geometry` replaces only the keys given, on one annotation.
+- `style` is partial: its keys are laid over the tool's style (`add`, `snap.tool.style.set`)
+  or the annotation's own (`update`), and the result must be a valid style of that kind (see
+  `shade_doc::style`), or the edit is `bad_params`. A color may be given as text
+  (`"#3584e4"`, `"rgb(53, 132, 228)"`). An arrow's stroke keys (`color`, `width`, `dash`,
+  `outline`, `shadow`) may be given flat; they go into its `line`. An `update` of several
+  annotations of different kinds (recolor a selection) needs every key to fit each kind.
+- With `snap.remember_default` on, an `update` with `style` also makes the new style of
+  each selected annotation it restyles its tool's default; the result's `remembered` is `true`, `false` (off) or
+  `{ error }` when the settings could not be saved (the edit stands).
+- Number badges are numbered by their order among the badges, so deleting or restacking one
+  renumbers the rest. `reorder` keeps the order of `ids` among themselves: `front` and `back`
+  move them to the top or bottom, `forward` and `backward` one step past the next other
+  annotation, and an index (0 is the bottom) puts the first of them there among the others,
+  clamped to the end.
+- `select` sets the selection (empty clears it) and returns `{ selection }`; the state's
+  `selection` lists it. It is not on the undo stack and does not mark the document dirty.
+  Deleted and undone annotations drop out of it.
+- `snap.tool.set` takes select, pen, highlighter, line, arrow, rect, oval, text, number, hide,
+  crop or eyedropper, stores it in `snap.tool` and returns `{ tool, previous, style }` (the
+  tool's style, or `null` for a tool that draws nothing). A drawing tool clears the selection.
+  `snap.tool.style.set` takes a drawing tool (an annotation kind) and returns
+  `{ tool, style, previous }`. Tools and their styles are settings, not undo steps, so they
+  survive a restart.
 
 ### snap.frame
 

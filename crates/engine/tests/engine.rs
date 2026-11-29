@@ -18,5 +18,7 @@ mod platform;
 mod ruler;
 #[path = "engine/snap.rs"]
 mod snap;
+#[path = "engine/snap_annot.rs"]
+mod snap_annot;
 #[path = "engine/snap_frame.rs"]
 mod snap_frame;
