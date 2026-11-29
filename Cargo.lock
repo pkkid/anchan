@@ -5,6 +5,9 @@ version = 4
 [[package]]
 name = "shade"
 version = "0.1.0"
+dependencies = [
+ "shade-core",
+]
 
 [[package]]
 name = "shade-canvas"

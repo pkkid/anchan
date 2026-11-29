@@ -5,6 +5,8 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
+use shade_core::app;
+
 /// What the command line asked for.
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -23,7 +25,7 @@ fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Action {
 }
 
 fn version_line() -> String {
-    format!("shade {}", env!("CARGO_PKG_VERSION"))
+    format!("{} {} ({})", app::BIN_NAME, app::VERSION, app::APP_ID)
 }
 
 const USAGE: &str = "Usage: shade [--version | --help]";
@@ -80,10 +82,13 @@ mod tests {
     }
 
     #[test]
-    fn version_line_uses_package_version() {
+    fn version_line_uses_app_constants() {
         assert_eq!(
             version_line(),
-            format!("shade {}", env!("CARGO_PKG_VERSION"))
+            format!(
+                "shade {} (io.github.pkkid.Shade)",
+                env!("CARGO_PKG_VERSION")
+            )
         );
     }
 }
