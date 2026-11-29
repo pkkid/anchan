@@ -116,7 +116,7 @@ Keys include:
 | `pick.tints` | Tints and shades | `{ steps? }` | Q | H | planned |
 | `pick.harmony` | Harmonies | `{ kind: complement \| analogous \| triadic \| split }` | Q | H | planned |
 | `pick.contrast` | Contrast | `{ fg, bg }` (later) | Q | H | planned |
-| `pick.undo` / `pick.redo` | Undo / Redo | `{}` | W | H | planned |
+| `pick.undo` / `pick.redo` | Undo / Redo | `{}` | W | H | available |
 
 ## palette
 
@@ -134,7 +134,7 @@ Keys include:
 | `palette.color.move` | Move color | `{ palette?, index, to_index?, to_palette? }` | W | planned |
 | `palette.import` | Import | `{ path, format? }` | W | planned |
 | `palette.export` | Export | `{ name, path, format: gpl \| ase \| json \| css \| scss \| hex }` | W (D if overwriting) | planned |
-| `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W | planned |
+| `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W | available |
 
 ## ruler
 

@@ -7,6 +7,7 @@ use shade_core::{Error, ErrorCode};
 use shade_platform::Platform;
 
 use crate::envelope::Envelope;
+use crate::history::{self, Change, Undo};
 use crate::registry::Registry;
 use crate::spec::{CmdError, Effect, Needs};
 
@@ -21,6 +22,7 @@ pub struct Session {
     has_window: bool,
     quit_requested: bool,
     platform: Platform,
+    undo: Undo,
 }
 
 impl Session {
@@ -36,6 +38,7 @@ impl Session {
             has_window: false,
             quit_requested: false,
             platform: Platform::default(),
+            undo: Undo::new(),
         }
     }
 
@@ -76,6 +79,22 @@ impl Session {
         self.quit_requested = true;
     }
 
+    /// The undo stacks (docs/architecture.md §3 History).
+    pub fn undo(&self) -> &Undo {
+        &self.undo
+    }
+
+    /// The undo stacks, to change the cap or clear a stack.
+    pub fn undo_mut(&mut self) -> &mut Undo {
+        &mut self.undo
+    }
+
+    /// Records one change the running command made. Commands with a history target call this
+    /// from `run`; see [`history`]. A change recorded outside `execute` is dropped.
+    pub fn record(&mut self, change: Box<dyn Change>) {
+        self.undo.record(change);
+    }
+
     /// Runs one command. This is the only way state changes. In order it:
     ///
     /// 1. looks up `id` (`unknown_command`, with nearest ids in the message);
@@ -84,14 +103,17 @@ impl Session {
     /// 3. checks the session provides what the command needs (`unsupported`);
     /// 4. checks `enabled` (`disabled`);
     /// 5. for a `Destructive` command, requires `"confirm": true` (`needs_confirm`);
-    /// 6. runs the command and returns its result.
+    /// 6. runs the command, then records its history on the `spec.history` stack.
     ///
     /// A panic in any of the command's callbacks (params check, `enabled`, `run`) becomes
     /// `internal` and never reaches the surface.
     pub fn execute(&mut self, id: &str, params: Value) -> Result<Value, CmdError> {
         match catch_unwind(AssertUnwindSafe(|| self.execute_steps(id, params))) {
             Ok(result) => result,
-            Err(_) => Err(Error::internal(format!("`{id}` panicked"))),
+            Err(_) => {
+                history::rollback_pending(self);
+                Err(Error::internal(format!("`{id}` panicked")))
+            }
         }
     }
 
@@ -129,8 +151,7 @@ impl Session {
             ));
         }
 
-        // History is recorded here once undo lands (#15), keyed on `spec.history`.
-        (spec.run)(self, &params)
+        history::run(self, spec, &params)
     }
 
     /// Runs one command and wraps the outcome in the JSON [`Envelope`] every surface prints.

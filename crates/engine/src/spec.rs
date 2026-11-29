@@ -62,6 +62,8 @@ impl Effect {
 pub enum History {
     /// The Snap document stack.
     Doc,
+    /// The Pick color stack.
+    Pick,
     /// The palette stack.
     Palette,
     /// Not recorded.
