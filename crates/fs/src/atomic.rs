@@ -82,14 +82,25 @@ pub fn create_dir_all(path: &Path) -> Result<()> {
 ///
 /// Returns the version now on disk.
 pub fn write(path: &Path, bytes: &[u8], expected: &Version) -> Result<Version> {
+    write_with(path, bytes, expected, false)
+}
+
+/// Like [`write`], for secrets: on Unix the file is created readable and writable by its
+/// owner only (mode 0600), and the bytes are never on disk under a wider mode, even if an
+/// older file had one. Elsewhere this is [`write`].
+pub fn write_private(path: &Path, bytes: &[u8], expected: &Version) -> Result<Version> {
+    write_with(path, bytes, expected, true)
+}
+
+fn write_with(path: &Path, bytes: &[u8], expected: &Version, private: bool) -> Result<Version> {
     let target = resolve_symlink(path)?;
     let dir = parent_dir(&target);
     let name = target
         .file_name()
         .ok_or_else(|| Error::bad_params(format!("{} is not a file path", path.display())))?;
 
-    let mut temp = TempFile::create(&dir, name)?;
-    temp.fill(bytes, &target)?;
+    let mut temp = TempFile::create(&dir, name, private)?;
+    temp.fill(bytes, &target, private)?;
     faults::check(faults::Step::BeforeCompare).map_err(|e| temp.fail(e))?;
 
     // Dropping `temp` on any early return removes it.
@@ -150,7 +161,8 @@ struct TempFile {
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl TempFile {
-    fn create(dir: &Path, name: &std::ffi::OsStr) -> Result<TempFile> {
+    /// A `private` temp file is created with mode 0600 on Unix.
+    fn create(dir: &Path, name: &std::ffi::OsStr, private: bool) -> Result<TempFile> {
         let pid = std::process::id();
         let mut last_err = None;
         for _ in 0..64 {
@@ -159,7 +171,15 @@ impl TempFile {
             temp_name.push(name);
             temp_name.push(format!(".{pid}.{n}.shade-tmp"));
             let path = dir.join(temp_name);
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            if private {
+                std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            }
+            #[cfg(not(unix))]
+            let _ = private;
+            match options.open(&path) {
                 Ok(file) => {
                     return Ok(TempFile {
                         path,
@@ -175,8 +195,9 @@ impl TempFile {
         Err(io_error("cannot create temp file in", dir, &err))
     }
 
-    /// Write and fsync the bytes, copying the target's permissions if it exists.
-    fn fill(&mut self, bytes: &[u8], target: &Path) -> Result<()> {
+    /// Write and fsync the bytes, copying the target's permissions if it exists (a `private`
+    /// file keeps its 0600 instead).
+    fn fill(&mut self, bytes: &[u8], target: &Path, private: bool) -> Result<()> {
         let Some(file) = self.file.as_mut() else {
             return Err(Error::internal("temp file already closed"));
         };
@@ -188,7 +209,7 @@ impl TempFile {
             // Unix modes carry over. On Windows the only permission is the read-only flag,
             // which would make the temp file impossible to clean up, so it is left alone.
             #[cfg(unix)]
-            if let Ok(meta) = fs::metadata(target) {
+            if !private && let Ok(meta) = fs::metadata(target) {
                 file.set_permissions(meta.permissions())?;
             }
             #[cfg(not(unix))]
@@ -394,6 +415,34 @@ mod tests {
         let names = entries(tmp.path());
         assert_eq!(names.len(), 1);
         assert!(names[0].starts_with(".a.txt.") && names[0].ends_with(".shade-tmp"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_write_is_owner_only_even_over_a_wider_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let tmp = TempDir::new("fs-private").unwrap();
+        let path = tmp.path().join("token");
+        let v = write_private(&path, b"secret", &Version::Absent).unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(fs::read(&path).unwrap(), b"secret");
+
+        // An older file readable by everyone does not pass its mode on.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&path, b"second", &v).unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(entries(tmp.path()), ["token"]);
+    }
+
+    #[test]
+    fn a_private_write_still_refuses_a_changed_file() {
+        let tmp = TempDir::new("fs-private-changed").unwrap();
+        let path = tmp.path().join("token");
+        write_private(&path, b"a", &Version::Absent).unwrap();
+        let err = write_private(&path, b"b", &Version::Absent).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Io);
+        assert_eq!(fs::read(&path).unwrap(), b"a");
     }
 
     #[test]

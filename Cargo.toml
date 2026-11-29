@@ -20,6 +20,7 @@ shade-fs = { path = "crates/fs" }
 shade-platform = { path = "crates/platform" }
 shade-mcp = { path = "crates/mcp" }
 base64 = "0.22"
+getrandom = "0.4"
 png = "0.18"
 schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }

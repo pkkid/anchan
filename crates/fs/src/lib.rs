@@ -22,7 +22,7 @@ pub mod testing;
 mod trash;
 
 pub use atomic::{
-    Contents, DEFAULT_READ_LIMIT, create_dir_all, read, read_limited, version, write,
+    Contents, DEFAULT_READ_LIMIT, create_dir_all, read, read_limited, version, write, write_private,
 };
 pub use backups::Backups;
 pub use dirs::{AppDirs, CONFIG_DIR_ENV, CONFIG_FILE, DATA_DIR_ENV};
