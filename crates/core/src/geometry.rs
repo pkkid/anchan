@@ -375,6 +375,13 @@ impl TryFrom<RawScale> for ScaleFactor {
     }
 }
 
+impl TryFrom<f64> for ScaleFactor {
+    type Error = ValueError;
+    fn try_from(v: f64) -> Result<Self, ValueError> {
+        ScaleFactor::new(v)
+    }
+}
+
 impl From<ScaleFactor> for f64 {
     fn from(s: ScaleFactor) -> f64 {
         s.0
@@ -554,6 +561,7 @@ mod tests {
         let tiny = ScaleFactor::new(ScaleFactor::MIN).unwrap();
         assert_eq!(tiny.to_logical(MAX_COORD), Err(ValueError::OutOfRange));
         assert_eq!(ScaleFactor::new(0.0), Err(ValueError::OutOfRange));
+        assert_eq!(ScaleFactor::try_from(2.0), Ok(s));
         assert_eq!(ScaleFactor::new(-1.0), Err(ValueError::OutOfRange));
         let r = Rect::from_logical(1.0, 2.0, 3.0, 4.0, ScaleFactor::new(1.25).unwrap()).unwrap();
         assert_eq!(r, Rect::new(1.25, 2.5, 3.75, 5.0).unwrap());
