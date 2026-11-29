@@ -1,25 +1,24 @@
-//! The settings store (docs/architecture.md §8): typed keys with defaults, kept in one TOML
-//! file in the config dir and written only through `shade-fs`.
+//! Settings (docs/architecture.md §8): typed keys with defaults, kept in the `settings`
+//! section of the config file (`shade.json`, see [`crate::config`]).
 //!
 //! - Every key Shade knows is listed in [`KEYS`] with its type and default. Reading a key that
 //!   is not stored, or whose stored value has the wrong type, gives the default.
-//! - The file is edited in place with `toml_edit`, so keys Shade does not know (from a newer
-//!   version, or added by hand), comments and layout all survive a save.
-//! - Each change re-reads the file, applies one key and writes it back atomically with the
-//!   version it read, so an edit made by hand or by another Shade process is never lost.
-//! - A file that is not valid TOML is never overwritten: reads fall back to the defaults and
-//!   changes fail until it is fixed or moved away.
+//! - A dotted key is a path of nested objects: `snap.after_capture.copy` is
+//!   `{"settings": {"snap": {"after_capture": {"copy": true}}}}`.
+//! - Keys Shade does not know (from a newer version, or added by hand) and their order survive
+//!   a save. Comments cannot: JSON has none.
+//! - Each change goes through [`Config::edit_section`], which re-reads the file, applies one key
+//!   and writes it back atomically with the version it read. A file Shade cannot use is never
+//!   overwritten: reads fall back to the defaults and changes fail until it is fixed.
 
-use std::path::{Path, PathBuf};
-
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use shade_color::Format;
 use shade_core::{Error, ErrorCode, Result};
-use shade_fs::Version;
-use toml_edit::{DocumentMut, Item, Table, TableLike};
 
-/// The largest settings file Shade reads: 1 MiB.
-pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
+use crate::config::Config;
+
+/// The config section settings live in.
+pub const SECTION: &str = "settings";
 
 /// The longest text value a setting takes, in characters.
 pub const MAX_TEXT_CHARS: usize = 4096;
@@ -76,8 +75,8 @@ impl DefaultValue {
 /// One setting: its dotted key, type and default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeySpec {
-    /// Dotted key, also its path in the TOML file (`snap.close_behaviour` is
-    /// `[snap] close_behaviour`).
+    /// Dotted key, also its path in the settings section (`snap.close_behaviour` is
+    /// `{"snap": {"close_behaviour": ...}}`).
     pub key: &'static str,
     /// What it accepts.
     pub kind: Kind,
@@ -197,31 +196,31 @@ pub fn spec(key: &str) -> Result<&'static KeySpec> {
 }
 
 impl KeySpec {
-    /// Checks a JSON value and turns it into the TOML value to store.
-    fn check(&self, value: &Value) -> Result<toml_edit::Value> {
+    /// Checks a JSON value and returns the value to store.
+    fn check(&self, value: &Value) -> Result<Value> {
         let bad =
             |want: String| Error::bad_params(format!("`{}` takes {want}, got {value}", self.key));
         match self.kind {
             Kind::Bool => value
                 .as_bool()
-                .map(toml_edit::Value::from)
+                .map(Value::from)
                 .ok_or_else(|| bad("true or false".into())),
             Kind::Choice(of) => match value.as_str() {
-                Some(s) if of.contains(&s) => Ok(toml_edit::Value::from(s)),
+                Some(s) if of.contains(&s) => Ok(json!(s)),
                 _ => Err(bad(format!("one of {}", of.join(", ")))),
             },
             Kind::Text => match value.as_str() {
                 Some(s)
                     if s.chars().count() <= MAX_TEXT_CHARS && !s.chars().any(char::is_control) =>
                 {
-                    Ok(toml_edit::Value::from(s))
+                    Ok(json!(s))
                 }
                 _ => Err(bad(format!(
                     "text of at most {MAX_TEXT_CHARS} characters with no control characters"
                 ))),
             },
             Kind::Int { min, max } => match value.as_i64() {
-                Some(n) if (min..=max).contains(&n) => Ok(toml_edit::Value::from(n)),
+                Some(n) if (min..=max).contains(&n) => Ok(json!(n)),
                 _ => Err(bad(format!("a whole number from {min} to {max}"))),
             },
             Kind::List { of, max } => {
@@ -242,26 +241,15 @@ impl KeySpec {
                         _ => return Err(want()),
                     }
                 }
-                Ok(toml_edit::Value::Array(words.into_iter().collect()))
+                Ok(json!(words))
             }
         }
     }
 
-    /// The stored value as JSON, or `None` when it does not fit this key's type.
-    fn read_stored(&self, item: &Item) -> Option<Value> {
-        let value = item.as_value()?;
-        let json = match self.kind {
-            Kind::Bool => json!(value.as_bool()?),
-            Kind::Choice(_) | Kind::Text => json!(value.as_str()?),
-            Kind::Int { .. } => json!(value.as_integer()?),
-            Kind::List { .. } => {
-                let words: Option<Vec<&str>> =
-                    value.as_array()?.iter().map(|v| v.as_str()).collect();
-                json!(words?)
-            }
-        };
-        // Stored values are as hostile as params: re-check the range and words.
-        self.check(&json).ok().map(|_| json)
+    /// The stored value, or `None` when it does not fit this key's type. Stored values are as
+    /// hostile as params, so they get the same check.
+    fn read_stored(&self, value: &Value) -> Option<Value> {
+        self.check(value).ok()
     }
 
     /// What this key accepts, as JSON: `{ type, values?, min?, max? }`.
@@ -276,62 +264,33 @@ impl KeySpec {
     }
 }
 
-/// The settings of one session: backed by a TOML file, or in memory only.
-#[derive(Debug, Clone)]
-pub struct Settings {
-    path: Option<PathBuf>,
-    doc: DocumentMut,
-    problem: Option<String>,
+/// Read access to the settings in a [`Config`].
+#[derive(Debug, Clone, Copy)]
+pub struct Settings<'a> {
+    config: &'a Config,
 }
 
-impl Settings {
-    /// Settings that live in memory and are never saved. Every key starts at its default.
-    pub fn in_memory() -> Settings {
-        Settings {
-            path: None,
-            doc: DocumentMut::new(),
-            problem: None,
-        }
+impl<'a> Settings<'a> {
+    /// The settings stored in `config`.
+    pub fn of(config: &'a Config) -> Settings<'a> {
+        Settings { config }
     }
 
-    /// Settings stored at `path` (usually [`shade_fs::AppDirs::settings_file`]).
-    ///
-    /// A missing file means every key is at its default; it is created on the first change.
-    /// A file that is not valid TOML loads as defaults with a [`Settings::problem`], and is
-    /// never overwritten. Fails only when the file exists and cannot be read.
-    pub fn open(path: impl Into<PathBuf>) -> Result<Settings> {
-        let path = path.into();
-        let (doc, problem) = match load(&path)? {
-            (_, Ok(doc)) => (doc, None),
-            (_, Err(e)) => (DocumentMut::new(), Some(e.message)),
-        };
-        Ok(Settings {
-            path: Some(path),
-            doc,
-            problem,
-        })
-    }
-
-    /// The file behind these settings, if any.
-    pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
-    }
-
-    /// Why the file could not be used, when it is not valid TOML.
-    pub fn problem(&self) -> Option<&str> {
-        self.problem.as_deref()
+    /// Why the config file cannot be used, when it cannot.
+    pub fn problem(&self) -> Option<&'a str> {
+        self.config.problem()
     }
 
     /// The current value of `key`: what is stored, or the default.
     pub fn get(&self, key: &str) -> Result<Value> {
         let spec = spec(key)?;
-        Ok(self.stored(spec).unwrap_or_else(|| spec.default.to_json()))
+        Ok(current(self.section(), spec))
     }
 
     /// `{ key, value, default, is_default, accepts }` for `key`.
     pub fn entry(&self, key: &str) -> Result<Value> {
         let spec = spec(key)?;
-        let stored = self.stored(spec);
+        let stored = stored_in(self.section(), spec);
         let default = spec.default.to_json();
         Ok(json!({
             "key": spec.key,
@@ -342,6 +301,28 @@ impl Settings {
         }))
     }
 
+    fn section(&self) -> Option<&'a Map<String, Value>> {
+        self.config.section(SECTION).and_then(Value::as_object)
+    }
+}
+
+/// Write access to the settings in a [`Config`]. Each change saves at once.
+#[derive(Debug)]
+pub struct SettingsMut<'a> {
+    config: &'a mut Config,
+}
+
+impl<'a> SettingsMut<'a> {
+    /// The settings stored in `config`, to change.
+    pub fn of(config: &'a mut Config) -> SettingsMut<'a> {
+        SettingsMut { config }
+    }
+
+    /// Read access.
+    pub fn read(&self) -> Settings<'_> {
+        Settings::of(self.config)
+    }
+
     /// Stores `value` for `key` and saves. Returns the value it replaced.
     ///
     /// Bad values fail with `bad_params` and unknown keys with `not_found`, and nothing
@@ -349,165 +330,114 @@ impl Settings {
     pub fn set(&mut self, key: &str, value: &Value) -> Result<Value> {
         let spec = spec(key)?;
         let new = spec.check(value)?;
-        self.edit(|doc| {
-            let previous = current(doc, spec);
-            insert(doc, spec.key, new)?;
+        self.config.edit_section(SECTION, |section| {
+            let previous = current(Some(section), spec);
+            insert(section, spec.key, new)?;
             Ok(previous)
         })
     }
 
-    /// Removes `key` from the file so it reads as its default, and saves. Returns the value it
-    /// had.
+    /// Removes `key` so it reads as its default, and saves. Returns the value it had.
     pub fn reset(&mut self, key: &str) -> Result<Value> {
         let spec = spec(key)?;
-        self.edit(|doc| {
-            let previous = current(doc, spec);
-            remove(doc, spec.key)?;
+        self.config.edit_section(SECTION, |section| {
+            let previous = current(Some(section), spec);
+            remove(section, spec.key)?;
             Ok(previous)
         })
     }
-
-    fn stored(&self, spec: &KeySpec) -> Option<Value> {
-        stored_in(&self.doc, spec)
-    }
-
-    /// Re-reads the file, applies `change` to what is on disk now and writes it back with the
-    /// version read.
-    fn edit<T>(&mut self, change: impl FnOnce(&mut DocumentMut) -> Result<T>) -> Result<T> {
-        let Some(path) = self.path.clone() else {
-            return change(&mut self.doc);
-        };
-        let (version, doc) = load(&path)?;
-        let mut doc = doc.map_err(|e| {
-            Error::new(
-                ErrorCode::Io,
-                format!("{}; fix or move it, Shade will not overwrite it", e.message),
-            )
-        })?;
-        let out = change(&mut doc)?;
-        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            shade_fs::create_dir_all(dir)?;
-        }
-        shade_fs::write(&path, doc.to_string().as_bytes(), &version)?;
-        self.doc = doc;
-        self.problem = None;
-        Ok(out)
-    }
 }
 
-fn stored_in(doc: &DocumentMut, spec: &KeySpec) -> Option<Value> {
-    lookup(doc.as_table(), spec.key).and_then(|item| spec.read_stored(item))
+fn stored_in(section: Option<&Map<String, Value>>, spec: &KeySpec) -> Option<Value> {
+    lookup(section?, spec.key).and_then(|value| spec.read_stored(value))
 }
 
-/// The value `spec` has in `doc`: what is stored, or the default.
-fn current(doc: &DocumentMut, spec: &KeySpec) -> Value {
-    stored_in(doc, spec).unwrap_or_else(|| spec.default.to_json())
+/// The value `spec` has in `section`: what is stored, or the default.
+fn current(section: Option<&Map<String, Value>>, spec: &KeySpec) -> Value {
+    stored_in(section, spec).unwrap_or_else(|| spec.default.to_json())
 }
 
-/// Refuses to replace or remove a table at a setting's key: it may hold keys Shade does not
+/// Refuses to replace or remove an object at a setting's key: it may hold keys Shade does not
 /// know.
-fn not_a_table(item: Option<&Item>, key: &str) -> Result<()> {
-    match item {
-        Some(item) if item.is_table_like() || item.is_array_of_tables() => Err(Error::new(
+fn not_an_object(value: Option<&Value>, key: &str) -> Result<()> {
+    match value {
+        Some(Value::Object(_)) => Err(Error::new(
             ErrorCode::Io,
-            format!("the settings file has a table at `{key}`, not a value; not changing it"),
+            format!("the config file has an object at `{key}`, not a value; not changing it"),
         )),
         _ => Ok(()),
     }
 }
 
-/// Reads and parses `path`. The outer error is an unreadable file; the inner one is a file
-/// that is not valid TOML.
-fn load(path: &Path) -> Result<(Version, Result<DocumentMut>)> {
-    let contents = match shade_fs::read_limited(path, MAX_FILE_BYTES) {
-        Ok(contents) => contents,
-        Err(e) if e.code == ErrorCode::NotFound => {
-            return Ok((Version::Absent, Ok(DocumentMut::new())));
-        }
-        // Too large: treat it like any file Shade cannot use, and never overwrite it.
-        Err(e) if e.code == ErrorCode::BadParams => {
-            let version = shade_fs::version(path)?;
-            return Ok((version, Err(Error::new(ErrorCode::Io, e.message))));
-        }
-        Err(e) => return Err(e),
-    };
-    let parsed = std::str::from_utf8(&contents.bytes)
-        .map_err(|e| e.to_string())
-        .and_then(|text| text.parse::<DocumentMut>().map_err(|e| e.to_string()))
-        .map_err(|e| {
-            Error::new(
-                ErrorCode::Io,
-                format!("{} is not valid TOML: {}", path.display(), e.trim()),
-            )
-        });
-    Ok((contents.version, parsed))
-}
-
-fn lookup<'a>(root: &'a Table, key: &str) -> Option<&'a Item> {
+fn lookup<'a>(section: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     let mut parts = key.split('.');
-    let mut item = root.get(parts.next()?)?;
+    let mut value = section.get(parts.next()?)?;
     for part in parts {
-        item = item.as_table_like()?.get(part)?;
+        value = value.as_object()?.get(part)?;
     }
-    Some(item)
+    Some(value)
 }
 
-/// Sets `key` (dotted) to `value`, making tables on the way. Fails, changing nothing that
-/// matters, when a part of the path already holds a value that is not a table.
-fn insert(doc: &mut DocumentMut, key: &str, value: toml_edit::Value) -> Result<()> {
+/// Sets `key` (dotted) to `value`, making objects on the way. Fails, changing nothing, when a
+/// part of the path already holds something that is not an object.
+fn insert(section: &mut Map<String, Value>, key: &str, value: Value) -> Result<()> {
     let parts: Vec<&str> = key.split('.').collect();
     let Some((last, path)) = parts.split_last() else {
         return Err(Error::internal("empty settings key"));
     };
-    let mut table: &mut dyn TableLike = doc.as_table_mut();
+    // Check the whole path first so a failure leaves no empty objects behind.
+    let mut at: Option<&Map<String, Value>> = Some(&*section);
     for (i, part) in path.iter().enumerate() {
-        if table.get(part).is_none() {
-            let mut t = Table::new();
-            t.set_implicit(true);
-            table.insert(part, Item::Table(t));
-        }
-        table = table
-            .get_mut(part)
-            .and_then(Item::as_table_like_mut)
-            .ok_or_else(|| {
+        match at.and_then(|m| m.get(*part)) {
+            None => at = None,
+            Some(Value::Object(m)) => at = Some(m),
+            Some(_) => {
                 let at = parts.get(..=i).unwrap_or_default().join(".");
-                Error::new(
+                return Err(Error::new(
                     ErrorCode::Io,
                     format!(
-                        "the settings file has a value at `{at}`, not a table; cannot set `{key}`"
+                        "the config file has a value at `settings.{at}`, not an object; \
+                         cannot set `{key}`"
                     ),
-                )
-            })?;
-    }
-    not_a_table(table.get(last), key)?;
-    match table.get_mut(last) {
-        // Keep the decor (comments, spacing) of a value that is already there.
-        Some(Item::Value(old)) => {
-            let decor = old.decor().clone();
-            *old = value;
-            *old.decor_mut() = decor;
+                ));
+            }
         }
-        _ => {
-            table.insert(last, Item::Value(value));
+    }
+    not_an_object(at.and_then(|m| m.get(*last)), key)?;
+    let mut map = section;
+    for part in path {
+        let entry = map
+            .entry(*part)
+            .or_insert_with(|| Value::Object(Map::new()));
+        map = entry
+            .as_object_mut()
+            .ok_or_else(|| Error::internal("settings path changed while setting"))?;
+    }
+    match map.get_mut(*last) {
+        // Replace in place so the key keeps its position.
+        Some(old) => *old = value,
+        None => {
+            map.insert((*last).to_owned(), value);
         }
     }
     Ok(())
 }
 
-fn remove(doc: &mut DocumentMut, key: &str) -> Result<()> {
+fn remove(section: &mut Map<String, Value>, key: &str) -> Result<()> {
     let parts: Vec<&str> = key.split('.').collect();
     let Some((last, path)) = parts.split_last() else {
         return Ok(());
     };
-    let mut table: &mut dyn TableLike = doc.as_table_mut();
+    let mut map = section;
     for part in path {
-        match table.get_mut(part).and_then(Item::as_table_like_mut) {
-            Some(t) => table = t,
+        match map.get_mut(*part).and_then(Value::as_object_mut) {
+            Some(m) => map = m,
             None => return Ok(()),
         }
     }
-    not_a_table(table.get(last), key)?;
-    table.remove(last);
+    not_an_object(map.get(*last), key)?;
+    // `shift_remove` keeps the order of the keys that remain.
+    map.shift_remove(*last);
     Ok(())
 }
 
@@ -515,11 +445,30 @@ fn remove(doc: &mut DocumentMut, key: &str) -> Result<()> {
 mod tests {
     use super::*;
     use shade_fs::testing::TempDir;
+    use std::path::{Path, PathBuf};
 
     fn temp() -> (TempDir, PathBuf) {
         let dir = TempDir::new("m1.9-settings").unwrap();
-        let path = dir.path().join("config").join("settings.toml");
+        let path = dir.path().join("config").join("shade.json");
         (dir, path)
+    }
+
+    /// The config at `path`, opened fresh as a new session would.
+    fn open(path: &Path) -> Config {
+        Config::open(path).unwrap()
+    }
+
+    fn get(config: &Config, key: &str) -> Value {
+        Settings::of(config).get(key).unwrap()
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn on_disk(path: &Path) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
     #[test]
@@ -538,7 +487,8 @@ mod tests {
 
     #[test]
     fn every_key_reads_its_default_when_nothing_is_stored() {
-        let s = Settings::in_memory();
+        let c = Config::in_memory();
+        let s = Settings::of(&c);
         for spec in KEYS {
             assert_eq!(s.get(spec.key).unwrap(), spec.default.to_json());
             assert_eq!(s.entry(spec.key).unwrap()["is_default"], true);
@@ -549,10 +499,11 @@ mod tests {
 
     #[test]
     fn unknown_keys_are_not_found_and_name_the_area() {
-        let mut s = Settings::in_memory();
-        let err = s.get("general.nope").unwrap_err();
+        let mut c = Config::in_memory();
+        let err = Settings::of(&c).get("general.nope").unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
         assert!(err.message.contains("`general.tray`"), "{}", err.message);
+        let mut s = SettingsMut::of(&mut c);
         assert_eq!(
             s.set("zzz", &json!(1)).unwrap_err().code,
             ErrorCode::NotFound
@@ -562,10 +513,12 @@ mod tests {
 
     #[test]
     fn bad_values_are_rejected_and_change_nothing() {
-        let mut s = Settings::in_memory();
+        let mut c = Config::in_memory();
+        let mut s = SettingsMut::of(&mut c);
         let cases = [
             ("general.tray", json!("yes")),
             ("general.tray", json!(null)),
+            ("general.tray", json!(1)),
             ("general.style", json!("purple")),
             ("general.style", json!(1)),
             ("snap.upload_command", json!("a\nb")),
@@ -573,6 +526,7 @@ mod tests {
             ("ruler.thickness", json!(15)),
             ("ruler.thickness", json!(257)),
             ("ruler.thickness", json!(40.5)),
+            ("ruler.thickness", json!("40")),
             ("ruler.length", json!(u64::MAX)),
             ("pick.starred_formats", json!(["hex", "hex"])),
             ("pick.starred_formats", json!(["hex", "rgb", "hsl", "hsv"])),
@@ -583,8 +537,12 @@ mod tests {
             let err = s.set(key, &value).unwrap_err();
             assert_eq!(err.code, ErrorCode::BadParams, "{key} = {value}");
             assert!(err.message.contains(key), "{}", err.message);
-            assert_eq!(s.get(key).unwrap(), spec(key).unwrap().default.to_json());
+            assert_eq!(
+                s.read().get(key).unwrap(),
+                spec(key).unwrap().default.to_json()
+            );
         }
+        assert!(c.section(SECTION).is_none());
     }
 
     #[test]
@@ -599,11 +557,12 @@ mod tests {
             let format = Format::from_id(id).unwrap();
             assert_eq!(serde_json::to_value(format).unwrap(), json!(id));
         }
-        let mut s = Settings::in_memory();
+        let mut c = Config::in_memory();
+        let mut s = SettingsMut::of(&mut c);
         s.set("pick.starred_formats", &json!(["rgb_percent", "rgb_unit"]))
             .unwrap();
         assert_eq!(
-            s.get("pick.starred_formats").unwrap(),
+            s.read().get("pick.starred_formats").unwrap(),
             json!(["rgb_percent", "rgb_unit"])
         );
         for old in ["rgb-percent", "rgb-float"] {
@@ -615,28 +574,29 @@ mod tests {
     #[test]
     fn stored_pre_release_format_ids_read_as_the_default() {
         let (_dir, path) = temp();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
+        write(
             &path,
-            "[pick]\nstarred_formats = [\"hex\", \"rgb-percent\"]\n",
-        )
-        .unwrap();
-        let s = Settings::open(&path).unwrap();
+            r#"{"settings": {"pick": {"starred_formats": ["hex", "rgb-percent"]}}}"#,
+        );
         assert_eq!(
-            s.get("pick.starred_formats").unwrap(),
+            get(&open(&path), "pick.starred_formats"),
             json!(["hex", "rgb", "hsl"])
         );
     }
 
     #[test]
     fn set_returns_the_previous_value_and_reset_restores_the_default() {
-        let mut s = Settings::in_memory();
+        let mut c = Config::in_memory();
+        let mut s = SettingsMut::of(&mut c);
         assert_eq!(s.set("general.style", &json!("dark")).unwrap(), "system");
-        assert_eq!(s.get("general.style").unwrap(), "dark");
-        assert_eq!(s.entry("general.style").unwrap()["is_default"], false);
+        assert_eq!(s.read().get("general.style").unwrap(), "dark");
+        assert_eq!(
+            s.read().entry("general.style").unwrap()["is_default"],
+            false
+        );
         assert_eq!(s.set("general.style", &json!("light")).unwrap(), "dark");
         assert_eq!(s.reset("general.style").unwrap(), "light");
-        assert_eq!(s.get("general.style").unwrap(), "system");
+        assert_eq!(s.read().get("general.style").unwrap(), "system");
         // Resetting a key that is not stored is fine.
         assert_eq!(s.reset("general.style").unwrap(), "system");
     }
@@ -644,101 +604,173 @@ mod tests {
     #[test]
     fn changes_persist_across_opens() {
         let (_dir, path) = temp();
-        let mut s = Settings::open(&path).unwrap();
+        let mut c = open(&path);
         assert!(!path.exists(), "opening must not create the file");
+        let mut s = SettingsMut::of(&mut c);
         s.set("snap.close_behaviour", &json!("close")).unwrap();
         s.set("pick.starred_formats", &json!(["oklch"])).unwrap();
         s.set("ruler.length", &json!(1200)).unwrap();
         s.set("general.tray", &json!(false)).unwrap();
+        s.set("snap.after_capture.save", &json!(true)).unwrap();
 
-        let again = Settings::open(&path).unwrap();
-        assert_eq!(again.get("snap.close_behaviour").unwrap(), "close");
-        assert_eq!(again.get("pick.starred_formats").unwrap(), json!(["oklch"]));
-        assert_eq!(again.get("ruler.length").unwrap(), 1200);
-        assert_eq!(again.get("general.tray").unwrap(), false);
+        let mut again = open(&path);
+        assert_eq!(get(&again, "snap.close_behaviour"), "close");
+        assert_eq!(get(&again, "pick.starred_formats"), json!(["oklch"]));
+        assert_eq!(get(&again, "ruler.length"), 1200);
+        assert_eq!(get(&again, "general.tray"), false);
+        assert_eq!(get(&again, "snap.after_capture.save"), true);
 
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("[snap]"), "{text}");
-        assert!(text.contains("close_behaviour = \"close\""), "{text}");
-
-        let mut again = again;
-        again.reset("ruler.length").unwrap();
         assert_eq!(
-            Settings::open(&path).unwrap().get("ruler.length").unwrap(),
-            600
+            on_disk(&path),
+            json!({
+                "version": 1,
+                "settings": {
+                    "snap": {"close_behaviour": "close", "after_capture": {"save": true}},
+                    "pick": {"starred_formats": ["oklch"]},
+                    "ruler": {"length": 1200},
+                    "general": {"tray": false},
+                },
+            })
         );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("\n      \"close_behaviour\": \"close\",\n"),
+            "{text}"
+        );
+        assert!(text.ends_with("}\n"), "{text}");
+
+        SettingsMut::of(&mut again).reset("ruler.length").unwrap();
+        assert_eq!(get(&open(&path), "ruler.length"), 600);
     }
 
     #[test]
-    fn unknown_keys_comments_and_layout_survive_a_save() {
+    fn unknown_keys_and_their_order_survive_a_save() {
         let (_dir, path) = temp();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let original = "\
-# my settings
-future = { mode = 3 }
+        let original = r#"{
+  "future": {"mode": 3},
+  "settings": {
+    "general": {"style": "dark", "from_newer_shade": [1, 2.5, "x", null]},
+    "snap": {"after_capture": {"copy": false, "flash": true}},
+    "plugin": {"z": 1, "a": 2}
+  },
+  "version": 1
+}"#;
+        write(&path, original);
+        let mut c = open(&path);
+        assert_eq!(get(&c, "general.style"), "dark");
+        assert_eq!(get(&c, "snap.after_capture.copy"), false);
 
-[general]
-style = \"dark\" # I like it dark
-from_newer_shade = [1, 2]
-
-[snap.after_capture]
-copy = false
-";
-        std::fs::write(&path, original).unwrap();
-        let mut s = Settings::open(&path).unwrap();
-        assert_eq!(s.get("general.style").unwrap(), "dark");
-        assert_eq!(s.get("snap.after_capture.copy").unwrap(), false);
-
+        let mut s = SettingsMut::of(&mut c);
         s.set("general.style", &json!("light")).unwrap();
         s.set("snap.after_capture.save", &json!(true)).unwrap();
         s.reset("snap.after_capture.copy").unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("# my settings"), "{text}");
-        assert!(text.contains("future = { mode = 3 }"), "{text}");
-        assert!(
-            text.contains("style = \"light\" # I like it dark"),
-            "{text}"
+        let back = on_disk(&path);
+        assert_eq!(
+            back,
+            json!({
+                "future": {"mode": 3},
+                "settings": {
+                    "general": {"style": "light", "from_newer_shade": [1, 2.5, "x", null]},
+                    "snap": {"after_capture": {"flash": true, "save": true}},
+                    "plugin": {"z": 1, "a": 2},
+                },
+                "version": 1,
+            })
         );
-        assert!(text.contains("from_newer_shade = [1, 2]"), "{text}");
-        assert!(text.contains("save = true"), "{text}");
-        assert!(!text.contains("copy = false"), "{text}");
+        let keys = |v: &Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
+        assert_eq!(keys(&back), ["future", "settings", "version"]);
+        assert_eq!(keys(&back["settings"]), ["general", "snap", "plugin"]);
+        assert_eq!(
+            keys(&back["settings"]["general"]),
+            ["style", "from_newer_shade"]
+        );
+        assert_eq!(keys(&back["settings"]["plugin"]), ["z", "a"]);
+    }
+
+    #[test]
+    fn a_sibling_section_written_by_another_writer_survives_a_settings_change() {
+        let (_dir, path) = temp();
+        let mut mine = open(&path);
+        SettingsMut::of(&mut mine)
+            .set("general.tray", &json!(false))
+            .unwrap();
+        // The palette store, in another process, adds its section after this session read.
+        let mut theirs = open(&path);
+        theirs
+            .edit_section("palettes", |p| {
+                p.insert("Brand".into(), json!({"colors": ["#3584e4", "#e01b24"]}));
+                Ok(())
+            })
+            .unwrap();
+        SettingsMut::of(&mut mine)
+            .set("general.style", &json!("dark"))
+            .unwrap();
+        let back = on_disk(&path);
+        assert_eq!(
+            back["palettes"],
+            json!({"Brand": {"colors": ["#3584e4", "#e01b24"]}})
+        );
+        assert_eq!(
+            back["settings"]["general"],
+            json!({"tray": false, "style": "dark"})
+        );
     }
 
     #[test]
     fn stored_values_of_the_wrong_type_read_as_defaults() {
         let (_dir, path) = temp();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
+        write(
             &path,
-            "[general]\ntray = \"yes\"\nstyle = \"purple\"\n[ruler]\nthickness = 9000\n\
-             [pick]\nstarred_formats = [\"hex\", 3]\n",
-        )
-        .unwrap();
-        let mut s = Settings::open(&path).unwrap();
-        assert_eq!(s.get("general.tray").unwrap(), true);
-        assert_eq!(s.get("general.style").unwrap(), "system");
-        assert_eq!(s.get("ruler.thickness").unwrap(), 40);
+            r#"{"settings": {"general": {"tray": "yes", "style": "purple"},
+                "ruler": {"thickness": 9000, "length": 600.5},
+                "pick": {"starred_formats": ["hex", 3]}}}"#,
+        );
+        let mut c = open(&path);
+        assert_eq!(get(&c, "general.tray"), true);
+        assert_eq!(get(&c, "general.style"), "system");
+        assert_eq!(get(&c, "ruler.thickness"), 40);
+        assert_eq!(get(&c, "ruler.length"), 600);
         assert_eq!(
-            s.get("pick.starred_formats").unwrap(),
+            get(&c, "pick.starred_formats"),
             json!(["hex", "rgb", "hsl"])
         );
         // A set replaces the bad value.
-        s.set("general.tray", &json!(false)).unwrap();
+        SettingsMut::of(&mut c)
+            .set("general.tray", &json!(false))
+            .unwrap();
+        assert_eq!(get(&open(&path), "general.tray"), false);
+    }
+
+    #[test]
+    fn a_settings_section_that_is_not_an_object_reads_as_defaults_and_is_kept() {
+        let (_dir, path) = temp();
+        write(&path, r#"{"settings": [1, 2]}"#);
+        let mut c = open(&path);
+        assert_eq!(get(&c, "general.style"), "system");
+        let err = SettingsMut::of(&mut c)
+            .set("general.style", &json!("dark"))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Io);
         assert_eq!(
-            Settings::open(&path).unwrap().get("general.tray").unwrap(),
-            false
+            std::fs::read_to_string(&path).unwrap(),
+            r#"{"settings": [1, 2]}"#
         );
     }
 
     #[test]
     fn an_invalid_file_loads_as_defaults_and_is_never_overwritten() {
         let (_dir, path) = temp();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let broken = "[general\nstyle = ";
-        std::fs::write(&path, broken).unwrap();
-        let mut s = Settings::open(&path).unwrap();
-        assert!(s.problem().unwrap().contains("not valid TOML"));
-        assert_eq!(s.get("general.style").unwrap(), "system");
+        let broken = "{\"settings\": {\"general\": {\"style\": ";
+        write(&path, broken);
+        let mut c = open(&path);
+        assert!(
+            Settings::of(&c)
+                .problem()
+                .unwrap()
+                .contains("not valid JSON")
+        );
+        assert_eq!(get(&c, "general.style"), "system");
+        let mut s = SettingsMut::of(&mut c);
         let err = s.set("general.style", &json!("dark")).unwrap_err();
         assert_eq!(err.code, ErrorCode::Io);
         assert!(
@@ -750,87 +782,92 @@ copy = false
         assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
 
         std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
-        assert!(Settings::open(&path).unwrap().problem().is_some());
+        assert!(Settings::of(&open(&path)).problem().is_some());
     }
 
     #[test]
     fn an_edit_made_on_disk_meanwhile_is_kept() {
         let (_dir, path) = temp();
-        let mut s = Settings::open(&path).unwrap();
-        s.set("general.tray", &json!(false)).unwrap();
+        let mut c = open(&path);
+        SettingsMut::of(&mut c)
+            .set("general.tray", &json!(false))
+            .unwrap();
         // Another process (or a person) edits the file after this session read it.
-        let mut text = std::fs::read_to_string(&path).unwrap();
-        text.push_str("\n[ruler]\nthickness = 80\n");
-        std::fs::write(&path, text).unwrap();
-        s.set("general.autostart", &json!(true)).unwrap();
-        assert_eq!(s.get("ruler.thickness").unwrap(), 80);
-        let again = Settings::open(&path).unwrap();
-        assert_eq!(again.get("ruler.thickness").unwrap(), 80);
-        assert_eq!(again.get("general.autostart").unwrap(), true);
-        assert_eq!(again.get("general.tray").unwrap(), false);
+        let mut doc = on_disk(&path);
+        doc["settings"]["ruler"] = json!({"thickness": 80});
+        std::fs::write(&path, serde_json::to_string(&doc).unwrap()).unwrap();
+        SettingsMut::of(&mut c)
+            .set("general.autostart", &json!(true))
+            .unwrap();
+        assert_eq!(get(&c, "ruler.thickness"), 80);
+        let again = open(&path);
+        assert_eq!(get(&again, "ruler.thickness"), 80);
+        assert_eq!(get(&again, "general.autostart"), true);
+        assert_eq!(get(&again, "general.tray"), false);
     }
 
     #[test]
     fn previous_is_what_was_on_disk_not_the_cached_value() {
         let (_dir, path) = temp();
-        let mut s = Settings::open(&path).unwrap();
+        let mut c = open(&path);
+        let mut s = SettingsMut::of(&mut c);
         s.set("general.style", &json!("dark")).unwrap();
-        std::fs::write(&path, "[general]\nstyle = \"light\"\n").unwrap();
+        std::fs::write(&path, r#"{"settings": {"general": {"style": "light"}}}"#).unwrap();
         assert_eq!(s.set("general.style", &json!("system")).unwrap(), "light");
-        std::fs::write(&path, "[general]\nstyle = \"dark\"\n").unwrap();
+        std::fs::write(&path, r#"{"settings": {"general": {"style": "dark"}}}"#).unwrap();
         assert_eq!(s.reset("general.style").unwrap(), "dark");
     }
 
     #[test]
-    fn a_table_at_a_settings_key_is_never_replaced_or_removed() {
+    fn an_object_at_a_settings_key_is_never_replaced_or_removed() {
         let (_dir, path) = temp();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        for text in [
-            "[general.style]\nfuture_option = true\n",
-            "general.style = { future_option = true }\n",
-            "[[general.style]]\nfuture_option = true\n",
-        ] {
-            std::fs::write(&path, text).unwrap();
-            let mut s = Settings::open(&path).unwrap();
-            assert_eq!(s.get("general.style").unwrap(), "system");
-            let err = s.set("general.style", &json!("dark")).unwrap_err();
-            assert!(
-                err.message.contains("table at `general.style`"),
-                "{}",
-                err.message
-            );
-            assert_eq!(s.reset("general.style").unwrap_err().code, ErrorCode::Io);
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-        }
+        let text = r#"{"settings": {"general": {"style": {"future_option": true}}}}"#;
+        write(&path, text);
+        let mut c = open(&path);
+        assert_eq!(get(&c, "general.style"), "system");
+        let mut s = SettingsMut::of(&mut c);
+        let err = s.set("general.style", &json!("dark")).unwrap_err();
+        assert!(
+            err.message.contains("object at `general.style`"),
+            "{}",
+            err.message
+        );
+        assert_eq!(s.reset("general.style").unwrap_err().code, ErrorCode::Io);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 
     #[test]
-    fn a_value_where_a_table_belongs_blocks_only_that_key() {
+    fn a_value_where_an_object_belongs_blocks_only_that_key() {
         let (_dir, path) = temp();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "snap = 3\n").unwrap();
-        let mut s = Settings::open(&path).unwrap();
-        assert_eq!(s.get("snap.close_behaviour").unwrap(), "ask");
+        let text = r#"{"settings": {"snap": 3}}"#;
+        write(&path, text);
+        let mut c = open(&path);
+        assert_eq!(get(&c, "snap.close_behaviour"), "ask");
+        let mut s = SettingsMut::of(&mut c);
         let err = s.set("snap.close_behaviour", &json!("close")).unwrap_err();
-        assert!(err.message.contains("`snap`"), "{}", err.message);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "snap = 3\n");
+        assert!(err.message.contains("`settings.snap`"), "{}", err.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        // Resetting under it is a no-op, not an error.
+        assert_eq!(s.reset("snap.close_behaviour").unwrap(), "ask");
         s.set("general.tray", &json!(false)).unwrap();
-        assert!(std::fs::read_to_string(&path).unwrap().contains("snap = 3"));
+        assert_eq!(on_disk(&path)["settings"]["snap"], 3);
     }
 
     #[test]
     fn oversized_files_load_as_defaults_and_are_never_overwritten() {
         let (_dir, path) = temp();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let big = format!(
-            "x = \"{}\"\n",
-            "a".repeat(usize::try_from(MAX_FILE_BYTES).unwrap())
+            "{{\"x\": \"{}\"}}",
+            "a".repeat(usize::try_from(crate::config::MAX_FILE_BYTES).unwrap())
         );
-        std::fs::write(&path, big).unwrap();
-        let mut s = Settings::open(&path).unwrap();
-        assert!(s.problem().unwrap().contains("larger than"));
+        write(&path, &big);
+        let mut c = open(&path);
+        assert!(Settings::of(&c).problem().unwrap().contains("larger than"));
         assert_eq!(
-            s.set("general.tray", &json!(false)).unwrap_err().code,
+            SettingsMut::of(&mut c)
+                .set("general.tray", &json!(false))
+                .unwrap_err()
+                .code,
             ErrorCode::Io
         );
     }

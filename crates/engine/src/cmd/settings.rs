@@ -116,7 +116,7 @@ fn reset(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::Settings;
+    use crate::config::Config;
     use shade_core::ErrorCode;
     use shade_fs::AppDirs;
     use shade_fs::testing::TempDir;
@@ -178,7 +178,7 @@ mod tests {
         let open = || {
             Session::new()
                 .unwrap()
-                .with_settings(Settings::open(dirs.settings_file()).unwrap())
+                .with_config(Config::open_in(&dirs).unwrap())
         };
         let mut first = open();
         first
@@ -211,13 +211,13 @@ mod tests {
     #[test]
     fn get_reports_an_unusable_file() {
         let dir = TempDir::new("m1.9-settings-cmd").unwrap();
-        let path = dir.path().join("settings.toml");
-        std::fs::write(&path, "= broken").unwrap();
+        let path = dir.path().join("shade.json");
+        std::fs::write(&path, "{\"settings\": ").unwrap();
         let mut s = Session::new()
             .unwrap()
-            .with_settings(Settings::open(&path).unwrap());
+            .with_config(Config::open(&path).unwrap());
         let v = s.execute("settings.get", json!({})).unwrap();
-        assert!(v["problem"].as_str().unwrap().contains("not valid TOML"));
+        assert!(v["problem"].as_str().unwrap().contains("not valid JSON"));
         let err = s
             .execute("settings.set", json!({"key": "general.tray", "value": false}))
             .unwrap_err();

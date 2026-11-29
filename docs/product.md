@@ -268,6 +268,7 @@ actions that run `shade snap --area`, `shade pick` and `shade ruler`.
 | 2026-11-29 | Tasks are tracked as GitHub issues on a project board |
 | 2026-11-29 | Tests run locally; GitHub Actions only runs minimal Windows and macOS checks |
 | 2026-11-29 | App id and D-Bus name are `io.github.pkkid.Shade` |
+| 2026-11-29 | Settings and palettes share one JSON file, `~/.config/shade/shade.json` (the platform config dir elsewhere), with rolling backups beside it |
 
 ## 7. Open questions
 

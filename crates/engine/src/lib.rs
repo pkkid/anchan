@@ -7,6 +7,7 @@
 #![warn(missing_docs)]
 
 mod cmd;
+pub mod config;
 pub mod envelope;
 pub mod history;
 pub mod pick;
@@ -15,8 +16,9 @@ pub mod session;
 pub mod settings;
 pub mod spec;
 
+pub use config::Config;
 pub use envelope::{Envelope, Failure};
 pub use registry::Registry;
 pub use session::Session;
-pub use settings::Settings;
+pub use settings::{Settings, SettingsMut};
 pub use spec::{CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, ParamsSpec};
