@@ -25,6 +25,7 @@ pub mod hit;
 pub mod input;
 pub mod snapping;
 pub mod tool;
+pub mod tools;
 
 pub use controller::{Controller, Output};
 pub use display::{DisplayItem, DisplayList};

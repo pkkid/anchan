@@ -170,6 +170,9 @@ pub struct Context<'a> {
     pub view: View,
     /// Text box measurement; [`Estimate`] when the UI has no fonts.
     pub measure: &'a dyn TextMeasure,
+    /// The active tool's style as the settings hold it (`snap.style.<kind>`, also returned by
+    /// `snap.tool.set`), for previews and wheel sizing; `None` uses the built-in style.
+    pub style: Option<&'a Value>,
 }
 
 impl<'a> Context<'a> {
@@ -181,6 +184,15 @@ impl<'a> Context<'a> {
             tool,
             view: View::default(),
             measure: &Estimate,
+            style: None,
+        }
+    }
+
+    /// The same context with the active tool's `style`.
+    pub fn with_style(self, style: &'a Value) -> Context<'a> {
+        Context {
+            style: Some(style),
+            ..self
         }
     }
 
