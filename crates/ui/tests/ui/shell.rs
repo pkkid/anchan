@@ -145,6 +145,55 @@ fn keys_reach_the_command_of_the_focused_context() {
 }
 
 #[test]
+fn a_focused_button_keeps_the_window_context() {
+    let app = app(Scheme::Dark, Tool::Pick);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let before = pick_hex(&app);
+    let _ = app
+        .borrow_mut()
+        .run("pick.set", json!({ "value": "#00ff00" }));
+    ui.get("Pick color").unwrap().focus();
+    ui.run().unwrap();
+    ui.press_key(Modifiers::CTRL, Key::Z).unwrap();
+    assert!(sent(&app, "pick.undo", None), "not routed to text_input");
+    assert_eq!(pick_hex(&app), before);
+}
+
+#[test]
+fn an_image_paste_reaches_the_paste_key() {
+    let app = app(Scheme::Dark, Tool::Snap);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    // egui-winit turns Ctrl+V with only an image on the clipboard into PasteImage.
+    let image = egui::ColorImage::new([1, 1], vec![egui::Color32::RED]);
+    ui.harness()
+        .event(egui::Event::PasteImage(std::sync::Arc::new(image)));
+    ui.run().unwrap();
+    assert!(sent(&app, "snap.paste", None));
+}
+
+#[test]
+fn toasts_and_busy_show_in_the_mini_picker_when_it_is_alone() {
+    let app = app(Scheme::Dark, Tool::PickMini);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    assert!(!app.borrow().is_open(Window::Main));
+    let _ = app.borrow_mut().run("pick.sample", json!({}));
+    ui.step();
+    assert!(
+        ui.has("Pick color…"),
+        "the busy pill shows outside the shell"
+    );
+    ui.run().unwrap();
+    let title = app
+        .borrow()
+        .dispatcher()
+        .toasts()
+        .current()
+        .map(|t| t.title.clone())
+        .expect("a toast");
+    assert!(ui.has(&title), "the toast shows in the mini picker");
+}
+
+#[test]
 fn closing_the_last_window_requests_quit() {
     let app = app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&app, Scheme::Dark, WIDE);

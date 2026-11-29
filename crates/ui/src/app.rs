@@ -243,8 +243,9 @@ impl ShadeApp {
 
         self.apply_requests(&ctx);
         self.sync_root(&ctx);
-        let tokens = self.tokens;
-        let _ = self.dispatch.show_toasts(&tokens, ui);
+        if self.overlay_host() == Some(Window::Main) {
+            overlays(&mut self.dispatch, &self.tokens, false, ui);
+        }
         if self.dispatch.busy().is_some() {
             ctx.request_repaint();
         }
@@ -256,6 +257,14 @@ impl ShadeApp {
             self.quitting = true;
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
         }
+    }
+
+    /// The window that shows toasts and, outside the shell, the busy state: the main window
+    /// when open, else the first open one of the mini picker, the ruler and the loupe.
+    fn overlay_host(&self) -> Option<Window> {
+        [Window::Main, Window::Mini, Window::Ruler, Window::Loupe]
+            .into_iter()
+            .find(|w| self.is_open(*w))
     }
 
     /// Shows or hides the root viewport to match the main window. A hidden root keeps
@@ -312,6 +321,7 @@ impl ShadeApp {
         if !self.mini {
             return;
         }
+        let host = self.overlay_host();
         let builder = ViewportBuilder::default()
             .with_title("Pick")
             .with_app_id(APP_ID)
@@ -324,6 +334,9 @@ impl ShadeApp {
             keys::handle(&vctx, &self.keymap, Context::Pick, &mut cx);
             let rect = ui.max_rect();
             let button = mini::show(ui, rect, &mut cx, &mut self.mini_state, &self.layout);
+            if host == Some(Window::Mini) {
+                overlays(&mut self.dispatch, &self.tokens, true, ui);
+            }
             button == Some(WindowButton::Close) || close_requested(&vctx)
         });
         if closed {
@@ -335,6 +348,7 @@ impl ShadeApp {
         if !self.ruler {
             return;
         }
+        let host = self.overlay_host();
         let builder = ViewportBuilder::default()
             .with_title("Ruler")
             .with_app_id(APP_ID)
@@ -346,6 +360,9 @@ impl ShadeApp {
             keys::handle(&vctx, &self.keymap, Context::Ruler, &mut cx);
             let rect = ui.max_rect();
             ruler::show(ui, rect, &mut cx);
+            if host == Some(Window::Ruler) {
+                overlays(&mut self.dispatch, &self.tokens, true, ui);
+            }
             close_requested(&vctx)
         });
         if closed {
@@ -357,6 +374,7 @@ impl ShadeApp {
         if self.session.loupe().is_none() {
             return;
         }
+        let host = self.overlay_host();
         let builder = ViewportBuilder::default()
             .with_title("Pick color")
             .with_app_id(APP_ID)
@@ -368,6 +386,9 @@ impl ShadeApp {
             keys::handle(&vctx, &self.keymap, Context::Loupe, &mut cx);
             let rect = ui.max_rect();
             loupe::show(ui, rect, &mut cx);
+            if host == Some(Window::Loupe) {
+                overlays(&mut self.dispatch, &self.tokens, true, ui);
+            }
             close_requested(&vctx)
         });
         if closed {
@@ -387,6 +408,39 @@ impl eframe::App for ShadeApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.frame(ui);
     }
+}
+
+/// Toasts over `ui`'s window, and a busy pill when `busy_pill` (the shell's header, which
+/// shows the busy state itself, is not in this window).
+fn overlays(dispatch: &mut Dispatcher, tokens: &Tokens, busy_pill: bool, ui: &mut Ui) {
+    if busy_pill && let Some(label) = dispatch.busy() {
+        // Drawn in place, not in an Area: a new Area stays invisible for its first frame, and
+        // the busy state may only last one.
+        let text = format!("{label}…");
+        let g = tokens.spacing.grid;
+        let top = ui.max_rect();
+        let rect = egui::Rect::from_min_max(
+            top.min + egui::vec2(0.0, 3.0 * g),
+            egui::pos2(top.max.x, top.min.y + 3.0 * g + 12.0 * g),
+        );
+        let mut pill = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Center)),
+        );
+        egui::Frame::new()
+            .fill(tokens.colors.popover_bg)
+            .corner_radius(tokens.radii.window)
+            .shadow(tokens.shadows.large)
+            .inner_margin(2.0 * g)
+            .show(&mut pill, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new());
+                    ui.label(text);
+                });
+            });
+    }
+    let _ = dispatch.show_toasts(tokens, ui);
 }
 
 /// The desktop app id (Wayland) of every Shade window.

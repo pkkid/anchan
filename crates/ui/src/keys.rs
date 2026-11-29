@@ -42,9 +42,10 @@ fn key_name(key: Key) -> &'static str {
     }
 }
 
-/// The context keys resolve in: `text_input` while a text field has focus, else `window`.
+/// The context keys resolve in: `text_input` while a text field has focus, else `window`. A
+/// focused button or slider keeps the window's context.
 pub fn focus_context(ctx: &egui::Context, window: Context) -> Context {
-    if ctx.egui_wants_keyboard_input() {
+    if ctx.text_edit_focused() {
         Context::TextInput
     } else {
         window
@@ -52,7 +53,8 @@ pub fn focus_context(ctx: &egui::Context, window: Context) -> Context {
 }
 
 /// The accelerator of one input event, when it is a key press. egui turns Ctrl+C, Ctrl+X and
-/// Ctrl+V into clipboard events, so those map back to their keys.
+/// Ctrl+V into clipboard events (an image on the clipboard pastes as `PasteImage`), so those
+/// map back to their keys. Inside a text field they resolve to nothing and reach the field.
 fn event_accel(event: &Event) -> Option<String> {
     match event {
         Event::Key {
@@ -63,7 +65,7 @@ fn event_accel(event: &Event) -> Option<String> {
         } => Some(accel(*key, *modifiers)),
         Event::Copy => Some("Ctrl+C".into()),
         Event::Cut => Some("Ctrl+X".into()),
-        Event::Paste(_) => Some("Ctrl+V".into()),
+        Event::Paste(_) | Event::PasteImage(_) => Some("Ctrl+V".into()),
         _ => None,
     }
 }
