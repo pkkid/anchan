@@ -13,6 +13,7 @@ publish = false
 # Shared versions, for internal crates and third-party ones. Add an entry when a crate first
 # uses it (Cargo warns on unused entries); crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
+shade-core = { path = "crates/core" }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

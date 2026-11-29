@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.pkkid.Shade</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Shade</name>
+  <summary>Mark up screenshots, pick colors and measure pixels</summary>
+  <developer id="io.github.pkkid">
+    <name>Michael Shepanski</name>
+  </developer>
+  <description>
+    <p>Shade bundles three small desktop tools that each open on their own, fast, from a
+      keyboard shortcut or the tray.</p>
+    <ul>
+      <li>Snap: take a screenshot, mark it up, frame it, and copy or save it.</li>
+      <li>Pick: pick a color from anywhere on screen, adjust it, and keep it in palettes.</li>
+      <li>Ruler: a pixel ruler that floats over everything, in any color.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.pkkid.Shade.desktop</launchable>
+  <url type="homepage">https://github.com/pkkid/shade</url>
+  <url type="bugtracker">https://github.com/pkkid/shade/issues</url>
+  <url type="vcs-browser">https://github.com/pkkid/shade</url>
+  <provides>
+    <binary>shade</binary>
+  </provides>
+  <categories>
+    <category>Graphics</category>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-11-29">
+      <description>
+        <p>Development snapshot.</p>
+      </description>
+    </release>
+  </releases>
+</component>

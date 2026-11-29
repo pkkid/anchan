@@ -16,7 +16,13 @@ fn version_flag_prints_version() -> TestResult {
     let out = shade(&["--version"])?;
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout)?;
-    assert_eq!(stdout, format!("shade {}\n", env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        stdout,
+        format!(
+            "shade {} (io.github.pkkid.Shade)\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
     Ok(())
 }
 

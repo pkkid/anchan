@@ -243,7 +243,11 @@ Packaging:
 - **Windows:** MSI plus a portable zip.
 - **macOS:** a notarized dmg.
 
-App id: `io.github.pkkid.Shade` (to confirm).
+App id: `io.github.pkkid.Shade`. The same string is the D-Bus name (object path
+`/io/github/pkkid/Shade`), the desktop entry and AppStream id, the Flatpak id and the icon name.
+It lives in `shade_core::app`, and the Linux desktop entry, AppStream metainfo and icon are in
+`packaging/linux/`. The desktop entry offers Capture Area, Pick a Color and Show Ruler as
+actions that run `shade snap --area`, `shade pick` and `shade ruler`.
 
 ## 6. Decisions so far
 
@@ -263,6 +267,7 @@ App id: `io.github.pkkid.Shade` (to confirm).
 | 2026-11-29 | The app is Shade; Snap, Pick and Ruler are its tools |
 | 2026-11-29 | Tasks are tracked as GitHub issues on a project board |
 | 2026-11-29 | Tests run locally; GitHub Actions only runs minimal Windows and macOS checks |
+| 2026-11-29 | App id and D-Bus name are `io.github.pkkid.Shade` |
 
 ## 7. Open questions
 
