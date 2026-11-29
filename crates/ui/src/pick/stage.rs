@@ -64,7 +64,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 fn content(ui: &mut Ui, cx: &mut Cx, state: &Value) {
     hero(ui, cx, state);
     ui.add_space(1.5 * cx.tokens.spacing.panel);
-    tints(ui, cx, state);
+    tints(ui, cx);
     ui.add_space(cx.tokens.spacing.panel);
     harmonies(ui, cx);
 }
@@ -274,15 +274,10 @@ fn color_cell(
     }
 }
 
-/// The tints and shades strip, lightest first. The step that is the current color is ringed.
-fn tints(ui: &mut Ui, cx: &mut Cx, state: &Value) {
+/// The tints and shades strip, lightest first. The middle step, the color itself, is ringed.
+fn tints(ui: &mut Ui, cx: &mut Cx) {
     let t = cx.tokens;
-    caption(
-        ui,
-        cx,
-        "Tints and shades",
-        Some("Click to use, drag to the tray to save"),
-    );
+    caption(ui, cx, "Tints and shades", Some("Click to use"));
     let Ok(result) = cx.query("pick.tints", json!({ "steps": TINT_STEPS })) else {
         return;
     };
@@ -294,7 +289,6 @@ fn tints(ui: &mut Ui, cx: &mut Cx, state: &Value) {
     if colors.is_empty() {
         return;
     }
-    let hex = text_of(state, "hex").unwrap_or_default();
     let (strip, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), STRIP_HEIGHT),
         Sense::hover(),
@@ -302,6 +296,8 @@ fn tints(ui: &mut Ui, cx: &mut Cx, state: &Value) {
     let radius = t.radii.card;
     let width = strip.width() / colors.len() as f32;
     let last = colors.len() - 1;
+    // `pick.tints` puts the color itself in the middle.
+    let middle = colors.len() / 2;
     let mut ring = None;
     for (i, color) in colors.iter().enumerate() {
         let x0 = strip.min.x + width * i as f32;
@@ -316,7 +312,7 @@ fn tints(ui: &mut Ui, cx: &mut Cx, state: &Value) {
             se: if i == last { radius } else { 0 },
         };
         color_cell(ui, cx, "Tint", cell, color, corners);
-        if ring.is_none() && text_of(color, "hex").is_some_and(|h| h.eq_ignore_ascii_case(hex)) {
+        if i == middle {
             ring = Some(cell);
         }
     }

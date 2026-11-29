@@ -174,6 +174,11 @@ fn shift_drag_changes_only_brightness() {
         .unwrap();
     assert_eq!(last["model"], "hsv");
     assert_eq!(last["channel"], "v");
+    assert_eq!(
+        ui.get("Color model").unwrap().value().as_deref(),
+        Some("RGB"),
+        "the shown model stays put"
+    );
     let state = app.borrow_mut().run("pick.get", json!({})).ok().unwrap();
     let values = &state["values"];
     assert!(

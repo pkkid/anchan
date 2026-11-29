@@ -45,7 +45,7 @@ const WAS_TAG: f32 = 60.0;
 /// View state of the Adjust tab, kept in egui memory.
 #[derive(Debug, Clone, Default)]
 struct AdjustState {
-    /// The model tab the user chose, if any; until then the session's model.
+    /// The model shown: the session's model when the tab is first shown, then the dropdown's.
     model: Option<usize>,
     /// The entry text being typed, while the entry has focus.
     draft: Option<String>,
@@ -187,7 +187,8 @@ fn was(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
 fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut AdjustState) -> usize {
     let t = cx.tokens;
     let hex = text_of(pick, "hex").unwrap_or_default().to_string();
-    let mut tab = state.model.unwrap_or_else(|| shown_model(ui, cx));
+    // Pinned on first show: a Shift-drag edits in HSV and must not switch the shown model.
+    let mut tab = *state.model.get_or_insert_with(|| shown_model(ui, cx));
     let labels: Vec<&str> = MODELS.iter().map(|(label, _, _)| *label).collect();
     ui.allocate_ui_with_layout(
         Vec2::new(ui.available_width(), t.spacing.control),
