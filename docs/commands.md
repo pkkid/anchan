@@ -107,8 +107,8 @@ changes fail with `io` until it is fixed.
 | `snap.export` | Save as | `{ path, format?: png \| jpeg \| webp, scale?, quality?, confirm? }` | W (D if overwriting) | H | available |
 | `snap.save` | Save | `{}` | W | H | available |
 | `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp | available |
-| `snap.upload` | Upload with command | `{}` | S | H | planned |
-| `snap.open_with` | Open with | `{}` | S | Dp | planned |
+| `snap.upload` | Upload with command | `{}` | S | H | available |
+| `snap.open_with` | Open with | `{}` | S | Dp | available |
 | `snap.render` | Render preview | `{ scale?, path? }` | Q | H | available |
 | `snap.inspect` | Describe document | `{}` | Q | H | available |
 | `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H | available |
@@ -162,6 +162,14 @@ changes fail with `io` until it is fixed.
 - `snap.copy` puts the 1x render on the clipboard, or with `as_file` writes it as a new PNG in
   a folder of its own in Shade's temp folder (named after the document) and copies that file. It returns `{ copied: image | file, width,
   height }`, plus `path` for a file.
+- `snap.upload` writes the 1x render as a PNG, as `snap.copy` with `as_file` does, and runs
+  `snap.upload_command` on it through the desktop's launcher (the file is `$1` and
+  `$SHADE_FILE`; at most 60 s and 1 MiB of output). It returns `{ path, output, copied }`:
+  the trimmed output (for example a URL) goes on the clipboard as text, best effort
+  (`copy_error` on failure), and empty output copies nothing. A failing, killed or timed-out
+  command is `io` with its error output. It is disabled with no document or no command.
+- `snap.open_with` writes the same PNG and asks the desktop which app should open it
+  (`cancelled` when the chooser is dismissed). It returns `{ path }`.
 
 ### snap.annot
 

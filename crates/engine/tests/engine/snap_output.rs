@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use shade_core::{ErrorCode, ManualClock};
 use shade_engine::Session;
 use shade_fs::testing::TempDir;
-use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage};
+use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage, Service};
 
 /// A 6 x 4 screen where every pixel differs, with a translucent top row.
 fn screen() -> RgbaImage {
@@ -343,6 +343,8 @@ fn output_needs_a_document() {
         ("snap.export", json!({ "path": "/nowhere/x.png" })),
         ("snap.save", json!({})),
         ("snap.copy", json!({})),
+        ("snap.upload", json!({})),
+        ("snap.open_with", json!({})),
     ] {
         assert_eq!(fails(&mut s, id, params), ErrorCode::Disabled, "{id}");
     }
@@ -378,4 +380,79 @@ fn capture_saves_when_asked() {
     assert_eq!(r["after"]["saved"], false);
     assert!(r["after"]["save_error"].is_string());
     assert_eq!(r["open"], true);
+}
+
+#[test]
+fn upload_runs_the_command_and_copies_its_output() {
+    let tmp = TempDir::new("m3.12-upload").unwrap();
+    let (mut s, fixture) = session();
+    framed_doc(&mut s, tmp.path());
+    let out = tmp.path().join("out.png");
+    run(&mut s, "snap.export", json!({ "path": out }));
+    let export_px = decode(&out);
+    assert_eq!(
+        fails(&mut s, "snap.upload", json!({})),
+        ErrorCode::Disabled,
+        "no upload command"
+    );
+    run(
+        &mut s,
+        "settings.set",
+        json!({ "key": "snap.upload_command", "value": "up --public" }),
+    );
+
+    fixture.set_command_output(Some("https://example.test/abc\n".into()));
+    let r = run(&mut s, "snap.upload", json!({}));
+    assert_eq!(r["output"], "https://example.test/abc");
+    assert_eq!(r["copied"], true);
+    assert_eq!(
+        fixture.clipboard(),
+        Some(ClipboardData::Text("https://example.test/abc".into()))
+    );
+    let commands = fixture.commands();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].0, "up --public");
+    assert_eq!(json!(commands[0].1.to_string_lossy()), r["path"]);
+    assert_eq!(
+        decode(&commands[0].1),
+        export_px,
+        "the command gets the render"
+    );
+
+    // A command that fails or times out (both `io` from the launcher) changes nothing.
+    fixture.set_clipboard(None);
+    for code in [ErrorCode::Io, ErrorCode::Unsupported] {
+        fixture.fail_next(Service::Launcher, code);
+        assert_eq!(fails(&mut s, "snap.upload", json!({})), code);
+        assert_eq!(fixture.clipboard(), None);
+    }
+    // Empty output uploads but copies nothing.
+    fixture.set_command_output(Some("  \n".into()));
+    let r = run(&mut s, "snap.upload", json!({}));
+    assert_eq!(r["copied"], false);
+    assert_eq!(fixture.clipboard(), None);
+    // A clipboard failure after the upload is reported, not fatal.
+    fixture.set_command_output(Some("url".into()));
+    fixture.fail_next(Service::Clipboard, ErrorCode::Io);
+    let r = run(&mut s, "snap.upload", json!({}));
+    assert_eq!(r["copied"], false);
+    assert!(r["copy_error"].is_string());
+}
+
+#[test]
+fn open_with_hands_the_render_to_the_desktop() {
+    let tmp = TempDir::new("m3.12-open-with").unwrap();
+    let (mut s, fixture) = session();
+    framed_doc(&mut s, tmp.path());
+    let r = run(&mut s, "snap.open_with", json!({}));
+    let opened = fixture.opened();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(json!(opened[0].to_string_lossy()), r["path"]);
+    assert_eq!(opened[0].file_name().unwrap(), "shot.png");
+    assert!(decode(&opened[0]).width() > 6);
+    fixture.fail_next(Service::Launcher, ErrorCode::Cancelled);
+    assert_eq!(
+        fails(&mut s, "snap.open_with", json!({})),
+        ErrorCode::Cancelled
+    );
 }

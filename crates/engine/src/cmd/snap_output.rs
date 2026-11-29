@@ -1,7 +1,7 @@
 //! The `snap` area, output: every way an image leaves Snap (docs/commands.md, snap).
 //!
-//! All of them render through [`crate::output::render`], so export, save, copy and the
-//! preview give the same pixels at the same scale. Files are written through `shade-fs`
+//! All of them render through [`crate::output::render`], so export, save, copy, upload, open
+//! with and the preview give the same pixels at the same scale. Files are written through `shade-fs`
 //! (atomic, never over a file that changed under us). None of these record an undo step:
 //! save and export only move the document's path and clear its dirty flag.
 
@@ -21,7 +21,9 @@ use shade_render::Renderer;
 use crate::output;
 use crate::session::Session;
 use crate::snap::{SourceFormat, needs_document};
-use crate::spec::{CmdError, CommandSpec, Effect, History, Needs, NoParams, ParamsSpec, parse};
+use crate::spec::{
+    CmdError, CommandSpec, Disabled, Effect, History, Needs, NoParams, ParamsSpec, parse,
+};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
@@ -71,6 +73,30 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
         needs: Needs::Display,
         enabled: needs_document,
         run: copy,
+    },
+    CommandSpec {
+        id: "snap.upload",
+        label: "Upload with command",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<NoParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Headless,
+        enabled: has_upload_command,
+        run: upload,
+    },
+    CommandSpec {
+        id: "snap.open_with",
+        label: "Open with",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<NoParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Display,
+        enabled: needs_document,
+        run: open_with,
     },
 ];
 
@@ -330,6 +356,57 @@ fn copy(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     }
 }
 
+/// The `snap.upload_command` setting, trimmed; empty when none is set.
+fn upload_command(session: &Session) -> String {
+    session
+        .settings()
+        .get("snap.upload_command")
+        .ok()
+        .and_then(|v| v.as_str().map(|s| s.trim().to_owned()))
+        .unwrap_or_default()
+}
+
+fn has_upload_command(session: &Session, params: &Value) -> Result<(), Disabled> {
+    needs_document(session, params)?;
+    if upload_command(session).is_empty() {
+        return Err(Disabled::new(
+            "No upload command is set (snap.upload_command)",
+        ));
+    }
+    Ok(())
+}
+
+fn upload(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
+    let cmdline = upload_command(session);
+    let path = temp_png(session, &rendered(session, 1.0)?)?;
+    let output = session.platform().launcher().run_command(&cmdline, &path)?;
+    let output = output.trim().to_owned();
+    let mut out = json!({ "path": path.to_string_lossy(), "output": output });
+    // The upload already happened, so a clipboard failure is reported, not fatal.
+    if output.is_empty() {
+        out["copied"] = json!(false);
+    } else {
+        match session
+            .platform()
+            .clipboard()
+            .write(ClipboardData::Text(output))
+        {
+            Ok(()) => out["copied"] = json!(true),
+            Err(e) => {
+                out["copied"] = json!(false);
+                out["copy_error"] = json!(e.message);
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn open_with(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
+    let path = temp_png(session, &rendered(session, 1.0)?)?;
+    session.platform().launcher().open_with(&path)?;
+    Ok(json!({ "path": path.to_string_lossy() }))
+}
+
 /// Numbers each copy's folder, process wide, so no two copies share one.
 static COPY_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -337,7 +414,7 @@ static COPY_SEQ: AtomicU64 = AtomicU64::new(0);
 /// (`<temp>/shade-<pid>/<n>/`) and returns its path. The name follows the document's file,
 /// else the dated screenshot name, so a pasted file has a useful name. It never replaces a
 /// file, so an earlier copy still on another clipboard stays as it was.
-pub(crate) fn temp_png(session: &Session, image: &RgbaImage) -> Result<PathBuf, Error> {
+fn temp_png(session: &Session, image: &RgbaImage) -> Result<PathBuf, Error> {
     let n = COPY_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir()
         .join(format!("shade-{}", std::process::id()))
