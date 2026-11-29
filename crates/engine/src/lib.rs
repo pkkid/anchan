@@ -10,6 +10,7 @@ mod cmd;
 pub mod config;
 pub mod envelope;
 pub mod history;
+pub mod palettes;
 pub mod pick;
 pub mod registry;
 pub mod session;

@@ -287,6 +287,28 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   atomically by `fs`. Import and export use the palette file formats in `color`.
   - The config file keeps rolling local backups (§8).
   - Unknown fields are preserved on save.
+- The section is owned by the palette store, `shade_engine::palettes`:
+
+  ```json
+  "palettes": {
+    "active": 1,
+    "next_id": 3,
+    "items": [
+      { "id": 1, "name": "Brand", "colors": [{ "name": "Blue", "color": { "r": 0.2, "g": 0.5, "b": 0.9, "a": 1.0 } }] },
+      { "id": 2, "auto": "picked_today", "name": "Picked today", "colors": [{ "name": "Red", "color": { ... }, "picked_at": 1795000000 }] }
+    ]
+  }
+  ```
+
+  - `items` is the library in order. Each item is a `shade_color::Palette` (name, colors,
+    unknown fields) plus its `PaletteId` (a `shade-core` id, at most 2^53 - 1). `next_id`
+    only grows, so an id is never reused, even after an undone create.
+  - `active` is the active palette's id, absent when there is none. `auto: "picked_today"`
+    marks the automatic palette of the last 24 hours of picks (at most 64).
+  - An item Shade cannot read is reported and skipped by reads, and blocks every palette
+    edit (`io`) so it is never overwritten.
+  - Each edit is a list of reversible ops applied in one write and recorded on the Palette
+    undo stack. Ops find palettes by id and colors by index and value.
 
 ## 8. Settings
 
@@ -299,7 +321,7 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   {
     "version": 1,
     "settings": { "general": { "style": "dark" }, "pick": { "starred_formats": ["hex"] } },
-    "palettes": { }
+    "palettes": { "active": 1, "next_id": 2, "items": [ ... ] }
   }
   ```
 
