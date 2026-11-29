@@ -291,8 +291,17 @@ impl Document {
             undo.push(work.apply_at(op, depth + 1)?);
         }
         *self = work;
-        undo.reverse();
-        Ok(Op::Batch(undo))
+        // Undo runs the inverses last to first. Splicing batch inverses in (their own order
+        // kept) keeps every inverse one flat batch, so it never hits the nesting limit.
+        let flat = undo
+            .into_iter()
+            .rev()
+            .flat_map(|op| match op {
+                Op::Batch(ops) => ops,
+                op => vec![op],
+            })
+            .collect();
+        Ok(Op::Batch(flat))
     }
 
     fn order(&self) -> Vec<AnnotationId> {

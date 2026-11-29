@@ -802,8 +802,14 @@ fn batches_nest_only_so_deep() {
     for _ in 0..shade_doc::ops::MAX_BATCH_DEPTH {
         op = Op::Batch(vec![op]);
     }
+    // At the limit the op applies, and its inverse and the redo are flat, so both apply too.
     let mut doc = sample();
-    assert!(doc.apply(op.clone()).is_ok());
+    let undo = doc.apply(op.clone()).unwrap();
+    assert!(matches!(&undo, Op::Batch(ops) if ops.iter().all(|o| matches!(o, Op::Add { .. }))));
+    let redo = doc.apply(undo).unwrap();
+    assert_eq!(doc, sample());
+    doc.apply(redo).unwrap();
+    assert!(doc.annotations().is_empty());
     let mut doc = sample();
     assert!(doc.apply(Op::Batch(vec![op])).is_err());
     assert_eq!(doc, sample());

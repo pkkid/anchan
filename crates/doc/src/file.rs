@@ -182,8 +182,18 @@ impl<'de> Deserialize<'de> for Document {
 
 impl Document {
     /// The document as `.shade` JSON bytes (compact).
+    ///
+    /// Fails with `bad_params` when the file would be over [`MAX_SHADE_BYTES`], since
+    /// [`Document::from_shade`] could not read it back.
     pub fn to_shade(&self) -> Result<Vec<u8>, Error> {
-        serde_json::to_vec(self).map_err(|e| Error::internal(format!("cannot write .shade: {e}")))
+        let bytes = serde_json::to_vec(self)
+            .map_err(|e| Error::internal(format!("cannot write .shade: {e}")))?;
+        if bytes.len() > MAX_SHADE_BYTES {
+            return Err(Error::bad_params(format!(
+                "the document is over the {MAX_SHADE_BYTES} byte .shade limit"
+            )));
+        }
+        Ok(bytes)
     }
 
     /// A document from `.shade` JSON bytes. Anything malformed, unknown, out of range or over
