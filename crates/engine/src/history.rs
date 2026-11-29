@@ -253,7 +253,13 @@ fn step_once(change: &mut dyn Change, session: &mut Session, dir: Dir) -> Result
         Dir::Undo => change.undo(session),
         Dir::Redo => change.redo(session),
     }));
-    r.unwrap_or_else(|_| Err(Error::internal(format!("{change:?} panicked"))))
+    r.unwrap_or_else(|_| {
+        let what = match dir {
+            Dir::Undo => "undoing",
+            Dir::Redo => "redoing",
+        };
+        Err(Error::internal(format!("a change panicked while {what}")))
+    })
 }
 
 fn apply(session: &mut Session, target: History, dir: Dir) -> Result<bool, CmdError> {
@@ -283,10 +289,21 @@ fn apply(session: &mut Session, target: History, dir: Dir) -> Result<bool, CmdEr
         };
         if let Err(err) = step_once(change.as_mut(), session, dir) {
             // Put back what this step already applied, and the step where it was.
+            let mut err = err;
+            let mut put_back = Ok(());
             for &j in order.iter().take(done).rev() {
                 if let Some(c) = step.changes.get_mut(j) {
-                    let _ = step_once(c.as_mut(), session, back);
+                    let r = step_once(c.as_mut(), session, back);
+                    if put_back.is_ok() {
+                        put_back = r;
+                    }
                 }
+            }
+            if let Err(pb) = put_back {
+                err = Error::internal(format!(
+                    "{}; putting back the rest also failed: {}",
+                    err.message, pb.message
+                ));
             }
             if let Some(s) = session.undo_mut().stack_mut(target) {
                 match dir {
@@ -367,6 +384,7 @@ mod tests {
         static OTHER: Cell<i64> = const { Cell::new(0) };
         static FAIL_UNDO: Cell<bool> = const { Cell::new(false) };
         static PANIC_UNDO: Cell<bool> = const { Cell::new(false) };
+        static FAIL_REDO: Cell<bool> = const { Cell::new(false) };
         static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
@@ -392,6 +410,9 @@ mod tests {
             Ok(())
         }
         fn redo(&mut self, _: &mut Session) -> Result<(), CmdError> {
+            if FAIL_REDO.with(Cell::get) && self.after == 3 {
+                return Err(Error::internal("redo failed"));
+            }
             VALUE.with(|v| v.set(self.after));
             Ok(())
         }
@@ -734,6 +755,23 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_put_back_is_reported() {
+        let mut s = session();
+        drag_to(&mut s, 1, "d");
+        drag_to(&mut s, 2, "d");
+        drag_to(&mut s, 3, "d");
+        FAIL_UNDO.with(|f| f.set(true));
+        FAIL_REDO.with(|f| f.set(true));
+        let err = undo(&mut s, History::Doc).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal);
+        assert_eq!(
+            err.message,
+            "undo failed; putting back the rest also failed: redo failed"
+        );
+        assert_eq!(s.undo().undo_len(History::Doc), 1);
+    }
+
+    #[test]
     fn a_panicking_undo_keeps_the_step() {
         let mut s = session();
         drag_to(&mut s, 1, "d");
@@ -741,6 +779,7 @@ mod tests {
         PANIC_UNDO.with(|f| f.set(true));
         let err = undo(&mut s, History::Doc).unwrap_err();
         assert_eq!(err.code, ErrorCode::Internal);
+        assert_eq!(err.message, "a change panicked while undoing");
         assert_eq!(value(), 2);
         assert_eq!(s.undo().undo_len(History::Doc), 1);
         PANIC_UNDO.with(|f| f.set(false));
