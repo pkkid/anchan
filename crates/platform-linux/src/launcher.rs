@@ -197,12 +197,16 @@ pub fn run(
             &err.written(),
         ));
     };
+    let stderr = err.written();
+    // A background job still holding standard error would keep its reader and pipe alive, so
+    // it goes the way of everything else the command started.
+    if !err.finished() {
+        kill_group(&child);
+    }
     if status.success() {
-        // Standard error is only for a failure's message, so a background job that keeps it
-        // open does not hold the answer.
         Ok(String::from_utf8_lossy(&stdout).into_owned())
     } else {
-        Err(failed(&describe(status), &err.written()))
+        Err(failed(&describe(status), &stderr))
     }
 }
 
@@ -228,14 +232,22 @@ fn read_capped(
 struct Stderr {
     kept: Arc<Mutex<Vec<u8>>>,
     done: mpsc::Receiver<()>,
+    finished: std::cell::Cell<bool>,
 }
 
 impl Stderr {
+    /// Whether the pipe has closed and the reader is done.
+    fn finished(&self) -> bool {
+        self.finished.get()
+    }
+
     /// What the command wrote so far, after giving the reader a moment to finish (the pipe
     /// closes at once when the command exits or its group is killed).
     fn written(&self) -> Vec<u8> {
         // Waiting is only to catch the last bytes; a pipe held open elsewhere gives up.
-        let _ = self.done.recv_timeout(Duration::from_millis(200));
+        if self.done.recv_timeout(Duration::from_millis(200)).is_ok() {
+            self.finished.set(true);
+        }
         self.kept
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -263,7 +275,11 @@ fn drain_stderr(mut pipe: impl Read + Send + 'static) -> Stderr {
         // The caller may have given up on the command already.
         let _ = tx.send(());
     });
-    Stderr { kept, done }
+    Stderr {
+        kept,
+        done,
+        finished: std::cell::Cell::new(false),
+    }
 }
 
 /// Waits for the shell to exit, or `None` at the deadline.

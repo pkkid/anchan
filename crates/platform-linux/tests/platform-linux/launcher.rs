@@ -249,8 +249,27 @@ fn a_timeout_kills_the_commands_background_jobs() {
 }
 
 #[test]
-fn a_background_job_holding_stderr_does_not_delay_a_success() {
-    let (out, elapsed) = run_short("sleep 2 > /dev/null & echo ok", 1024);
+fn a_background_job_holding_stderr_does_not_delay_a_success_and_is_killed() {
+    let dir = TempDir::new("m3.3-stderr-job").unwrap();
+    let pid_file = dir.path().join("pid");
+    let started = Instant::now();
+    let out = run(
+        r#"sleep 30 > /dev/null & echo $! > "$1"; echo ok"#,
+        &pid_file,
+        Duration::from_secs(5),
+        1024,
+    );
     assert_eq!(out.unwrap(), "ok\n");
-    assert!(elapsed < SHORT, "{elapsed:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+    let pid = std::fs::read_to_string(&pid_file).unwrap();
+    let proc = PathBuf::from(format!("/proc/{}", pid.trim()));
+    let gone = Instant::now() + Duration::from_secs(5);
+    while proc.exists() && Instant::now() < gone {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!proc.exists(), "background job {} survived", pid.trim());
 }
