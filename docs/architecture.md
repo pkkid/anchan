@@ -63,8 +63,8 @@ depends on no workspace crate.
 
 | Layer | Crates |
 |---|---|
-| L0 | `core`, `fs` |
-| L1 | `color`, `doc`, `render`, `measure` |
+| L0 | `core` |
+| L1 | `fs`, `color`, `doc`, `render`, `measure` |
 | L2 | `canvas`, `platform` |
 | L3 | `platform-linux`, `platform-windows`, `platform-macos` |
 | L4 | `engine` |

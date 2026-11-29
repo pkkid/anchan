@@ -37,7 +37,7 @@ impl Layer {
 /// is registered here in the same commit.
 pub const LAYERS: &[(&str, Layer)] = &[
     ("shade-core", Layer::Rank(0)),
-    ("shade-fs", Layer::Rank(0)),
+    ("shade-fs", Layer::Rank(1)),
     ("shade-color", Layer::Rank(1)),
     ("shade-doc", Layer::Rank(1)),
     ("shade-render", Layer::Rank(1)),
@@ -513,6 +513,17 @@ mod tests {
         let problems = check(&packages, LAYERS);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("`shade-doc` (L1) depends on `shade-color` (L1)"));
+    }
+
+    #[test]
+    fn fs_sits_above_core_and_beside_the_other_l1_crates() {
+        let ok = with(scaffold(), "shade-fs", &["shade-core"]);
+        assert_eq!(check(&ok, LAYERS), Vec::<String>::new());
+        let same = check(&with(scaffold(), "shade-color", &["shade-fs"]), LAYERS);
+        assert_eq!(same.len(), 1, "{same:?}");
+        assert!(same[0].contains("`shade-color` (L1) depends on `shade-fs` (L1)"));
+        let up = check(&with(scaffold(), "shade-core", &["shade-fs"]), LAYERS);
+        assert_eq!(up.len(), 1, "{up:?}");
     }
 
     #[test]

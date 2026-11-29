@@ -43,6 +43,10 @@ cargo test -p shade-color       # one crate on its own
 
 Each crate's README names its own test command. Tests go in the lowest crate that fits.
 
+Tests never touch the real user dirs. Take scratch dirs from `shade_fs::testing::TempDir`, and
+point the app at them with `shade_fs::AppDirs::new` or, for a spawned binary, the
+`SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` environment variables.
+
 ### The local gate
 
 `cargo xtask ci` is the gate. Run it on this machine before every push (see architecture.md
