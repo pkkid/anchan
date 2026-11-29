@@ -236,7 +236,10 @@ fn check_cases(code: &str, shown: &str, problems: &mut Vec<String>) {
     let line = |at: usize| code[..at].matches('\n').count() + 1;
     // Every `proptest!` block sets its own count, so none falls back to proptest's 256.
     for (at, after) in sites(code, "proptest", '!') {
-        if count_sites(block(&code[after..])).next().is_none() {
+        let body = block(&code[after..]);
+        let configured = sites(body, "proptest_config", '(')
+            .any(|(_, at)| count_sites(block(&body[at - 1..])).next().is_some());
+        if !configured {
             problems.push(format!(
                 "{shown}:{}: proptest! block must set its case count with ProptestConfig::with_cases(shade_core::testing::{SHARED_CASES}())",
                 line(at),
@@ -713,6 +716,15 @@ mod tests {
                 &(prop_file("proptest_cases()") + unconfigured),
             )
             .fails_with("demo.rs:11: proptest! block must set its case count");
+    }
+
+    #[test]
+    fn a_count_in_a_test_body_does_not_configure_the_block() {
+        let body_only = "proptest! {\n    #[test]\n    fn bare(x in 0u8..) {\n        \
+                         let _ = ProptestConfig::with_cases(proptest_cases());\n    }\n}\n";
+        Fixture::new("prop-body")
+            .write("crates/demo/tests/demo.rs", body_only)
+            .fails_with("demo.rs:1: proptest! block must set its case count");
     }
 
     #[test]
