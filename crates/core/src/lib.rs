@@ -8,6 +8,7 @@
 #![warn(missing_docs)]
 
 pub mod app;
+pub mod arrow;
 pub mod clock;
 pub mod color;
 pub mod error;
