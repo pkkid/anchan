@@ -69,9 +69,18 @@ impl Session {
     /// 3. checks the session provides what the command needs (`unsupported`);
     /// 4. checks `enabled` (`disabled`);
     /// 5. for a `Destructive` command, requires `"confirm": true` (`needs_confirm`);
-    /// 6. runs the command and returns its result. A panic inside a command becomes
-    ///    `internal` and never reaches the surface.
+    /// 6. runs the command and returns its result.
+    ///
+    /// A panic in any of the command's callbacks (params check, `enabled`, `run`) becomes
+    /// `internal` and never reaches the surface.
     pub fn execute(&mut self, id: &str, params: Value) -> Result<Value, CmdError> {
+        match catch_unwind(AssertUnwindSafe(|| self.execute_steps(id, params))) {
+            Ok(result) => result,
+            Err(_) => Err(Error::internal(format!("`{id}` panicked"))),
+        }
+    }
+
+    fn execute_steps(&mut self, id: &str, params: Value) -> Result<Value, CmdError> {
         let Some(spec) = self.registry.get(id) else {
             return Err(self.unknown(id));
         };
@@ -106,10 +115,7 @@ impl Session {
         }
 
         // History is recorded here once undo lands (#15), keyed on `spec.history`.
-        match catch_unwind(AssertUnwindSafe(|| (spec.run)(self, &params))) {
-            Ok(result) => result,
-            Err(_) => Err(Error::internal(format!("`{id}` panicked"))),
-        }
+        (spec.run)(self, &params)
     }
 
     /// Runs one command and wraps the outcome in the JSON [`Envelope`] every surface prints.
@@ -207,7 +213,10 @@ mod tests {
         }
     }
 
-    #[allow(clippy::panic)]
+    fn boom_enabled(_: &Session, _: &Value) -> Result<(), Disabled> {
+        panic!("boom")
+    }
+
     fn boom(_: &mut Session, _: &Value) -> Result<Value, CmdError> {
         panic!("boom")
     }
@@ -231,7 +240,11 @@ mod tests {
         }
     }
 
-    static SPECS: [CommandSpec; 7] = [
+    static SPECS: [CommandSpec; 8] = [
+        CommandSpec {
+            enabled: boom_enabled,
+            ..base("test.boom_enabled")
+        },
         CommandSpec {
             params: ParamsSpec::of::<EchoParams>(),
             enabled: only_small,
@@ -388,6 +401,8 @@ mod tests {
         let err = s.execute("test.boom", json!({})).unwrap_err();
         assert_eq!(err.code, ErrorCode::Internal);
         assert!(err.message.contains("panicked"));
+        let err = s.execute("test.boom_enabled", json!({})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal);
         // The session still works afterwards.
         assert!(s.execute("test.echo", json!({"n": 1})).is_ok());
     }

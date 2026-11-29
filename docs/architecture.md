@@ -113,7 +113,7 @@ pub struct CommandSpec {
     pub label: &'static str,            // English label, also the i18n key
     pub menu: &'static str,             // menu path, "" if not in a menu
     pub keys: &'static [(Context, &'static str)], // Context: Global, Snap, Pick, Ruler, TextInput
-    pub params: fn() -> schemars::Schema,         // from a typed params struct
+    pub params: ParamsSpec,             // ParamsSpec::of::<P>(): P's schema and a check
     pub effect: Effect,                 // Query | Write | System | Destructive
     pub history: History,               // Doc | Palette | None
     pub needs: Needs,                   // Headless | Display | Window
@@ -125,7 +125,9 @@ pub struct CommandSpec {
 - **Ids** are dotted and lowercase: `area.verb` or `area.object.verb`. The areas are `app`,
   `snap`, `pick`, `palette`, `ruler` and `settings`.
 - **Params** are one `#[derive(Deserialize, JsonSchema)] #[serde(deny_unknown_fields)]` struct
-  per command. The schema validates input, documents the command, becomes the MCP tool's
+  per command, wired in with `ParamsSpec::of::<P>()`, which keeps two functions: `schema`
+  (the JSON schema) and `check` (does a value deserialize into `P`). The check validates
+  input; the schema documents the command, becomes the MCP tool's
   `inputSchema`, and drives the generated-params fuzz test.
 - **Effects:**
 
