@@ -106,10 +106,7 @@ pub fn output_size(layout: &Layout, scale: f64) -> Result<(u32, u32), Error> {
 pub(crate) fn to_pixmap(image: &RgbaImage) -> Result<Pixmap, Error> {
     let mut data = image.pixels().to_vec();
     for px in data.as_chunks_mut::<4>().0 {
-        let a = u16::from(px[3]);
-        for c in &mut px[..3] {
-            *c = ((u16::from(*c) * a + 127) / 255) as u8;
-        }
+        *px = premultiply(*px);
     }
     IntSize::from_wh(image.width(), image.height())
         .and_then(|size| Pixmap::from_vec(data, size))
@@ -140,8 +137,24 @@ impl Renderer {
     }
 
     /// Renders `scene` at `scale` (1.0 for full resolution) into a straight-alpha image.
+    ///
+    /// At 1x, screenshot pixels that come out unchanged (not blended with anything) keep their
+    /// exact straight-alpha bytes, which a premultiplied round trip would lose when translucent.
     pub fn render(&mut self, scene: &Scene<'_>, scale: f64) -> Result<RgbaImage, Error> {
-        to_image(self.render_pixmap(scene, scale)?)
+        let out = self.render_pixmap(scene, scale)?;
+        let exact = if scale == 1.0 {
+            straight_pixels(&out, scene.source, &Renderer::layout(scene)?)
+        } else {
+            Vec::new()
+        };
+        let (w, h) = (out.width(), out.height());
+        let mut bytes = out.take_demultiplied();
+        for (i, px) in exact {
+            if let Some(o) = bytes.get_mut(i..i + 4) {
+                o.copy_from_slice(&px);
+            }
+        }
+        RgbaImage::new(w, h, bytes)
     }
 
     /// Renders `scene` at `scale` into a premultiplied pixmap.
@@ -188,6 +201,56 @@ impl Renderer {
         }
         Ok(out)
     }
+}
+
+/// The premultiplied form of a straight-alpha pixel, rounded as [`to_pixmap`] rounds it.
+fn premultiply([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let m = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+    [m(r), m(g), m(b), a]
+}
+
+/// The translucent shot pixels of a 1x render whose premultiplied value is the source's own,
+/// as (byte index in the output, the source's straight-alpha bytes). Putting these back keeps
+/// the exact bytes a premultiplied round trip would lose.
+fn straight_pixels(out: &Pixmap, source: &RgbaImage, layout: &Layout) -> Vec<(usize, [u8; 4])> {
+    let mut found = Vec::new();
+    let Some(to_source) = layout.source_to_canvas().invert() else {
+        return found;
+    };
+    let (vx, vy) = (i64::from(layout.view.x), i64::from(layout.view.y));
+    let shot = layout.shot;
+    let (sx0, sy0) = (i64::from(shot.x), i64::from(shot.y));
+    // The shot clipped to the view, in canvas pixels.
+    let x0 = sx0.max(vx);
+    let y0 = sy0.max(vy);
+    let x1 = (sx0 + i64::from(shot.width)).min(vx + i64::from(layout.view.width));
+    let y1 = (sy0 + i64::from(shot.height)).min(vy + i64::from(layout.view.height));
+    let stride = i64::from(source.width()) * 4;
+    let w = i64::from(out.width());
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let mut p = [tiny_skia::Point::from_xy(x as f32 + 0.5, y as f32 + 0.5)];
+            to_source.map_points(&mut p);
+            let (px, py) = (p[0].x.floor() as i64, p[0].y.floor() as i64);
+            let oi = (y - vy) * w + (x - vx);
+            let (Ok(si), Ok(oi)) = (usize::try_from(py * stride + px * 4), usize::try_from(oi))
+            else {
+                continue;
+            };
+            let (Some(&[r, g, b, a]), Some(o)) =
+                (source.pixels().get(si..si + 4), out.pixels().get(oi))
+            else {
+                continue;
+            };
+            if a == 255 {
+                continue;
+            }
+            if premultiply([r, g, b, a]) == [o.red(), o.green(), o.blue(), o.alpha()] {
+                found.push((oi * 4, [r, g, b, a]));
+            }
+        }
+    }
+    found
 }
 
 /// Draws one annotation through the function of its kind.

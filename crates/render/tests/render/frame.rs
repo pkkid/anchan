@@ -147,6 +147,38 @@ fn no_frame_at_1x_copies_the_source_exactly() {
 }
 
 #[test]
+fn translucent_pixels_keep_their_exact_bytes_at_1x() {
+    // Every alpha with odd color values, transparent included: a premultiplied round trip
+    // would change most of these.
+    let mut px = Vec::new();
+    for a in 0..=255u8 {
+        px.extend_from_slice(&[1, a.wrapping_mul(7), 255 - a, a]);
+    }
+    let src = RgbaImage::new(16, 16, px).unwrap();
+    let frame = Frame::default();
+    let mut r = Renderer::new();
+    assert_eq!(r.render(&scene(&src, &frame), 1.0).unwrap(), src);
+    let crop = PixelRect {
+        x: 2,
+        y: 3,
+        width: 9,
+        height: 5,
+    };
+    let cropped = src.crop(crop).unwrap();
+    let s = Scene {
+        crop: Some(crop),
+        rotation: 2,
+        ..scene(&src, &frame)
+    };
+    let out = r.render(&s, 1.0).unwrap();
+    for y in 0..5 {
+        for x in 0..9 {
+            assert_eq!(out.pixel(8 - x, 4 - y), cropped.pixel(x, y), "{x},{y}");
+        }
+    }
+}
+
+#[test]
 fn crop_and_rotation_map_every_pixel() {
     let src = shot();
     let frame = Frame::default();
@@ -247,6 +279,38 @@ fn export_crop_cuts_the_framed_image() {
 }
 
 #[test]
+fn export_crop_keeps_shadow_from_outside_it() {
+    let src = shot();
+    let frame = Frame {
+        shadow: Shadow {
+            size: 12.0,
+            offset: 4.0,
+            opacity: 0.8,
+        },
+        ..solid(rgb(240, 240, 244))
+    };
+    let full = render(&scene(&src, &frame), 1.0);
+    // A strip of the bottom margin, wholly in the shadow, cut off from the shot above it.
+    let rect = PixelRect {
+        x: 10,
+        y: 42,
+        width: 40,
+        height: 5,
+    };
+    let s = Scene {
+        export_crop: Some(rect),
+        ..scene(&src, &frame)
+    };
+    let part = render(&s, 1.0);
+    for y in 0..5 {
+        for x in 0..40 {
+            assert_eq!(pixel(&part, x, y), pixel(&full, x + 10, y + 42), "{x},{y}");
+        }
+    }
+    assert_ne!(pixel(&part, 20, 0), [240, 240, 244, 255]);
+}
+
+#[test]
 fn huge_sizes_are_refused_before_allocating() {
     let src = shot();
     let wide = RgbaImage::filled(2048, 2048, Color::WHITE).unwrap();
@@ -287,6 +351,30 @@ fn huge_sizes_are_refused_before_allocating() {
         ),
         // Within the side limit but over the pixel limit once scaled.
         (&wide, Frame::default(), 16.0),
+        // A shadow far past the canvas limit.
+        (
+            &src,
+            Frame {
+                shadow: Shadow {
+                    size: f64::MAX,
+                    ..Shadow::default()
+                },
+                ..Frame::default()
+            },
+            1.0,
+        ),
+        (
+            &src,
+            Frame {
+                shadow: Shadow {
+                    size: 4.0,
+                    offset: -1e300,
+                    opacity: 0.5,
+                },
+                ..Frame::default()
+            },
+            1.0,
+        ),
         // Scales out of range.
         (&src, Frame::default(), 1e9),
         (&src, Frame::default(), 0.0),

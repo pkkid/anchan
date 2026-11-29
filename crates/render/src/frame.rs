@@ -21,6 +21,7 @@
 //! blur, and offset downward (upward when negative).
 
 use shade_core::geometry::PixelRect;
+use shade_core::image::MAX_PIXELS;
 use shade_core::{Color, Error, RgbaImage};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PremultipliedColorU8,
@@ -172,8 +173,13 @@ impl Frame<'_> {
         length("radius", self.radius)?;
         length("shadow size", self.shadow.size)?;
         length("border width", self.border.width)?;
-        if !self.shadow.offset.is_finite() {
-            return Err(Error::bad_params("frame shadow offset must be finite"));
+        if self.shadow.size > f64::from(MAX_SIDE)
+            || self.shadow.offset.is_nan()
+            || self.shadow.offset.abs() > f64::from(MAX_SIDE)
+        {
+            return Err(Error::bad_params(format!(
+                "frame shadow size and offset must be within {MAX_SIDE} px"
+            )));
         }
         if !(0.0..=1.0).contains(&self.shadow.opacity) {
             return Err(Error::bad_params("frame shadow opacity must be in 0..=1"));
@@ -677,10 +683,21 @@ pub(crate) fn draw_shadow(out: &mut Pixmap, frame: &Frame<'_>, layout: &Layout, 
     let box_r = ((spread / 3.0).round() as usize).max(1);
     let margin = (3 * box_r + 2) as f32;
     let (ow, oh) = (out.width() as f32, out.height() as f32);
-    let l = (rect.left() - margin).floor().max(0.0);
-    let t = (rect.top() - margin).floor().max(0.0);
-    let r = (rect.right() + margin).ceil().min(ow);
-    let b = (rect.bottom() + margin).ceil().min(oh);
+    // Blur over the output plus a halo, so shadow outside an export crop still bleeds in. A
+    // halo that would take the buffer over the pixel limit is dropped (the output alone is
+    // within it).
+    let region = |halo: f32| {
+        (
+            (rect.left() - margin).floor().max(-halo),
+            (rect.top() - margin).floor().max(-halo),
+            (rect.right() + margin).ceil().min(ow + halo),
+            (rect.bottom() + margin).ceil().min(oh + halo),
+        )
+    };
+    let (mut l, mut t, mut r, mut b) = region(margin);
+    if f64::from(r - l) * f64::from(b - t) > MAX_PIXELS as f64 {
+        (l, t, r, b) = region(0.0);
+    }
     if r <= l || b <= t {
         return;
     }
@@ -705,16 +722,25 @@ pub(crate) fn draw_shadow(out: &mut Pixmap, frame: &Frame<'_>, layout: &Layout, 
         box_pass(&a, &mut tmp, w, h, box_r, true);
         box_pass(&tmp, &mut a, w, h, box_r, false);
     }
-    let width = out.width() as usize;
-    let (l, t) = (l as usize, t as usize);
+    let (width, height) = (out.width() as i64, out.height() as i64);
+    let (l, t) = (l as i64, t as i64);
     let pixels = out.pixels_mut();
     for y in 0..h {
+        let oy = t + y as i64;
+        if !(0..height).contains(&oy) {
+            continue;
+        }
         for x in 0..w {
+            let ox = l + x as i64;
+            if !(0..width).contains(&ox) {
+                continue;
+            }
             let m = f64::from(a[y * w + x]) / 255.0 * s.opacity;
             if m <= 0.0 {
                 continue;
             }
-            let Some(px) = pixels.get_mut((t + y) * width + l + x) else {
+            // In bounds, checked above.
+            let Some(px) = pixels.get_mut((oy * width + ox) as usize) else {
                 continue;
             };
             let keep = 1.0 - m;
