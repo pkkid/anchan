@@ -94,3 +94,50 @@ fn the_user_trash_is_found_without_touching_it() {
     // Only resolves the location; nothing is moved or created.
     let _ = Trash::for_user();
 }
+
+#[test]
+fn an_orphan_already_in_the_trash_is_never_replaced() {
+    let tmp = TempDir::new("m1.2-orphan").unwrap();
+    let trash_dir = tmp.path().join("Trash");
+    fs::create_dir_all(trash_dir.join("files")).unwrap();
+    fs::write(trash_dir.join("files").join("a.png"), b"orphan").unwrap();
+    let source = tmp.path().join("a.png");
+    fs::write(&source, b"new").unwrap();
+
+    let moved = Trash::freedesktop(&trash_dir)
+        .trash(&source, &clock())
+        .unwrap();
+    assert_eq!(moved.file_name().unwrap(), "a.2.png");
+    assert_eq!(
+        fs::read(trash_dir.join("files").join("a.png")).unwrap(),
+        b"orphan"
+    );
+    assert_eq!(fs::read(moved).unwrap(), b"new");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_recorded_path_and_trash_dirs_are_the_real_private_ones() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let tmp = TempDir::new("m1.2-symparent").unwrap();
+    let real = tmp.path().join("real");
+    fs::create_dir(&real).unwrap();
+    symlink(&real, tmp.path().join("link")).unwrap();
+    fs::write(real.join("a.png"), b"x").unwrap();
+    let trash_dir = tmp.path().join("Trash");
+
+    Trash::freedesktop(&trash_dir)
+        .trash(&tmp.path().join("link").join("a.png"), &clock())
+        .unwrap();
+    let info = fs::read_to_string(trash_dir.join("info").join("a.png.trashinfo")).unwrap();
+    assert!(info.contains("/real/a.png\n"), "{info}");
+    for dir in [
+        &trash_dir,
+        &trash_dir.join("files"),
+        &trash_dir.join("info"),
+    ] {
+        let mode = fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{}", dir.display());
+    }
+}

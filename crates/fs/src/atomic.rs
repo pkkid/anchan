@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use shade_core::{Error, ErrorCode, Result};
 
-use crate::hash::Version;
+use crate::hash::{ContentHash, Version};
 use crate::io_error;
 
 /// The largest file [`read`] loads: 256 MiB. Use [`read_limited`] to pick another cap.
@@ -53,12 +53,18 @@ pub fn read_limited(path: &Path, limit: u64) -> Result<Contents> {
 }
 
 /// The current version of `path`: [`Version::Absent`] when there is no file.
+///
+/// The file is hashed as a stream, so this works for files of any size, including ones read
+/// with a raised [`read_limited`] cap.
 pub fn version(path: &Path) -> Result<Version> {
-    match read(path) {
-        Ok(contents) => Ok(contents.version),
-        Err(err) if err.code == ErrorCode::NotFound => Ok(Version::Absent),
-        Err(err) => Err(err),
-    }
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Version::Absent),
+        Err(e) => return Err(io_error("cannot open", path, &e)),
+    };
+    ContentHash::of_reader(file)
+        .map(Version::Present)
+        .map_err(|e| io_error("cannot read", path, &e))
 }
 
 /// Create a directory and its parents. Succeeds if it already exists.
@@ -179,9 +185,14 @@ impl TempFile {
             file.write_all(bytes.get(..half).unwrap_or_default())?;
             faults::check(faults::Step::MidWrite)?;
             file.write_all(bytes.get(half..).unwrap_or_default())?;
+            // Unix modes carry over. On Windows the only permission is the read-only flag,
+            // which would make the temp file impossible to clean up, so it is left alone.
+            #[cfg(unix)]
             if let Ok(meta) = fs::metadata(target) {
                 file.set_permissions(meta.permissions())?;
             }
+            #[cfg(not(unix))]
+            let _ = target;
             faults::check(faults::Step::BeforeFileSync)?;
             file.sync_all()
         })();

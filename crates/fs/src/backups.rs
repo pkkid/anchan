@@ -83,8 +83,12 @@ impl Backups {
             return Err(Error::new(ErrorCode::Io, "no free backup name"));
         };
 
-        for old in self.list(source)?.iter().skip(self.keep) {
-            fs::remove_file(old).map_err(|e| io_error("cannot remove old backup", old, &e))?;
+        // The new copy is safe; failing to prune only leaves an extra old copy, which the next
+        // backup tries again, so it is not reported as a failed backup.
+        if let Ok(all) = self.list(source) {
+            for old in all.iter().skip(self.keep) {
+                let _ = fs::remove_file(old);
+            }
         }
         Ok(Some(path))
     }

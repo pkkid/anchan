@@ -1,6 +1,7 @@
 //! Content hashes and the file versions built on them.
 
 use std::fmt;
+use std::io::{self, Read};
 
 use sha2::{Digest, Sha256};
 
@@ -12,6 +13,22 @@ impl ContentHash {
     /// The hash of `bytes`.
     pub fn of(bytes: &[u8]) -> Self {
         ContentHash(Sha256::digest(bytes).into())
+    }
+
+    /// The hash of everything `reader` yields, read in chunks so any size works.
+    pub fn of_reader(mut reader: impl Read) -> io::Result<Self> {
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            hasher.update(buf.get(..n).unwrap_or_default());
+        }
+        Ok(ContentHash(hasher.finalize().into()))
     }
 
     /// The raw digest.
@@ -67,6 +84,11 @@ mod tests {
         );
         assert!(format!("{hash:?}").starts_with("ContentHash(ba78"));
         assert_eq!(hash.as_bytes()[0], 0xba);
+        let big = vec![7u8; 200_000];
+        assert_eq!(
+            ContentHash::of_reader(&big[..]).unwrap(),
+            ContentHash::of(&big)
+        );
     }
 
     #[test]

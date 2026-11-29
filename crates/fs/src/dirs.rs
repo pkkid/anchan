@@ -77,6 +77,10 @@ impl AppDirs {
             abs("HOME")
                 .ok_or_else(|| Error::new(ErrorCode::Unsupported, "no home directory is set"))
         };
+        let (data_override, config_override) = (abs(DATA_DIR_ENV), abs(CONFIG_DIR_ENV));
+        if let (Some(data), Some(config)) = (data_override.clone(), config_override.clone()) {
+            return Ok(AppDirs { data, config });
+        }
         let (data, config) = match platform {
             Platform::Linux => {
                 let data = match abs("XDG_DATA_HOME") {
@@ -104,8 +108,8 @@ impl AppDirs {
             }
         };
         Ok(AppDirs {
-            data: abs(DATA_DIR_ENV).unwrap_or(data),
-            config: abs(CONFIG_DIR_ENV).unwrap_or(config),
+            data: data_override.unwrap_or(data),
+            config: config_override.unwrap_or(config),
         })
     }
 
@@ -233,6 +237,13 @@ mod tests {
             )
             .unwrap();
             assert_eq!(dirs, AppDirs::new(&data, &config), "{platform:?}");
+            // Both overrides set: no home directory is needed at all.
+            let portable = resolve(
+                platform,
+                &[(DATA_DIR_ENV, &data_s), (CONFIG_DIR_ENV, &config_s)],
+            )
+            .unwrap();
+            assert_eq!(portable, AppDirs::new(&data, &config), "{platform:?}");
             let err = resolve(platform, &[]).unwrap_err();
             assert_eq!(err.code, ErrorCode::Unsupported, "{platform:?}");
         }

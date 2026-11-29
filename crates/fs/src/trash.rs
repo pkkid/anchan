@@ -95,12 +95,16 @@ impl Trash {
     /// `clock` stamps the deletion date. A missing `path` is `not_found`; a trash that cannot
     /// take the file in one rename is `unsupported` and leaves the file in place.
     pub fn trash(&self, path: &Path, clock: &dyn Clock) -> Result<PathBuf> {
-        let source = std::path::absolute(path).map_err(|e| io_error("cannot resolve", path, &e))?;
+        let absolute =
+            std::path::absolute(path).map_err(|e| io_error("cannot resolve", path, &e))?;
+        let bad = || Error::bad_params(format!("cannot trash {}", absolute.display()));
+        let name = absolute.file_name().ok_or_else(bad)?.to_os_string();
+        // Resolve symlinks and `..` in the parent (not the entry itself, which may be a
+        // symlink to trash as is), so the mount point and the recorded path are the real ones.
+        let parent = absolute.parent().ok_or_else(bad)?;
+        let parent = fs::canonicalize(parent).map_err(|e| io_error("cannot trash", path, &e))?;
+        let source = parent.join(&name);
         fs::symlink_metadata(&source).map_err(|e| io_error("cannot trash", &source, &e))?;
-        let name = source
-            .file_name()
-            .ok_or_else(|| Error::bad_params(format!("cannot trash {}", source.display())))?
-            .to_os_string();
         match &self.kind {
             Kind::Unsupported => Err(Error::new(
                 ErrorCode::Unsupported,
@@ -120,8 +124,11 @@ impl Trash {
 
 /// The trash dir for `source`, and the path to write in its `.trashinfo`.
 fn pick_trash_dir(source: &Path, home: &Path, topdirs: bool) -> Result<(PathBuf, PathBuf)> {
-    for sub in ["files", "info"] {
-        crate::create_dir_all(&home.join(sub))?;
+    if let Some(parent) = home.parent() {
+        crate::create_dir_all(parent)?;
+    }
+    for dir in [home.to_path_buf(), home.join("files"), home.join("info")] {
+        private_dir(&dir).map_err(|e| io_error("cannot create", &dir, &e))?;
     }
     #[cfg(unix)]
     if topdirs {
@@ -131,13 +138,33 @@ fn pick_trash_dir(source: &Path, home: &Path, topdirs: bool) -> Result<(PathBuf,
         let source_dev = meta(source)?.dev();
         if source_dev != home_meta.dev() {
             let top = topdir(source, source_dev);
-            let dir = topdir_trash(&top, home_meta.uid())?;
+            let dir = topdir_trash(&top, process_uid().unwrap_or(home_meta.uid()))?;
             let relative = source.strip_prefix(&top).unwrap_or(source).to_path_buf();
             return Ok((dir, relative));
         }
     }
     let _ = topdirs;
     Ok((home.to_path_buf(), source.to_path_buf()))
+}
+
+/// Create a directory only its owner can read (on Unix), if it is missing.
+fn private_dir(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(dir) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && dir.is_dir() => Ok(()),
+        other => other,
+    }
+}
+
+/// The effective uid of this process, from `/proc` (Linux). `None` elsewhere.
+#[cfg(unix)]
+fn process_uid() -> Option<u32> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|l| l.starts_with("Uid:"))?;
+    // Fields: real, effective, saved, filesystem.
+    line.split_whitespace().nth(2)?.parse().ok()
 }
 
 /// The mount point holding `source`: the highest ancestor on the same device.
@@ -241,13 +268,17 @@ fn move_to_freedesktop(
             let _ = fs::remove_file(&info_path);
             return Err(io_error("cannot write", &info_path, &e));
         }
-        return match fs::rename(source, &target) {
-            Ok(()) => Ok(target),
+        match move_no_clobber(source, &target) {
+            Ok(true) => return Ok(target),
+            // An orphan without a .trashinfo took the name: release ours and try the next.
+            Ok(false) => {
+                let _ = fs::remove_file(&info_path);
+            }
             Err(e) => {
                 let _ = fs::remove_file(&info_path);
-                Err(rename_error(source, &e))
+                return Err(rename_error(source, &e));
             }
-        };
+        }
     }
     Err(Error::new(ErrorCode::Io, "no free name in the trash"))
 }
@@ -255,16 +286,41 @@ fn move_to_freedesktop(
 fn move_to_folder(source: &Path, name: &OsStr, dir: &Path) -> Result<PathBuf> {
     for n in 1..=10_000u32 {
         let target = dir.join(numbered(name, n));
-        if fs::symlink_metadata(&target).is_ok() {
-            continue;
+        match move_no_clobber(source, &target) {
+            Ok(true) => return Ok(target),
+            Ok(false) => {}
+            Err(e) => return Err(rename_error(source, &e)),
         }
-        // A race with another process taking the name between the check and the rename is
-        // possible here; macOS's own Finder trash has the same window.
-        return fs::rename(source, &target)
-            .map(|()| target)
-            .map_err(|e| rename_error(source, &e));
     }
     Err(Error::new(ErrorCode::Io, "no free name in the trash"))
+}
+
+/// Move `source` to `target` without ever replacing something already at `target`.
+///
+/// Returns `Ok(false)` when `target` is taken. A regular file is hard-linked into place, which
+/// fails if the name exists, and then unlinked from its old place; a crash in between leaves it
+/// in both places, never in neither. Directories, symlinks and file systems without hard links
+/// fall back to a check then a rename, which leaves a tiny window for another process to
+/// create `target` first.
+fn move_no_clobber(source: &Path, target: &Path) -> io::Result<bool> {
+    if fs::symlink_metadata(source)?.is_file() {
+        match fs::hard_link(source, target) {
+            Ok(()) => {
+                if let Err(e) = fs::remove_file(source) {
+                    let _ = fs::remove_file(target);
+                    return Err(e);
+                }
+                return Ok(true);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+            Err(e) if e.kind() == io::ErrorKind::CrossesDevices => return Err(e),
+            Err(_) => {}
+        }
+    }
+    if fs::symlink_metadata(target).is_ok() {
+        return Ok(false);
+    }
+    fs::rename(source, target).map(|()| true)
 }
 
 fn rename_error(source: &Path, err: &io::Error) -> Error {

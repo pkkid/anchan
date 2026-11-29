@@ -101,3 +101,19 @@ fn permissions_survive_and_symlinks_are_followed() {
     let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
 }
+
+#[test]
+#[ignore = "heavy: hashes a 257 MiB file"]
+fn files_above_the_read_limit_can_still_be_saved_over() {
+    let tmp = TempDir::new("m1.2-big").unwrap();
+    let path = tmp.path().join("big.bin");
+    let file = fs::File::create(&path).unwrap();
+    // Sparse, so it costs no disk space.
+    file.set_len(shade_fs::DEFAULT_READ_LIMIT + 1024 * 1024)
+        .unwrap();
+    drop(file);
+    assert!(read(&path).is_err());
+    let seen = version(&path).unwrap();
+    write(&path, b"small now", &seen).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"small now");
+}

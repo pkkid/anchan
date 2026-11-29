@@ -5,7 +5,7 @@ lives here (docs/architecture.md §9), so every other crate reads and writes thr
 
 | Item | What it does |
 |---|---|
-| `read`, `read_limited`, `version` | Read a whole file (capped, 256 MiB by default) and get its `Version`: absent, or present with a SHA-256 `ContentHash`. |
+| `read`, `read_limited`, `version` | Read a whole file (capped, 256 MiB by default) and get its `Version`: absent, or present with a SHA-256 `ContentHash`. `version` streams the hash, so it has no cap. |
 | `write` | Atomic replace: temp file beside the target, fsync, compare, rename, fsync the directory. Takes the `Version` the caller read and refuses if the file changed on disk. |
 | `AppDirs` | Platform data and config dirs, plus `palettes_dir`, `backups_dir` and `settings_file`. `AppDirs::new` points them anywhere. |
 | `Trash` | Moves files to the OS trash, never deletes. |
@@ -21,13 +21,17 @@ lives here (docs/architecture.md §9), so every other crate reads and writes thr
   that gap of microseconds can still be lost; it never tears a file.
 - **A crash leaves the old file or the new one.** The worst left behind is a stray
   `.<name>.<pid>.<n>.shade-tmp` beside the target. Symlinks are followed and Unix permissions
-  carry over to the new file.
+  carry over to the new file (the Windows read-only flag does not).
 - **Deletes go to the trash and are only ever renames.** On Linux that is the freedesktop.org
   Trash spec, implemented here: `~/.local/share/Trash` (honouring `XDG_DATA_HOME`), or
   `$topdir/.Trash/$uid` / `$topdir/.Trash-$uid` for files on other volumes, with a
   `.trashinfo` so the desktop can restore the file. macOS moves into `~/.Trash`. Windows has
   no Recycle Bin support yet and returns `unsupported`. When no trash can take a file in one
-  rename, the call fails with `unsupported` and the file stays put.
+  rename, the call fails with `unsupported` and the file stays put. Nothing already in the
+  trash is ever replaced: regular files are hard-linked into place (which fails if the name is
+  taken) and then unlinked; directories and symlinks fall back to a check then a rename.
+  Symlinks in the parent path are resolved first, so the recorded path and the volume are the
+  real ones. Trash dirs Shade creates are private (0700).
 - **Deletion dates are UTC.** The trash spec asks for local time, which needs a time zone
   database; UTC keeps the crate pure Rust with no platform bindings.
 - **Backups** of `blue.json` are `blue.json.<unix-ms>.bak` in one dir. A backup is skipped when
