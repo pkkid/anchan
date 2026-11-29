@@ -21,6 +21,8 @@
 //! - A file that is not valid JSON, not UTF-8, not an object, or over [`MAX_FILE_BYTES`] is
 //!   never overwritten: reads see an empty config and [`Config::problem`] says why. The same
 //!   holds for a file from a newer Shade (a `version` above [`VERSION`]), which still reads.
+//! - A change that would make the file larger than [`MAX_FILE_BYTES`] is refused before
+//!   anything is written, so Shade never saves a file it could not open again.
 //! - Before the first change of a session, the file as it was is copied to the rolling
 //!   backups (when the store has them), so a bad session can always be rolled back.
 
@@ -116,8 +118,10 @@ impl Config {
     /// Re-reads the file, hands section `name` (an object, created empty if absent) to
     /// `change`, and writes the result back with the version read.
     ///
-    /// Nothing is written when `change` fails, when the file cannot be used (see
-    /// [`Config::problem`]), or when the section holds something other than an object.
+    /// Nothing is written, and what [`Config::section`] returns stays as it was, when `change`
+    /// fails, when the file cannot be used (see [`Config::problem`]), when the section holds
+    /// something other than an object, or when the file would grow past [`MAX_FILE_BYTES`]
+    /// (`io`: the other sections or hand-added keys take the room, not the change alone).
     /// Every other section and every key `change` leaves alone is kept as it was on disk.
     pub fn edit_section<T>(
         &mut self,
@@ -178,6 +182,18 @@ impl Config {
         let mut text = serde_json::to_string_pretty(&root)
             .map_err(|e| Error::internal(format!("cannot write the config: {e}")))?;
         text.push('\n');
+        // A file Shade could not read back would lose every section on the next open.
+        if text.len() as u64 > MAX_FILE_BYTES {
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!(
+                    "the config file would take {} bytes, over the {MAX_FILE_BYTES} Shade reads; \
+                     not saving. Remove some palettes, or keys added to {} by hand",
+                    text.len(),
+                    path.display()
+                ),
+            ));
+        }
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             shade_fs::create_dir_all(dir)?;
         }
@@ -535,6 +551,121 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "{\"version\": 7, \"settings\": {\"a\": 2}}"
         );
+    }
+
+    /// Adds a hand-written `pad` string to the file so that Shade's own pretty form of it is
+    /// `slack` bytes under [`MAX_FILE_BYTES`].
+    fn pad_to_cap(path: &Path, slack: usize) {
+        let mut root: Map<String, Value> = if path.exists() {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        } else {
+            Map::new()
+        };
+        root.insert("pad".into(), json!(""));
+        let size = serde_json::to_string_pretty(&root).unwrap().len() + 1;
+        let cap = usize::try_from(MAX_FILE_BYTES).unwrap();
+        root.insert("pad".into(), json!("p".repeat(cap - size - slack)));
+        let mut text = serde_json::to_string_pretty(&root).unwrap();
+        text.push('\n');
+        assert_eq!(text.len(), cap - slack);
+        write(path, &text);
+    }
+
+    fn unpad(path: &Path) {
+        let mut root: Map<String, Value> =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        root.shift_remove("pad");
+        write(path, &serde_json::to_string_pretty(&root).unwrap());
+    }
+
+    #[test]
+    fn a_change_that_would_pass_the_read_limit_is_refused() {
+        let (_dir, path) = temp();
+        write(&path, "{\"version\": 1, \"settings\": {\"a\": 1}}");
+        pad_to_cap(&path, 10);
+        let on_disk = std::fs::read(&path).unwrap();
+        let mut c = Config::open(&path).unwrap();
+        assert!(c.problem().is_none());
+
+        let err = c
+            .edit_section("settings", |s| {
+                s.insert("long".into(), json!("x".repeat(100)));
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Io);
+        assert!(err.message.contains("over the"), "{}", err.message);
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            on_disk,
+            "the file is unchanged"
+        );
+        assert_eq!(c.section("settings").unwrap(), &json!({"a": 1}));
+        assert!(c.problem().is_none(), "the file itself is still fine");
+
+        // A change that fits right up to the limit still saves, and the file still opens.
+        c.edit_section("settings", |s| {
+            s.insert("a".into(), json!(1234567890));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), MAX_FILE_BYTES - 1);
+        let again = Config::open(&path).unwrap();
+        assert!(again.problem().is_none());
+        assert_eq!(
+            again.section("settings").unwrap(),
+            &json!({"a": 1234567890})
+        );
+    }
+
+    #[test]
+    fn palette_edits_undo_and_redo_that_would_pass_the_limit_fail_cleanly() {
+        use crate::{History, Session};
+        let (_dir, path) = temp();
+        let mut s = Session::new()
+            .unwrap()
+            .with_config(Config::open(&path).unwrap());
+        let create = json!({"name": "Alpha", "colors": ["#ff0000"]});
+
+        // A create that would pass the limit: refused, nothing recorded or written.
+        write(&path, "{\"version\": 1}");
+        pad_to_cap(&path, 20);
+        let on_disk = std::fs::read(&path).unwrap();
+        let err = s.execute("palette.create", create.clone()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Io, "{}", err.message);
+        assert_eq!(std::fs::read(&path).unwrap(), on_disk);
+        assert_eq!(s.undo().undo_len(History::Palette), 0);
+        assert!(s.config().section("palettes").is_none());
+
+        // Redo of the create, once the file has filled up: fails and stays on the stack.
+        unpad(&path);
+        s.execute("palette.create", create).unwrap();
+        s.execute("palette.undo", json!({})).unwrap();
+        let undone = s.config().section("palettes").cloned();
+        pad_to_cap(&path, 20);
+        let on_disk = std::fs::read(&path).unwrap();
+        let err = s.execute("palette.redo", json!({})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Io, "{}", err.message);
+        assert_eq!(std::fs::read(&path).unwrap(), on_disk);
+        assert_eq!(s.undo().redo_len(History::Palette), 1);
+        assert_eq!(s.config().section("palettes").cloned(), undone);
+        unpad(&path);
+        s.execute("palette.redo", json!({})).unwrap();
+
+        // Undo of a delete, the same way.
+        s.execute("palette.delete", json!({"name": "Alpha", "confirm": true}))
+            .unwrap();
+        let undo_len = s.undo().undo_len(History::Palette);
+        pad_to_cap(&path, 20);
+        let on_disk = std::fs::read(&path).unwrap();
+        let err = s.execute("palette.undo", json!({})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Io, "{}", err.message);
+        assert_eq!(std::fs::read(&path).unwrap(), on_disk);
+        assert_eq!(s.undo().undo_len(History::Palette), undo_len);
+        unpad(&path);
+        s.execute("palette.undo", json!({})).unwrap();
+        let names = s.execute("palette.list", json!({})).unwrap()["palettes"].clone();
+        assert!(names.to_string().contains("Alpha"), "{names}");
     }
 
     #[test]
