@@ -34,6 +34,9 @@ pub const MAX_STOPS: usize = 5;
 /// The widest or tallest canvas, at any scale, in pixels.
 pub const MAX_SIDE: u32 = 1 << 16;
 
+/// The largest shadow blur buffer, in pixels: room for a full-size render plus its halo.
+pub const MAX_SHADOW_PIXELS: u64 = 2 * MAX_PIXELS;
+
 /// Per-channel tolerance (0 to 255) of the auto balance margin search.
 pub const BALANCE_TOLERANCE: u8 = 5;
 
@@ -666,48 +669,51 @@ fn box_pass(data: &[u8], tmp: &mut [u8], w: usize, h: usize, r: usize, horizonta
 }
 
 /// Draws the blurred shadow of the content box.
-pub(crate) fn draw_shadow(out: &mut Pixmap, frame: &Frame<'_>, layout: &Layout, scale: f64) {
+/// Fails with `bad_params` when the blur buffer (the shadow's reach, clipped to the output plus
+/// a halo) would be over [`MAX_SHADOW_PIXELS`].
+pub(crate) fn draw_shadow(
+    out: &mut Pixmap,
+    frame: &Frame<'_>,
+    layout: &Layout,
+    scale: f64,
+) -> Result<(), Error> {
     let s = frame.shadow;
     if s.size <= 0.0 || s.opacity <= 0.0 {
-        return;
+        return Ok(());
     }
     let to_out = layout.canvas_to_output(scale);
     let Some(rect) = out_rect(layout.content, to_out) else {
-        return;
+        return Ok(());
     };
     let Some(rect) = rect.transform(Transform::from_translate(0.0, (s.offset * scale) as f32))
     else {
-        return;
+        return Ok(());
     };
     let spread = (s.size * scale).max(1.0);
     let box_r = ((spread / 3.0).round() as usize).max(1);
     let margin = (3 * box_r + 2) as f32;
     let (ow, oh) = (out.width() as f32, out.height() as f32);
-    // Blur over the output plus a halo, so shadow outside an export crop still bleeds in. A
-    // halo that would take the buffer over the pixel limit is dropped (the output alone is
-    // within it).
-    let region = |halo: f32| {
-        (
-            (rect.left() - margin).floor().max(-halo),
-            (rect.top() - margin).floor().max(-halo),
-            (rect.right() + margin).ceil().min(ow + halo),
-            (rect.bottom() + margin).ceil().min(oh + halo),
-        )
-    };
-    let (mut l, mut t, mut r, mut b) = region(margin);
-    if f64::from(r - l) * f64::from(b - t) > MAX_PIXELS as f64 {
-        (l, t, r, b) = region(0.0);
-    }
+    // Blur over the output plus a halo, so shadow outside an export crop still bleeds in and a
+    // crop matches the same part of the full render.
+    let l = (rect.left() - margin).floor().max(-margin);
+    let t = (rect.top() - margin).floor().max(-margin);
+    let r = (rect.right() + margin).ceil().min(ow + margin);
+    let b = (rect.bottom() + margin).ceil().min(oh + margin);
     if r <= l || b <= t {
-        return;
+        return Ok(());
+    }
+    if f64::from(r - l) * f64::from(b - t) > MAX_SHADOW_PIXELS as f64 {
+        return Err(Error::bad_params(format!(
+            "the frame shadow would need over {MAX_SHADOW_PIXELS} px; use a smaller shadow or scale"
+        )));
     }
     let (rw, rh) = ((r - l) as u32, (b - t) as u32);
     let Some(mut mask) = Mask::new(rw, rh) else {
-        return;
+        return Ok(());
     };
     let radius = clamped_radius(frame.radius, layout) * scale as f32;
     let Some(path) = rounded_rect(rect, radius) else {
-        return;
+        return Ok(());
     };
     mask.fill_path(
         &path,
@@ -755,6 +761,7 @@ pub(crate) fn draw_shadow(out: &mut Pixmap, frame: &Frame<'_>, layout: &Layout, 
             }
         }
     }
+    Ok(())
 }
 
 /// The corner radius in 1x pixels, at most half the content's shorter side.

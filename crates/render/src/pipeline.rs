@@ -116,7 +116,9 @@ pub(crate) fn to_pixmap(image: &RgbaImage) -> Result<Pixmap, Error> {
 /// `pixmap` as a straight-alpha image.
 pub fn to_image(pixmap: Pixmap) -> Result<RgbaImage, Error> {
     let (w, h) = (pixmap.width(), pixmap.height());
-    RgbaImage::new(w, h, pixmap.take_demultiplied())
+    let mut bytes = pixmap.take();
+    demultiply(&mut bytes, w, None);
+    RgbaImage::new(w, h, bytes)
 }
 
 impl Renderer {
@@ -142,18 +144,14 @@ impl Renderer {
     /// exact straight-alpha bytes, which a premultiplied round trip would lose when translucent.
     pub fn render(&mut self, scene: &Scene<'_>, scale: f64) -> Result<RgbaImage, Error> {
         let out = self.render_pixmap(scene, scale)?;
-        let exact = if scale == 1.0 {
-            straight_pixels(&out, scene.source, &Renderer::layout(scene)?)
-        } else {
-            Vec::new()
-        };
+        let layout = Renderer::layout(scene)?;
         let (w, h) = (out.width(), out.height());
-        let mut bytes = out.take_demultiplied();
-        for (i, px) in exact {
-            if let Some(o) = bytes.get_mut(i..i + 4) {
-                o.copy_from_slice(&px);
-            }
-        }
+        let mut bytes = out.take();
+        demultiply(
+            &mut bytes,
+            w,
+            (scale == 1.0).then_some((scene.source, &layout)),
+        );
         RgbaImage::new(w, h, bytes)
     }
 
@@ -176,7 +174,7 @@ impl Renderer {
         };
 
         frame::draw_background(&mut out, scene.frame, &layout, scale)?;
-        frame::draw_shadow(&mut out, scene.frame, &layout, scale);
+        frame::draw_shadow(&mut out, scene.frame, &layout, scale)?;
         frame::draw_shot(
             &mut out,
             shot.as_ref().unwrap_or(&source),
@@ -209,48 +207,60 @@ fn premultiply([r, g, b, a]: [u8; 4]) -> [u8; 4] {
     [m(r), m(g), m(b), a]
 }
 
-/// The translucent shot pixels of a 1x render whose premultiplied value is the source's own,
-/// as (byte index in the output, the source's straight-alpha bytes). Putting these back keeps
-/// the exact bytes a premultiplied round trip would lose.
-fn straight_pixels(out: &Pixmap, source: &RgbaImage, layout: &Layout) -> Vec<(usize, [u8; 4])> {
-    let mut found = Vec::new();
-    let Some(to_source) = layout.source_to_canvas().invert() else {
-        return found;
-    };
-    let (vx, vy) = (i64::from(layout.view.x), i64::from(layout.view.y));
-    let shot = layout.shot;
-    let (sx0, sy0) = (i64::from(shot.x), i64::from(shot.y));
-    // The shot clipped to the view, in canvas pixels.
-    let x0 = sx0.max(vx);
-    let y0 = sy0.max(vy);
-    let x1 = (sx0 + i64::from(shot.width)).min(vx + i64::from(layout.view.width));
-    let y1 = (sy0 + i64::from(shot.height)).min(vy + i64::from(layout.view.height));
-    let stride = i64::from(source.width()) * 4;
-    let w = i64::from(out.width());
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let mut p = [tiny_skia::Point::from_xy(x as f32 + 0.5, y as f32 + 0.5)];
-            to_source.map_points(&mut p);
-            let (px, py) = (p[0].x.floor() as i64, p[0].y.floor() as i64);
-            let oi = (y - vy) * w + (x - vx);
-            let (Ok(si), Ok(oi)) = (usize::try_from(py * stride + px * 4), usize::try_from(oi))
-            else {
-                continue;
-            };
-            let (Some(&[r, g, b, a]), Some(o)) =
-                (source.pixels().get(si..si + 4), out.pixels().get(oi))
-            else {
-                continue;
-            };
-            if a == 255 {
-                continue;
+/// Turns premultiplied `bytes` (`w` wide) into straight alpha in place. With `exact` (a 1x
+/// render), a shot pixel whose value is the source's own premultiplied value gets the source's
+/// straight bytes back, which demultiplying would lose when translucent.
+fn demultiply(bytes: &mut [u8], w: u32, exact: Option<(&RgbaImage, &Layout)>) {
+    let w = i64::from(w);
+    let exact = exact.and_then(|(source, layout)| {
+        let to_source = layout.source_to_canvas().invert()?;
+        let v = layout.view;
+        let shot = layout.shot;
+        // The shot in output pixels (the view's origin is the output's).
+        let x0 = i64::from(shot.x) - i64::from(v.x);
+        let y0 = i64::from(shot.y) - i64::from(v.y);
+        let bounds = (
+            x0,
+            y0,
+            x0 + i64::from(shot.width),
+            y0 + i64::from(shot.height),
+        );
+        Some((source, to_source, i64::from(v.x), i64::from(v.y), bounds))
+    });
+    for (i, px) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let a = px[3];
+        if a == 255 {
+            continue;
+        }
+        if let Some((source, to_source, vx, vy, (x0, y0, x1, y1))) = exact {
+            let (x, y) = (i as i64 % w, i as i64 / w);
+            if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
+                let mut p = [tiny_skia::Point::from_xy(
+                    (x + vx) as f32 + 0.5,
+                    (y + vy) as f32 + 0.5,
+                )];
+                to_source.map_points(&mut p);
+                let (sx, sy) = (p[0].x.floor(), p[0].y.floor());
+                if sx >= 0.0 && sy >= 0.0 {
+                    // Non-negative and within the source when inside the shot.
+                    let si = (sy as usize * source.width() as usize + sx as usize) * 4;
+                    if let Some(&[r, g, b, sa]) = source.pixels().get(si..si + 4)
+                        && premultiply([r, g, b, sa]) == *px
+                    {
+                        *px = [r, g, b, sa];
+                        continue;
+                    }
+                }
             }
-            if premultiply([r, g, b, a]) == [o.red(), o.green(), o.blue(), o.alpha()] {
-                found.push((oi * 4, [r, g, b, a]));
+        }
+        if a == 0 {
+            *px = [0; 4];
+        } else {
+            for c in &mut px[..3] {
+                *c = ((u32::from(*c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8;
             }
         }
     }
-    found
 }
 
 /// Draws one annotation through the function of its kind.

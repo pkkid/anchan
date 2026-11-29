@@ -375,6 +375,19 @@ fn huge_sizes_are_refused_before_allocating() {
             },
             1.0,
         ),
+        // A valid shadow whose blur buffer at this scale would be over the limit.
+        (
+            &src,
+            Frame {
+                shadow: Shadow {
+                    size: 65536.0,
+                    offset: 0.0,
+                    opacity: 0.5,
+                },
+                ..Frame::default()
+            },
+            16.0,
+        ),
         // Scales out of range.
         (&src, Frame::default(), 1e9),
         (&src, Frame::default(), 0.0),
