@@ -237,7 +237,7 @@ fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         mode: p.mode.into(),
         pointer: p.pointer.unwrap_or(false),
     })?;
-    let doc = Document::new(shot.image.clone())?;
+    let doc = framed(session, Document::new(shot.image.clone())?, None)?;
     snap::replace(session, SnapState::holding(doc, None));
 
     // The after-capture actions are best effort: the capture already succeeded and is on the
@@ -263,6 +263,22 @@ fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     Ok(out)
 }
 
+/// `doc` with the frame of the `snap.default_look` Look, if one is set and readable. A
+/// `.shade` document (`format`) keeps its own frame.
+fn framed(
+    session: &Session,
+    mut doc: Document,
+    format: Option<snap::SourceFormat>,
+) -> Result<Document, Error> {
+    if format == Some(snap::SourceFormat::Shade) {
+        return Ok(doc);
+    }
+    if let Some(frame) = crate::looks::default_frame(session) {
+        doc.apply(crate::looks::frame_op(frame))?;
+    }
+    Ok(doc)
+}
+
 fn setting(session: &Session, key: &str) -> bool {
     session
         .settings()
@@ -276,6 +292,7 @@ fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: OpenParams = parse(params)?;
     let path = PathBuf::from(&p.path);
     let (doc, format) = snap::read_file(&path)?;
+    let doc = framed(session, doc, Some(format))?;
     snap::replace(session, SnapState::holding(doc, Some((path, format))));
     Ok(session.snap().to_json())
 }
@@ -284,22 +301,23 @@ fn paste(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
     let empty = || {
         Error::not_found("the clipboard holds no image or image file")
     };
-    let doc = match session.platform().clipboard().read()? {
-        Some(ClipboardData::Image(image)) => Document::new(image)?,
-        Some(ClipboardData::Files(files)) => first_image(&files)?,
+    let (doc, format) = match session.platform().clipboard().read()? {
+        Some(ClipboardData::Image(image)) => (Document::new(image)?, None),
+        Some(ClipboardData::Files(files)) => first_image(&files).map(|(d, f)| (d, Some(f)))?,
         Some(ClipboardData::Text(_)) | None => return Err(empty()),
     };
+    let doc = framed(session, doc, format)?;
     // A pasted file is copied in, never tied to: saving must not overwrite it.
     snap::replace(session, SnapState::holding(doc, None));
     Ok(session.snap().to_json())
 }
 
 /// The first of `files` that opens as an image or document.
-fn first_image(files: &[PathBuf]) -> Result<Document, Error> {
+fn first_image(files: &[PathBuf]) -> Result<(Document, snap::SourceFormat), Error> {
     let mut last = Error::not_found("the clipboard holds no files");
     for file in files {
         match snap::read_file(Path::new(file)) {
-            Ok((doc, _)) => return Ok(doc),
+            Ok(found) => return Ok(found),
             Err(e) => last = e,
         }
     }

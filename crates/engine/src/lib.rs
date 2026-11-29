@@ -11,6 +11,7 @@ pub mod config;
 pub mod envelope;
 pub mod history;
 pub mod keymap;
+pub mod looks;
 pub mod loupe;
 pub mod palettes;
 pub mod pick;

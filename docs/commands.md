@@ -152,19 +152,44 @@ More keys (per-tool styles) arrive with the features that use them.
 
 ### snap.frame
 
-| Id | Label | Params | Effect | Status |
-|---|---|---|---|---|
-| `snap.frame.background.set` | Background | `{ kind: none \| solid \| gradient \| image, color?, gradient? { type, angle, stops }, image? }` | W | planned |
-| `snap.frame.padding.set` | Padding | `{ percent }` | W | planned |
-| `snap.frame.radius.set` | Corner radius | `{ px }` | W | planned |
-| `snap.frame.shadow.set` | Shadow | `{ size, offset?, opacity? }` | W | planned |
-| `snap.frame.border.set` | Border | `{ width, color }` | W | planned |
-| `snap.frame.aspect.set` | Aspect ratio | `{ ratio: auto \| "16:9" \| ... }` | W | planned |
-| `snap.frame.balance.set` | Auto balance | `{ on }` | W | planned |
-| `snap.look.list` | List looks | `{}` | Q | planned |
-| `snap.look.apply` | Apply look | `{ name }` | W | planned |
-| `snap.look.save` | Save look | `{ name }` | W | planned |
-| `snap.look.delete` | Delete look | `{ name, confirm }` | D | planned |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `snap.frame.background.set` | Background | `{ kind: none \| solid \| gradient \| image, color?, gradient? { type, angle, stops }, image?, path?, coalesce? }` | W | H | available |
+| `snap.frame.padding.set` | Padding | `{ percent, coalesce? }` | W | H | available |
+| `snap.frame.radius.set` | Corner radius | `{ px, coalesce? }` | W | H | available |
+| `snap.frame.shadow.set` | Shadow | `{ size, offset?, opacity?, coalesce? }` | W | H | available |
+| `snap.frame.border.set` | Border | `{ width, color?, coalesce? }` | W | H | available |
+| `snap.frame.aspect.set` | Aspect ratio | `{ ratio: auto \| "16:9" \| ..., coalesce? }` | W | H | available |
+| `snap.frame.balance.set` | Auto balance | `{ on, coalesce? }` | W | H | available |
+| `snap.look.list` | List looks | `{}` | Q | H | available |
+| `snap.look.apply` | Apply look | `{ name }` | W | H | available |
+| `snap.look.save` | Save look | `{ name, confirm? }` | W | H | available |
+| `snap.look.delete` | Delete look | `{ name, confirm }` | D | H | available |
+
+- Each `snap.frame.*.set` changes one frame setting of the open document and is one step on
+  the Doc undo stack; calls with the same `coalesce` key in a row (a slider drag) are one step,
+  and a set that changes nothing records none. Each returns the state `snap.inspect` describes.
+  All are disabled with no document. Values are bounded as in the `.shade` format: `percent`
+  0 to 100, `px`, `size` and `width` 0 to 16384, `offset` -16384 to 16384, `opacity` 0 to 1,
+  2 to 5 gradient stops in order, an aspect term 1 to 1000.
+- `background.set` takes only the fields its `kind` uses: `color` for `solid`, `gradient` for
+  `gradient`, and for `image` either `image` (a base64 PNG) or `path` (a PNG, JPEG or WebP
+  file, read as `snap.open` reads it). `shadow.set` and `border.set` keep the fields left out.
+- Looks are saved sets of every frame setting, kept in the `looks` section of `shade.json`
+  (architecture.md §8), so they last across sessions. Names are unique ignoring case, trimmed,
+  1 to 256 characters with no control characters; commands find a Look ignoring case.
+- `snap.look.list` returns `{ looks: [{ name, default, frame }], default_look }`, plus
+  `problems` when a stored Look cannot be read (it is skipped, and kept in the file).
+- `snap.look.apply` sets every frame setting of the open document to the Look's in one Doc
+  step and adds `look` (its name) to the state; a missing Look is `not_found`.
+- `snap.look.save` saves the open document's frame and returns `{ name, default, frame,
+  replaced }`. Looks have no undo, so replacing a Look of the same name fails with
+  `needs_confirm` unless `confirm` is true. At most 256 Looks.
+- `snap.look.delete` removes a Look for good. It leaves `snap.default_look` alone; a default
+  naming no Look applies nothing.
+- With `snap.default_look` naming a Look, `snap.capture`, `snap.paste` and `snap.open` of a
+  PNG, JPEG or WebP start the new document with that Look's frame, in the same undo step. An
+  opened or pasted `.shade` document keeps its own frame.
 
 ## pick
 

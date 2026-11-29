@@ -23,6 +23,7 @@ areas! {
     settings,
     ruler,
     snap,
+    snap_frame,
 }
 
 /// Every built-in command, area by area.
