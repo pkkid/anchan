@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use shade_core::{Error, app};
-use shade_engine::{Envelope, Session};
+use shade_engine::{Config, Envelope, Session};
+use shade_fs::AppDirs;
 use shade_platform::{Fixture, Platform};
 
 /// Exit code when every step succeeded.
@@ -352,9 +353,16 @@ fn dispatch(
     }
 }
 
-/// A headless session, on a fixture whose screen is `screen` when given.
+/// A headless session on the user's config (`shade.json` in the config dir, so settings and
+/// palettes persist), on a fixture whose screen is `screen` when given.
 fn new_session(screen: Option<PathBuf>) -> Result<Session, Usage> {
-    let session = Session::new().or_else(|e| usage(format!("cannot start: {}", e.message)))?;
+    let start = |e: Error| format!("cannot start: {}", e.message);
+    let config = AppDirs::from_env()
+        .and_then(|dirs| Config::open_in(&dirs))
+        .or_else(|e| usage(start(e)))?;
+    let session = Session::new()
+        .or_else(|e| usage(start(e)))?
+        .with_config(config);
     Ok(match screen {
         None => session,
         Some(path) => {

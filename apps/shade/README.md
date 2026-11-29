@@ -26,6 +26,9 @@ shade mcp [--screen <png>]            # MCP server on stdin and stdout
   closes or `app.quit` runs. stdout carries only protocol messages; logs go to stderr. See
   [crates/mcp/README.md](../../crates/mcp/README.md). It exits `0` when stdin closes, `1` if
   stdout fails, `2` for a usage error.
+- Every subcommand's session opens the user's config (`shade.json` in the config dir, moved
+  by `SHADE_CONFIG_DIR`), so settings and palettes changed through `shade run` or `shade mcp`
+  persist. A config that cannot be read is a usage error (`cannot start: ...`).
 - Exit codes: `0` when every step succeeds, `1` when a command fails, `2` for usage errors
   (unknown subcommand or option, invalid `--params` JSON, an unreadable script or `--screen`
   file). Usage errors print to stderr and nothing to stdout.
@@ -39,5 +42,10 @@ built binary with `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` in temp dirs, and comp
 output with an in-process `Session` given the same input (`tests/shade/support.rs`).
 `tests/shade/script.rs` holds the script workflows: a workflow is a list of `(id, params)`
 steps passed to `check_workflow`. `tests/shade/mcp.rs` drives `shade mcp` as a subprocess with
-`shade_mcp::testing::spawn`. `tests/shade/packaging.rs` checks `packaging/linux/`
+`shade_mcp::testing::spawn`. `tests/shade/acceptance.rs` is the M1 exit check: over MCP tools
+only it creates a palette, adds, adjusts (OKLCH) and renames colors, exports a `.gpl`, compares
+it byte for byte with `tests/shade/golden/acceptance.gpl`, re-imports it, and reads the palette
+back from `shade.json` in a second server. After an intended change to that output, regenerate
+the golden file with `SHADE_BLESS=1 cargo test -p shade --test shade acceptance` and review
+the diff; without `SHADE_BLESS` the test only compares. `tests/shade/packaging.rs` checks `packaging/linux/`
 against `shade_core::app`.
