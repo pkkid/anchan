@@ -154,15 +154,21 @@ pub struct CommandSpec {
 
 ### Execute contract
 
-`Session::execute(id, params) -> Result<Value, CmdError>` is the only way state changes. It:
-1. looks up the id;
-2. validates the params against the schema;
-3. checks `enabled`;
-4. enforces confirmation;
-5. runs the command, then records history.
+`Session::execute(id, params) -> Result<Value, CmdError>` is the only way state changes.
+`CmdError` is `shade_core::Error`. It stops at the first failing step:
+1. looks up the id (`unknown_command`);
+2. validates the params against the params struct, `null` meaning `{}` (`bad_params`);
+3. checks the session can serve the command's `needs`, so `Window` commands fail headless
+   (`unsupported`);
+4. checks `enabled` (`disabled`);
+5. enforces confirmation for `Destructive` commands (`needs_confirm`);
+6. runs the command, then records history. A panic in a command becomes `internal`.
 
 Results are plain JSON-serialisable data from the model, never platform objects. It never
-panics to a surface.
+panics to a surface. Every surface prints the same envelope, from `Session::execute_envelope`:
+`{"ok": true, "result": ...}` or
+`{"ok": false, "error": {"code", "message", "suggestions"?}}`, where `suggestions` lists the
+nearest ids for `unknown_command`.
 
 Error codes:
 
