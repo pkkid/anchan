@@ -188,7 +188,8 @@ app had.
 - A "Picked today" palette fills itself with recent picks.
 - Import and export: GIMP `.gpl`, Adobe `.ase`, JSON, CSS/SCSS variables and plain hex lists.
   More formats can come later.
-- Stored as plain files in the data folder, with automatic local backups.
+- Kept with the settings in Shade's one config file, `shade.json`, which is backed up
+  automatically before each session's first change.
 - The active palette is the palette tray shown in Snap as well.
 
 ### Later (not v1, decide)

@@ -94,6 +94,9 @@ and writes the whole file pretty-printed with `shade_fs::write` and the version 
 sections and unknown keys are kept in order (serde_json `preserve_order`); comments cannot
 be, as JSON has none. The first change of a session backs the file up first. A file that is
 not valid JSON, too large, or from a newer Shade is never written; `Config::problem` says why.
+A change that would make the file larger than `MAX_FILE_BYTES` (8 MiB, what `Config::open`
+reads) fails with `io` before anything is written or changed in memory, so an undo or redo that
+would pass it fails and keeps its step.
 
 Settings are views over the config: `session.settings()` is a `Settings` (get, entry,
 problem) and the `settings.*` commands use `SettingsMut` (set, reset). To add a setting, add a
