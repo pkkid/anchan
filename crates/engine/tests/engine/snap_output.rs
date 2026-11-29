@@ -146,6 +146,28 @@ fn save_names_new_files_and_then_reuses_the_document_file() {
 }
 
 #[test]
+fn save_never_replaces_a_file_another_app_changed() {
+    let tmp = TempDir::new("m3.12-save-changed").unwrap();
+    let (mut s, _) = session();
+    let src = framed_doc(&mut s, tmp.path());
+    std::fs::write(&src, b"edited elsewhere").unwrap();
+    let err = s.execute("snap.save", json!({})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Io);
+    assert!(err.message.contains("changed on disk"), "{}", err.message);
+    assert_eq!(std::fs::read(&src).unwrap(), b"edited elsewhere");
+    assert_eq!(run(&mut s, "snap.inspect", json!({}))["dirty"], true);
+
+    // After a save as, saving again goes to the new file, which it knows.
+    let out = tmp.path().join("mine.png");
+    run(&mut s, "snap.export", json!({ "path": out }));
+    run(&mut s, "snap.rotate", json!({ "quarter_turns": 1 }));
+    run(&mut s, "snap.save", json!({}));
+    std::fs::write(&out, b"edited elsewhere").unwrap();
+    run(&mut s, "snap.rotate", json!({ "quarter_turns": 1 }));
+    assert_eq!(fails(&mut s, "snap.save", json!({})), ErrorCode::Io);
+}
+
+#[test]
 fn a_shade_document_saves_as_a_document() {
     let tmp = TempDir::new("m3.12-save-shade").unwrap();
     let (mut s, _) = session();
@@ -184,7 +206,15 @@ fn copy_puts_the_render_on_the_clipboard() {
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].file_name().unwrap(), "out.png");
     assert_eq!(decode(&files[0]), export_px);
+    // Each copy is a new file; an earlier one is never replaced.
+    run(&mut s, "snap.copy", json!({ "as_file": true }));
+    let Some(ClipboardData::Files(again)) = fixture.clipboard() else {
+        panic!("no files on the clipboard");
+    };
+    assert_eq!(again[0].file_name().unwrap(), "out (2).png");
+    assert!(files[0].exists());
     std::fs::remove_file(&files[0]).unwrap();
+    std::fs::remove_file(&again[0]).unwrap();
 }
 
 #[test]

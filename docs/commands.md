@@ -156,9 +156,11 @@ changes fail with `io` until it is fixed.
   file is written as a document), else as a new PNG named `Screenshot YYYY-MM-DD HH-MM-SS.png`
   (UTC, then ` (2)` and on) in the session's save dir, which the surface sets to
   `~/Pictures/Screenshots` (`shade-fs` `AppDirs::screenshots_dir`). With no save dir that is
-  `unsupported`. It returns the state plus `saved: { path, format }`.
-- `snap.copy` puts the 1x render on the clipboard, or with `as_file` writes it as a PNG in
-  Shade's temp folder and copies that file. It returns `{ copied: image | file, width,
+  `unsupported`. It never replaces a file another app changed since Snap opened or last wrote
+  it: that is `io` ("changed on disk") and the document stays dirty; Save as still works. It
+  returns the state plus `saved: { path, format }`.
+- `snap.copy` puts the 1x render on the clipboard, or with `as_file` writes it as a new PNG in
+  Shade's temp folder (named after the document, never replacing a file) and copies that file. It returns `{ copied: image | file, width,
   height }`, plus `path` for a file.
 
 ### snap.annot

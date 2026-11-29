@@ -59,6 +59,9 @@ pub struct SnapState {
     path: Option<PathBuf>,
     format: Option<SourceFormat>,
     dirty: bool,
+    /// The version of `path` this document was read from or last written as, so a save
+    /// never replaces a file another app changed since. `None` when unknown.
+    version: Option<shade_fs::Version>,
     /// The selected annotations (view state, not on the undo stack). Ids an undo or delete
     /// removed are skipped on read.
     selection: Vec<AnnotationId>,
@@ -76,6 +79,7 @@ impl SnapState {
             path,
             format,
             dirty,
+            version: None,
             selection: Vec::new(),
         }
     }
@@ -112,12 +116,28 @@ impl SnapState {
             .collect()
     }
 
-    /// Records that the document now lives in `path` as `format` (a save or save as): it
-    /// becomes clean and later saves go there.
-    pub(crate) fn mark_saved(&mut self, path: PathBuf, format: SourceFormat) {
+    /// Records that the document now lives in `path` as `format`, holding `version` (a save
+    /// or save as): it becomes clean and later saves go there.
+    pub(crate) fn mark_saved(
+        &mut self,
+        path: PathBuf,
+        format: SourceFormat,
+        version: shade_fs::Version,
+    ) {
         self.path = Some(path);
         self.format = Some(format);
         self.dirty = false;
+        self.version = Some(version);
+    }
+
+    /// The version of the document's file as last read or written, if known.
+    pub(crate) fn version(&self) -> Option<&shade_fs::Version> {
+        self.version.as_ref()
+    }
+
+    /// Sets the version of the document's file as just read.
+    pub(crate) fn set_version(&mut self, version: Option<shade_fs::Version>) {
+        self.version = version;
     }
 
     /// Replaces the selection. `snap.annot.select` checks the ids first.

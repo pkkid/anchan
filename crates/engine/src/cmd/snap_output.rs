@@ -220,7 +220,7 @@ fn export(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     shade_fs::write(&path, &bytes, &version)?;
     session
         .snap_mut()
-        .mark_saved(path.clone(), source_format(format));
+        .mark_saved(path.clone(), source_format(format), Version::of(&bytes));
     let mut out = session.snap().to_json();
     out["saved"] = json!({ "path": path.to_string_lossy(), "format": format.as_str(), "scale": scale, "bytes": bytes.len() });
     Ok(out)
@@ -248,9 +248,13 @@ pub(crate) fn save_document(session: &mut Session) -> Result<(PathBuf, SourceFor
                 SourceFormat::Jpeg => codec::encode(&rendered(session, 1.0)?, Format::Jpeg, None)?,
                 SourceFormat::Webp => codec::encode(&rendered(session, 1.0)?, Format::Webp, None)?,
             };
-            // Save replaces the document's own file whatever it holds now: that is the save.
+            // Replace only the file as it was read or last written; a change by another app
+            // since is refused ("changed on disk"), and Save as still works.
+            let version = match state.version() {
+                Some(v) => *v,
+                None => shade_fs::version(path)?,
+            };
             let path = path.to_path_buf();
-            let version = shade_fs::version(&path)?;
             (path, format, bytes, version)
         }
         _ => {
@@ -267,7 +271,9 @@ pub(crate) fn save_document(session: &mut Session) -> Result<(PathBuf, SourceFor
         }
     };
     shade_fs::write(&path, &bytes, &version)?;
-    session.snap_mut().mark_saved(path.clone(), format);
+    session
+        .snap_mut()
+        .mark_saved(path.clone(), format, Version::of(&bytes));
     Ok((path, format))
 }
 
@@ -280,13 +286,17 @@ fn new_file(dir: &Path, time: std::time::SystemTime, format: Format) -> Result<P
     let name = shade_fs::screenshot_file_name(time, format.extension());
     let stem = name
         .strip_suffix(&format!(".{}", format.extension()))
-        .unwrap_or(&name)
-        .to_owned();
+        .unwrap_or(&name);
+    free_name(dir, stem, format.extension())
+}
+
+/// `<stem>.<ext>` in `dir`, or `<stem> (2).<ext>` and on, whichever no file has yet.
+fn free_name(dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, Error> {
     for n in 1..=MAX_NAME_TRIES {
         let file = if n == 1 {
-            name.clone()
+            format!("{stem}.{ext}")
         } else {
-            format!("{stem} ({n}).{}", format.extension())
+            format!("{stem} ({n}).{ext}")
         };
         let path = dir.join(file);
         if shade_fs::version(&path)? == Version::Absent {
@@ -295,7 +305,7 @@ fn new_file(dir: &Path, time: std::time::SystemTime, format: Format) -> Result<P
     }
     Err(Error::new(
         ErrorCode::Io,
-        format!("{} has too many screenshots named {stem}", dir.display()),
+        format!("{} has too many files named {stem}", dir.display()),
     ))
 }
 
@@ -319,21 +329,21 @@ fn copy(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     }
 }
 
-/// Writes `image` as a PNG in Shade's temp folder (`<temp>/shade-<pid>/`) and returns its
+/// Writes `image` as a new PNG in Shade's temp folder (`<temp>/shade-<pid>/`) and returns its
 /// path. The name follows the document's file, else the dated screenshot name, so a pasted
-/// file has a useful name. Shade's own earlier copy of the same name is replaced.
+/// file has a useful name; it never replaces a file, so each copy gets its own.
 pub(crate) fn temp_png(session: &Session, image: &RgbaImage) -> Result<PathBuf, Error> {
     let dir = std::env::temp_dir().join(format!("shade-{}", std::process::id()));
     shade_fs::create_dir_all(&dir)?;
-    let name = session
-        .snap()
-        .path()
-        .and_then(Path::file_stem)
-        .map(|s| format!("{}.png", s.to_string_lossy()))
-        .unwrap_or_else(|| shade_fs::screenshot_file_name(session.clock().now(), "png"));
-    let path = dir.join(name);
+    let stem = match session.snap().path().and_then(Path::file_stem) {
+        Some(s) => s.to_string_lossy().into_owned(),
+        None => {
+            let name = shade_fs::screenshot_file_name(session.clock().now(), "png");
+            name.strip_suffix(".png").unwrap_or(&name).to_owned()
+        }
+    };
+    let path = free_name(&dir, &stem, "png")?;
     let bytes = codec::encode(image, Format::Png, None)?;
-    let version = shade_fs::version(&path)?;
-    shade_fs::write(&path, &bytes, &version)?;
+    shade_fs::write(&path, &bytes, &Version::Absent)?;
     Ok(path)
 }
