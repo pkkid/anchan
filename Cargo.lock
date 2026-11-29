@@ -463,6 +463,15 @@ dependencies = [
 [[package]]
 name = "shade-control"
 version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "serde",
+ "serde_json",
+ "shade-core",
+ "shade-engine",
+ "shade-fs",
+ "shade-platform",
+]
 
 [[package]]
 name = "shade-core"
