@@ -219,8 +219,24 @@ Error codes:
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
 | Ruler window | Undecorated, translucent; move and resize via compositor drag; on-top via GNOME's window menu | Topmost layered window | Floating NSWindow |
 
+The traits live in `platform` (crates/platform/README.md has the details):
+
+| Trait | Does |
+|---|---|
+| `ScreenSource` | `capture(CaptureRequest { mode: Area \| Window \| Screen, pointer })` returns a `Screenshot` (RGBA image plus scale factor) |
+| `ColorSampler` | `pick()` lets the user pick one pixel and returns its color |
+| `Clipboard` | `read()` and `write()` of text, an image or files |
+| `Shortcuts` | `bind`, `unbind`, `bindings`, and `take_activations` for pressed shortcuts |
+| `Tray` | `show(TrayMenu)`, `hide`, and `take_clicks` for chosen menu entries |
+| `Notifier` | `notify(Notification { title, body })` |
+
+The `Session` holds one `Platform`, a boxed service per trait, set with
+`Session::with_platform`. Calls fail with the shared error codes: `unsupported`, `cancelled`,
+`permission_denied`.
+
 The Fixture backend implements every trait from files and in-memory state, for tests and
-headless runs.
+headless runs. A new session starts on a fixture with no screen, so capture and pick answer
+`unsupported` until a screen is given (`--screen fixture.png`).
 
 ## 6. Snap document and rendering
 

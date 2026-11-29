@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 shade-core.workspace = true
+shade-platform.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -58,7 +58,8 @@ Each command has:
 State lives in private fields on `Session` (undo history, settings, the palette store, the
 platform handle), each with an accessor, and is set up in `Session::with_registry`. Commands
 reach it through `&Session` and `&mut Session`, never globals. The engine sees platforms only
-through the traits in `shade-platform`, never a `platform-*` crate.
+through the traits in `shade-platform`, never a `platform-*` crate: `session.platform()` returns
+the `Platform` handle, and `Session::with_platform` replaces the default fixture (no screen).
 
 Test it alone with `cargo test -p shade-engine`. Unit tests for each execute step live in
 `src/session.rs`; tests over the whole registry (hostile params, closed schemas, confirm, and
