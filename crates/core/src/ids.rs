@@ -5,9 +5,10 @@
 //! clients that read numbers as f64. The owner of a collection (the document, the palette
 //! store) hands out ids with [`AnnotationId::next`] and friends; this crate does not allocate.
 
+use std::borrow::Cow;
 use std::fmt;
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ValueError;
@@ -20,10 +21,19 @@ macro_rules! typed_id {
         $(#[$doc])*
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-            JsonSchema,
         )]
         #[serde(try_from = "u64", into = "u64")]
         pub struct $name(u64);
+
+        impl JsonSchema for $name {
+            fn schema_name() -> Cow<'static, str> {
+                Cow::Borrowed(stringify!($name))
+            }
+
+            fn json_schema(_: &mut SchemaGenerator) -> Schema {
+                json_schema!({ "type": "integer", "minimum": 0, "maximum": MAX_ID })
+            }
+        }
 
         impl $name {
             /// The first id.
@@ -115,5 +125,13 @@ mod tests {
             assert!(serde_json::from_str::<AnnotationId>(bad).is_err(), "{bad}");
         }
         assert_eq!(id.to_string(), "42");
+    }
+
+    #[test]
+    fn schema_caps_ids_at_the_limit() {
+        let schema = serde_json::to_value(schemars::schema_for!(PaletteId)).unwrap();
+        assert_eq!(schema["title"], "PaletteId");
+        assert_eq!(schema["type"], "integer");
+        assert_eq!(schema["maximum"], MAX_ID);
     }
 }

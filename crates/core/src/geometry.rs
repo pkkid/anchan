@@ -50,7 +50,9 @@ pub struct Point {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Point")]
 struct RawPoint {
+    #[schemars(range(min = -MAX_COORD, max = MAX_COORD))]
     x: f64,
+    #[schemars(range(min = -MAX_COORD, max = MAX_COORD))]
     y: f64,
 }
 
@@ -101,7 +103,9 @@ pub struct Size {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Size")]
 struct RawSize {
+    #[schemars(range(min = 0.0, max = MAX_COORD))]
     width: f64,
+    #[schemars(range(min = 0.0, max = MAX_COORD))]
     height: f64,
 }
 
@@ -150,7 +154,8 @@ impl Size {
 
 /// An axis-aligned rectangle in physical pixels: a top-left corner and a size.
 ///
-/// The edges ([`Rect::right`], [`Rect::bottom`]) may reach `2 * MAX_COORD`.
+/// Lengths are at most [`MAX_COORD`], so the edges ([`Rect::right`], [`Rect::bottom`]) stay
+/// within `2 * MAX_COORD`.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "RawRect", deny_unknown_fields)]
 pub struct Rect {
@@ -164,9 +169,13 @@ pub struct Rect {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Rect")]
 struct RawRect {
+    #[schemars(range(min = -MAX_COORD, max = MAX_COORD))]
     x: f64,
+    #[schemars(range(min = -MAX_COORD, max = MAX_COORD))]
     y: f64,
+    #[schemars(range(min = 0.0, max = MAX_COORD))]
     width: f64,
+    #[schemars(range(min = 0.0, max = MAX_COORD))]
     height: f64,
 }
 
@@ -197,14 +206,15 @@ impl Rect {
     }
 
     /// The rectangle spanned by two opposite corners, in any order (a drag from `a` to `b`).
-    pub fn from_corners(a: Point, b: Point) -> Self {
-        // Both corners lie within MAX_COORD, so the difference is at most 2 * MAX_COORD.
-        Rect {
-            x: a.x.min(b.x),
-            y: a.y.min(b.y),
-            width: (a.x - b.x).abs(),
-            height: (a.y - b.y).abs(),
-        }
+    ///
+    /// Fails when the span is wider or taller than [`MAX_COORD`].
+    pub fn from_corners(a: Point, b: Point) -> Result<Self, ValueError> {
+        Rect::new(
+            a.x.min(b.x),
+            a.y.min(b.y),
+            (a.x - b.x).abs(),
+            (a.y - b.y).abs(),
+        )
     }
 
     /// A rectangle from logical values at the given scale.
@@ -307,8 +317,17 @@ impl Rect {
         PixelRect {
             x: left as i32,
             y: top as i32,
-            width: (right - left) as u32,
-            height: (bottom - top) as u32,
+            // A zero length stays zero, so an empty rect never becomes a 1 px crop.
+            width: if self.width == 0.0 {
+                0
+            } else {
+                (right - left) as u32
+            },
+            height: if self.height == 0.0 {
+                0
+            } else {
+                (bottom - top) as u32
+            },
         }
     }
 }
@@ -341,13 +360,18 @@ impl PixelRect {
 
 /// Physical pixels per logical pixel, such as 1.0, 1.25 or 2.0.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema)]
-#[serde(try_from = "f64", into = "f64")]
+#[serde(try_from = "RawScale", into = "f64")]
 pub struct ScaleFactor(f64);
 
-impl TryFrom<f64> for ScaleFactor {
+#[derive(Deserialize, JsonSchema)]
+#[serde(transparent)]
+#[schemars(rename = "ScaleFactor")]
+struct RawScale(#[schemars(range(min = ScaleFactor::MIN, max = ScaleFactor::MAX))] f64);
+
+impl TryFrom<RawScale> for ScaleFactor {
     type Error = ValueError;
-    fn try_from(v: f64) -> Result<Self, ValueError> {
-        ScaleFactor::new(v)
+    fn try_from(raw: RawScale) -> Result<Self, ValueError> {
+        ScaleFactor::new(raw.0)
     }
 }
 
@@ -462,6 +486,10 @@ mod tests {
                 height: 2
             }
         );
+        let empty = Rect::new(1.5, 2.5, 0.0, 0.0).unwrap().to_pixel_rect();
+        assert_eq!((empty.width, empty.height), (0, 0));
+        let flat = Rect::new(1.5, 2.5, 2.0, 0.0).unwrap().to_pixel_rect();
+        assert_eq!((flat.width, flat.height), (3, 0));
         let whole = PixelRect {
             x: 3,
             y: 4,
@@ -486,17 +514,22 @@ mod tests {
     fn from_corners_normalises_any_drag() {
         let a = Point::new(10.0, 2.0).unwrap();
         let b = Point::new(4.0, 8.0).unwrap();
-        let r = Rect::from_corners(a, b);
+        let r = Rect::from_corners(a, b).unwrap();
         assert_eq!(r, Rect::new(4.0, 2.0, 6.0, 6.0).unwrap());
-        assert_eq!(Rect::from_corners(b, a), r);
+        assert_eq!(Rect::from_corners(b, a).unwrap(), r);
 
         let far = Rect::from_corners(
             Point::new(-MAX_COORD, -MAX_COORD).unwrap(),
             Point::new(MAX_COORD, MAX_COORD).unwrap(),
         );
-        assert_eq!(far.width(), 2.0 * MAX_COORD);
-        assert!(far.right().is_finite());
-        let _ = far.to_pixel_rect();
+        assert_eq!(far, Err(ValueError::OutOfRange));
+        let edge = Rect::from_corners(
+            Point::new(0.0, -MAX_COORD).unwrap(),
+            Point::new(MAX_COORD, 0.0).unwrap(),
+        )
+        .unwrap();
+        let json = serde_json::to_string(&edge).unwrap();
+        assert_eq!(serde_json::from_str::<Rect>(&json).unwrap(), edge);
     }
 
     #[test]
@@ -558,5 +591,19 @@ mod tests {
             assert!(schema["properties"].get(field).is_some(), "{field}");
         }
         assert_eq!(schema["additionalProperties"], false);
+    }
+
+    #[test]
+    fn schema_bounds_match_the_constructors() {
+        let rect = serde_json::to_value(schemars::schema_for!(Rect)).unwrap();
+        assert_eq!(rect["properties"]["x"]["minimum"], -MAX_COORD);
+        assert_eq!(rect["properties"]["x"]["maximum"], MAX_COORD);
+        assert_eq!(rect["properties"]["width"]["minimum"], 0.0);
+        assert_eq!(rect["properties"]["height"]["maximum"], MAX_COORD);
+        let size = serde_json::to_value(schemars::schema_for!(Size)).unwrap();
+        assert_eq!(size["properties"]["width"]["minimum"], 0.0);
+        let scale = serde_json::to_value(schemars::schema_for!(ScaleFactor)).unwrap();
+        assert_eq!(scale["minimum"], ScaleFactor::MIN);
+        assert_eq!(scale["maximum"], ScaleFactor::MAX);
     }
 }
