@@ -16,6 +16,7 @@ GNOME on Linux is the primary platform. Windows and macOS follow shortly after t
 | [plan.md](plan.md) | The implementation plan: milestones M0 to M6 with exit checks |
 | [development.md](development.md) | Building, running and testing Shade, the local gate, and how tasks move on the project board |
 | [ux-guidelines.md](ux-guidelines.md) | How Shade looks and behaves: the shared shell, design tokens, components, interaction rules, per-tool layouts, platform notes |
+| [reviews/](reviews/M0-M1.md) | Milestone review reports, one per milestone PR |
 
 ## Mockups
 

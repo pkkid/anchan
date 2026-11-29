@@ -7,7 +7,9 @@ live in [product.md](product.md), [architecture.md](architecture.md),
 The stories for each milestone are GitHub issues on the
 [project board](https://github.com/users/pkkid/projects/6), grouped by GitHub milestone.
 
-## M0. Decide and scaffold
+## M0. Decide and scaffold ✅
+
+Done with M1 on one branch; review in [reviews/M0-M1.md](reviews/M0-M1.md).
 
 - Decided: egui, pure Rust, one frontend; tasks tracked as GitHub issues on a project board.
   Remaining open questions are in product.md §7.
@@ -23,7 +25,9 @@ The stories for each milestone are GitHub issues on the
 **Exit:** `cargo xtask ci` passes on an empty workspace; the layer check rejects a bad
 dependency.
 
-## M1. Headless core
+## M1. Headless core ✅
+
+Review in [reviews/M0-M1.md](reviews/M0-M1.md).
 
 - `core`, `fs`, `color` (models, parse, format, names), `engine` (Session, registry, execute,
   errors, undo, settings) and the Fixture platform.
@@ -49,6 +53,14 @@ Proven by `apps/shade/tests/shade/acceptance.rs`, which drives the real `shade m
 **Exit:** bind `shade pick` to a key, pick a color from any window, and it is copied and saved
 in "Picked today".
 
+Carried from M0-M1:
+
+- `eframe` and `winit` pull `windows-sys` and `objc2` into `ui`, which `xtask deps` forbids outside `platform-*`. Widen the rule with a written reason, or restructure.
+- The real pick command calls `palettes::record_pick` to feed "Picked today".
+- The palettes library binds palette undo while it has focus (it has no default key).
+- After the Pick undo stack is cleared, a later drag with the same coalesce key keeps a stale "Was". Let the history module say whether the next step joins the current drag.
+- The Fixture can script a cancelled capture or pick.
+
 ## M3. Snap
 
 - `doc`, `render` (frame, annotations, blur, pixelate, redact, text) and `canvas` (tools,
@@ -60,6 +72,11 @@ in "Picked today".
 
 **Exit:** `shade snap --area` gives a framed, annotated image on the clipboard. `shade run
 snap.export` headless produces the same pixels as Save.
+
+Carried from M0-M1:
+
+- Move `RgbaImage` out of `shade-platform` once `render` needs an image type.
+- Add the MCP helpers `doc_inspect` and `render_preview` (architecture.md §4).
 
 ## M4. Ruler
 
@@ -81,6 +98,11 @@ survive a restart.
 
 **Exit:** v1 is published as a Flatpak and an AppImage.
 
+Carried from M0-M1:
+
+- Replace the placeholder icon with real artwork.
+- The desktop entry actions (`shade snap --area`, `shade pick`, `shade ruler`) work once their milestones land.
+
 ## M6. Windows and macOS
 
 - Pick the frontend approach decided in M0, plus `platform-windows` and `platform-macos`:
@@ -89,6 +111,11 @@ survive a restart.
 
 **Exit:** the same three tools ship on Windows and macOS.
 
+Carried from M0-M1:
+
+- Recycle Bin support in `platform-windows` (trash returns `unsupported` on Windows today).
+- Reviewed `xtask/deps-allow.toml` entries for pure Rust `-sys` crates such as `linux-raw-sys`.
+
 ## Later
 
 - Contrast checker and the Mix tab.
@@ -96,3 +123,11 @@ survive a restart.
 - Ruler measure mode.
 - Custom format templates.
 - More palette formats.
+
+Carried from M0-M1:
+
+- A `conflict` error code for files changed on disk (they use `io` today).
+- A streaming read in `fs`, so `shade run` accepts script files over 256 MiB.
+- Check the `.ase` Gray and Lab scales against real Adobe files.
+- MCP `outputSchema`, resources and tool-list paging.
+- Close the two documented race windows in `fs` (version check to rename; trashing a directory or symlink).
