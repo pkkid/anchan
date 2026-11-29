@@ -12,6 +12,7 @@ platform. Windows and macOS follow.
 | Milestones and what to build next | `docs/plan.md`, and the board https://github.com/users/pkkid/projects/6 |
 | Crates, layers, the command model, surfaces, testing | `docs/architecture.md` |
 | Command ids and params (source of truth) | `docs/commands.md` |
+| Build, run, test and the local gate | `docs/development.md` |
 | Layout, tokens, components, keys, platform look | `docs/ux-guidelines.md` |
 | Approved screens | `mockups/shade.figcraft` (PNGs in `mockups/png/`, built by `mockups/generator/`) |
 | Research on reference apps (private, gitignored) | `notes/README.md` |

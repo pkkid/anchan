@@ -19,8 +19,10 @@ backends   linux (portals via ashpd) · windows · macos · fixture (tests, head
 shade/
   Cargo.toml            workspace, edition 2024, resolver 3, [workspace.dependencies]
   rust-toolchain.toml   pinned stable toolchain
+  rustfmt.toml          formatting rules
   clippy.toml           unwrap/expect/panic allowed in tests only
-  crates/
+  LICENSE-MIT, LICENSE-APACHE   MIT OR Apache-2.0
+  crates/               each package is named shade-<folder>, e.g. shade-core
     core                ids, geometry (f64, physical px + scale factor), color types, errors
     fs                  the only crate that writes files: atomic writes, data/config dirs, trash
     color               conversions (sRGB, HSL, HSV, CMYK, OKLab/OKLCH), parsing, formatting,
