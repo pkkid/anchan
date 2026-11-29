@@ -9,10 +9,11 @@ platform. Windows and macOS follow.
 | Need | Read |
 |---|---|
 | What a feature should do, the v1 scope, decisions, open questions | `docs/product.md` |
+| Milestones and what to build next | `docs/plan.md` |
 | Crates, layers, the command model, surfaces, testing | `docs/architecture.md` |
 | Command ids and params (source of truth) | `docs/commands.md` |
 | Layout, tokens, components, keys, platform look | `docs/ux-guidelines.md` |
-| Approved screens | `mockups/shade.figcraft` (PNGs in `mockups/png/`) |
+| Approved screens | `mockups/shade.figcraft` (PNGs in `mockups/png/`, built by `mockups/generator/`) |
 | Research on reference apps (private, gitignored) | `notes/README.md` |
 
 ## Rules
