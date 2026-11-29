@@ -7,11 +7,11 @@
 
 [[licence]]
 id = "MIT"
-reason = "Permissive. Shade itself is MIT OR Apache-2.0."
+reason = "Permissive. Shade itself is MIT."
 
 [[licence]]
 id = "Apache-2.0"
-reason = "Permissive with a patent grant. Shade itself is MIT OR Apache-2.0."
+reason = "Permissive with a patent grant. Shade itself is MIT."
 
 [[licence]]
 id = "BSD-2-Clause"
