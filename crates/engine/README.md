@@ -12,8 +12,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `session` | `Session` and the execute contract. |
 | `settings` | `Settings`, the store: `KEYS` (typed keys and defaults), TOML file via `shade-fs`. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/pick.rs` and `cmd/palette.rs` (undo and redo so far), `cmd/settings.rs`, and later `snap`,
-`ruler`. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/settings.rs`, `cmd/pick.rs` and `cmd/palette.rs` (undo and redo so far), and later `snap`, `ruler`. |
 
 ## The execute contract
 
