@@ -25,8 +25,38 @@ pub enum Context {
     Pick,
     /// The ruler.
     Ruler,
+    /// The palettes library, while it has focus.
+    Palettes,
+    /// The frozen-screen loupe of the eyedropper.
+    Loupe,
     /// While a text field has focus.
     TextInput,
+}
+
+impl Context {
+    /// Every context, for listings and tests.
+    pub const ALL: [Context; 7] = [
+        Context::Global,
+        Context::Snap,
+        Context::Pick,
+        Context::Ruler,
+        Context::Palettes,
+        Context::Loupe,
+        Context::TextInput,
+    ];
+
+    /// The snake_case name docs/commands.md and `app.commands` use, such as `"text_input"`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Context::Global => "global",
+            Context::Snap => "snap",
+            Context::Pick => "pick",
+            Context::Ruler => "ruler",
+            Context::Palettes => "palettes",
+            Context::Loupe => "loupe",
+            Context::TextInput => "text_input",
+        }
+    }
 }
 
 /// What a command does to the world.
@@ -224,7 +254,9 @@ mod tests {
 
     #[test]
     fn enums_serialize_snake_case() {
-        assert_eq!(json!(Context::TextInput), json!("text_input"));
+        for c in Context::ALL {
+            assert_eq!(json!(c), json!(c.as_str()));
+        }
         assert_eq!(json!(Effect::Destructive), json!("destructive"));
         assert_eq!(json!(History::None), json!("none"));
         assert_eq!(json!(Needs::Window), json!("window"));

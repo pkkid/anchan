@@ -15,7 +15,9 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `palettes` | The palette store in the `palettes` section: `Store` (palettes, ids, the active palette, "Picked today"), its reversible `Op`s and `PaletteChange`, their undo step. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/settings.rs`, `cmd/pick.rs` (the headless Pick commands) and `cmd/palette.rs` (the palette library), and later `snap`, `ruler`. |
+| `view` | `WindowRequest` (`OpenTool`, `CloseTool`, `ShowWindowMenu`, `Toast`) and `Tool`: the window outbox commands push onto and the UI drains each frame with `Session::take_window_requests`. Headless it is never drained and keeps only the newest 256. |
+| `keymap` | `Keymap`: resolves `(Context, accel)` to a `Binding { id, params }` from each spec's `keys` plus the `EXTRA` table (bindings with params or in another context), context first, then global. Building fails on two bindings for one accel in one context. docs/commands.md (Keys) lists every binding. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the headless Pick commands) and `cmd/palette.rs` (the palette library), and later `snap`, `ruler`. |
 
 ## The execute contract
 

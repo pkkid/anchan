@@ -13,6 +13,7 @@ use crate::pick::PickState;
 use crate::registry::Registry;
 use crate::settings::{Settings, SettingsMut};
 use crate::spec::{CmdError, Effect, Needs};
+use crate::view::{Outbox, WindowRequest};
 
 /// One running Shade: the registry plus all state commands read and change.
 ///
@@ -28,6 +29,7 @@ pub struct Session {
     undo: Undo,
     config: Config,
     pick: PickState,
+    outbox: Outbox,
 }
 
 impl Session {
@@ -46,6 +48,7 @@ impl Session {
             undo: Undo::new(),
             config: Config::in_memory(),
             pick: PickState::default(),
+            outbox: Outbox::default(),
         }
     }
 
@@ -110,6 +113,22 @@ impl Session {
     /// Called by the UI when it attaches to (or detaches from) the session.
     pub fn set_has_window(&mut self, on: bool) {
         self.has_window = on;
+    }
+
+    /// Window requests commands pushed since the last call, oldest first. The UI calls this
+    /// once per frame and acts on each; a headless session never does (see [`crate::view`]).
+    pub fn take_window_requests(&mut self) -> Vec<WindowRequest> {
+        self.outbox.take()
+    }
+
+    /// How many window requests wait for the UI.
+    pub fn pending_window_requests(&self) -> usize {
+        self.outbox.len()
+    }
+
+    /// Queues a window request for the UI. Commands call this from `run`.
+    pub(crate) fn push_window_request(&mut self, request: WindowRequest) {
+        self.outbox.push(request);
     }
 
     /// Whether `app.quit` has run. Surfaces check this after each command and shut down.

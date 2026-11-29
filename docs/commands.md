@@ -18,10 +18,27 @@ UI.
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
-| `app.open` | Open tool | `{ tool: snap \| pick \| pick-mini \| ruler }` | S | Wn | planned |
+| `app.open` | Open tool | `{ tool: snap \| pick \| pick-mini \| ruler }` | S | Wn | available |
 | `app.quit` | Quit Shade | `{}` | S | H | available |
 | `app.about` | About | `{}` | Q | H | available |
 | `app.commands` | List commands | `{ filter? }` | Q | H | available |
+| `app.appearance` | Appearance | `{}` returns `{ style, accent }` | Q | H | available |
+| `app.choose_file` | Choose file | `{ mode: open \| save, title, filters?: [{ name, patterns }], suggested_name? }` returns `{ path }` | S | Dp | available |
+
+- `app.open` asks the UI to open the tool's window, or raise it when open, and returns
+  `{ tool }`. It pushes an `OpenTool` request onto the session's window outbox
+  (`Session::take_window_requests`, which the UI drains each frame); without a window it is
+  `unsupported`.
+- `app.appearance` is `{ style: light | dark, accent }`. `style` is `general.style` when that is
+  `light` or `dark`; for `system` it follows the desktop's color scheme, and light when the
+  desktop states no preference. `accent` is the desktop's accent color (a color as in pick),
+  or `null`. A desktop that cannot say reads as no preference and no accent.
+- `app.choose_file` shows the desktop's file chooser and returns `{ path }`, the chosen file;
+  it reads and writes nothing, the caller hands `path` to the command that opens or saves. A
+  dismissed dialog is `cancelled`, a refused portal `permission_denied`. The title, filter
+  names and `suggested_name` are at most 256 characters without control characters;
+  `suggested_name` is a plain file name (no `/` or `\`); there are at most 32 filters of 1
+  to 32 patterns, each at most 64 characters. Anything else is `bad_params`.
 
 ## settings
 
@@ -216,9 +233,9 @@ Behaviour:
   An index past the end is `bad_params`.
 - Every edit, `palette.delete` included, is one step on the Palette undo stack;
   `palette.color.set` sent with the same `coalesce` key in a row (one drag) is one step. An edit
-  that changes nothing records nothing. `palette.undo` and `palette.redo` have no default key:
-  Ctrl+Z belongs to the Pick color, and the palettes library binds it to `palette.undo` while
-  it has focus.
+  that changes nothing records nothing. Ctrl+Z belongs to the Pick color; the palettes
+  library binds it to `palette.undo` (and Ctrl+Shift+Z to `palette.redo`) while it has focus
+  (see Keys).
 - **"Picked today"** (`auto: "picked_today"`) fills itself: each eyedropper pick (`pick.sample`,
   M2) is added at the end, unless it equals the newest color. A pick stays for 24 hours (its
   `picked_at` field, Unix seconds) and at most 64 are kept, oldest dropped first. Picks are not
@@ -249,3 +266,24 @@ Behaviour:
 | `ruler.lock.set` | Lock position | `{ on }` | W | H | planned |
 | `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn | planned |
 | `ruler.readout.set` | Cursor readout | `{ on }` | W | H | planned |
+
+## Keys
+
+The keymap (`shade_engine::Keymap`) maps a key in a context to a command and its params. It
+is built from each command's `keys` plus a small table in `crates/engine/src/keymap.rs` for
+bindings that carry params or belong to another context. A key press looks in its context
+first, then in `global`, so a context binding shadows a global one. Two bindings for one key
+in one context fail the build. Modifiers (`Ctrl`, `Alt`, `Shift`, `Super`) match in any order
+and case. A test keeps this table and the keymap in step: every row resolves, and every
+binding has a row.
+
+Contexts: `global`, `snap`, `pick`, `ruler`, `palettes` (the palettes library has focus),
+`loupe` (the eyedropper's frozen screen) and `text_input`.
+
+| Context | Key | Command | Params |
+|---|---|---|---|
+| global | Ctrl+Q | `app.quit` | `{}` |
+| pick | Ctrl+Z | `pick.undo` | `{}` |
+| pick | Ctrl+Shift+Z | `pick.redo` | `{}` |
+| palettes | Ctrl+Z | `palette.undo` | `{}` |
+| palettes | Ctrl+Shift+Z | `palette.redo` | `{}` |

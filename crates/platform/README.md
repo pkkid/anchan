@@ -1,15 +1,28 @@
 # shade-platform
 
-Platform traits (screen, color sampler, clipboard, shortcuts, tray, notifier) and the Fixture
-backend. The engine reaches the desktop only through this crate; real backends live in the
+Platform traits (screen, color sampler, clipboard, shortcuts, tray, notifier, appearance, file
+chooser, single instance) and the Fixture backend. The engine reaches the desktop only through this crate; real backends live in the
 `platform-*` crates. This crate calls no OS desktop API.
 
 | Module | What it holds |
 |---|---|
-| `traits` | `ScreenSource`, `ColorSampler`, `Clipboard`, `Shortcuts`, `Tray`, `Notifier`, and the data they pass (`CaptureRequest`, `Screenshot`, `ClipboardData`, `Shortcut`, `TrayMenu`, `Notification`). |
+| `traits` | `ScreenSource`, `ColorSampler`, `Clipboard`, `Shortcuts`, `Tray`, `Notifier`, `Appearance`, `FileChooser`, `Instance`, and the data they pass (`CaptureRequest`, `Screenshot`, `ClipboardData`, `Shortcut`, `TrayMenu`, `Notification`, `ColorScheme`, `FileRequest`, `FileFilter`, `Role`, `InstanceRequest`, `Incoming`). |
 | `platform` | `Platform`, the handle a `Session` holds: one boxed service per trait, built from `Services` or from a `Fixture`. |
-| `fixture` | `Fixture`, every trait from files and memory. |
+| `fixture` | `Fixture`, every trait from files and memory, and `Service`, to script failures. |
 | `image` | `RgbaImage` (8-bit straight-alpha RGBA, capped at 2^28 px) and PNG decode and encode. |
+
+## The newer traits
+
+- **`Appearance`**: `color_scheme()` (`Light`, `Dark` or `NoPreference`) and `accent()` (an
+  optional `Color`), from the Settings portal on GNOME.
+- **`FileChooser`**: `open(FileRequest)` and `save(FileRequest)`, where a request has a
+  `title`, `filters` (`FileFilter { name, patterns }`) and a `suggested_name` for saving. They
+  return the chosen path, or `cancelled` when the dialog is dismissed.
+- **`Instance`**: `acquire()` claims the app name and returns `Role::Primary` or
+  `Role::Secondary`. A secondary calls `forward(InstanceRequest { id, params })` (params as
+  JSON object text) and gets the primary's envelope back as JSON text, or `io` when the
+  primary does not answer. The primary calls `take_requests()` each frame and answers each
+  `Incoming` with `reply(envelope)`.
 
 ## Errors
 
@@ -33,5 +46,15 @@ check what happened, and hands `Platform::fixture(&fx)` to the session.
 - **Shortcuts**: `press(accel)` queues the bound command for `take_activations`.
 - **Tray**: `tray()` shows the menu; `click_tray(command)` queues a click for `take_clicks`.
 - **Notifier**: `notifications()` lists what was shown.
+- **Appearance**: `set_appearance(scheme, accent)`; by default no preference and no accent.
+- **File chooser**: `set_chosen_file(Some(path))` answers that path for open and save; with
+  none set it answers `cancelled`. `file_requests()` lists the dialogs asked for.
+- **Instance**: the first `acquire` across clones is `Primary`, later ones `Secondary`
+  (`set_other_instance(true)` makes the first one `Secondary`). `forward` queues the request
+  for `take_requests` on another clone and blocks until it is answered, so a test runs the
+  secondary on a thread. Dropping an `Incoming` unanswered fails the forward with `io`.
+- **Scripted failures**: `fail_next(Service::Screen, ErrorCode::Cancelled)` makes the next call
+  to that service fail with that code, once (queue several to fail several calls). This is how
+  tests reach the `cancelled` and `permission_denied` paths of capture, pick and file choice.
 
 Test it alone with `cargo test -p shade-platform`.

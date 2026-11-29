@@ -134,3 +134,106 @@ pub trait Notifier: Send {
     /// Shows a notification.
     fn notify(&mut self, notification: Notification) -> Result<(), Error>;
 }
+
+/// The desktop's light or dark preference (the Settings portal's `color-scheme`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ColorScheme {
+    /// The user asked for no style; apps pick their own (Adwaita: light).
+    #[default]
+    NoPreference,
+    /// Prefer a light style.
+    Light,
+    /// Prefer a dark style.
+    Dark,
+}
+
+/// The desktop's look: its light or dark preference and accent color.
+pub trait Appearance: Send {
+    /// The light or dark preference.
+    fn color_scheme(&mut self) -> Result<ColorScheme, Error>;
+    /// The accent color, or `None` when the desktop sets none.
+    fn accent(&mut self) -> Result<Option<Color>, Error>;
+}
+
+/// One file-type filter in a file chooser, such as `GIMP palette` with `["*.gpl"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FileFilter {
+    /// The label shown, such as `"PNG image"`.
+    pub name: String,
+    /// Glob patterns, such as `"*.png"`.
+    pub patterns: Vec<String>,
+}
+
+/// What a file chooser dialog asks.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FileRequest {
+    /// The dialog title.
+    pub title: String,
+    /// File-type filters, first one selected; none means every file.
+    pub filters: Vec<FileFilter>,
+    /// The file name to suggest when saving. Open dialogs ignore it.
+    pub suggested_name: Option<String>,
+}
+
+/// File open and save dialogs (the FileChooser portal, IFileDialog, NSSavePanel).
+pub trait FileChooser: Send {
+    /// Asks for an existing file to open. A dismissed dialog answers `cancelled`.
+    fn open(&mut self, request: FileRequest) -> Result<PathBuf, Error>;
+    /// Asks where to save a file. A dismissed dialog answers `cancelled`.
+    fn save(&mut self, request: FileRequest) -> Result<PathBuf, Error>;
+}
+
+/// Which Shade process this one is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// The first Shade: it owns the app name and runs requests from later ones.
+    Primary,
+    /// Another Shade is running; forward requests to it.
+    Secondary,
+}
+
+/// One command handed from a second Shade to the running one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceRequest {
+    /// The command id.
+    pub id: String,
+    /// The params, as JSON object text. Text keeps this crate free of a JSON dependency and
+    /// is what crosses D-Bus anyway.
+    pub params: String,
+}
+
+/// A request waiting in the primary for its answer. Answer it with [`Incoming::reply`];
+/// dropping it unanswered makes the sender's [`Instance::forward`] fail with `io`.
+#[derive(Debug)]
+pub struct Incoming {
+    /// What was asked.
+    pub request: InstanceRequest,
+    reply: std::sync::mpsc::Sender<String>,
+}
+
+impl Incoming {
+    /// A request and the channel its answer goes back on. Backends build these; the sender's
+    /// side waits on the matching receiver.
+    pub fn new(request: InstanceRequest, reply: std::sync::mpsc::Sender<String>) -> Incoming {
+        Incoming { request, reply }
+    }
+
+    /// Sends the envelope (as JSON text) back to the process that forwarded the request. A
+    /// sender that already gave up is not an error.
+    pub fn reply(self, envelope: String) {
+        // The sender may have gone; there is no one left to tell.
+        let _ = self.reply.send(envelope);
+    }
+}
+
+/// Single instance: the first Shade becomes primary, later ones hand it their command.
+pub trait Instance: Send {
+    /// Claims the app name. Returns `Primary` when this process got it, `Secondary` when
+    /// another Shade holds it.
+    fn acquire(&mut self) -> Result<Role, Error>;
+    /// From a secondary: hands one request to the primary, waits for it to run, and returns
+    /// the primary's envelope as JSON text. Fails with `io` when the primary does not answer.
+    fn forward(&mut self, request: InstanceRequest) -> Result<String, Error>;
+    /// In the primary: requests other processes forwarded since the last call, oldest first.
+    fn take_requests(&mut self) -> Vec<Incoming>;
+}
