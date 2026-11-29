@@ -11,7 +11,8 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
 | `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
-| `settings` | `Settings`, the store: `KEYS` (typed keys and defaults), TOML file via `shade-fs`. |
+| `config` | `Config`, the one JSON config file (`shade.json`): sections, safe saves, backups. |
+| `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
 | `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/settings.rs`, `cmd/pick.rs` (the headless Pick commands) and `cmd/palette.rs` (undo and redo so far), and later `snap`, `ruler`. |
 
@@ -82,11 +83,20 @@ reach it through `&Session` and `&mut Session`, never globals. The engine sees p
 through the traits in `shade-platform`, never a `platform-*` crate: `session.platform()` returns
 the `Platform` handle, and `Session::with_platform` replaces the default fixture (no screen).
 
-A new session holds `Settings::in_memory()`. A surface that should keep preferences passes
-`Session::with_settings(Settings::open(dirs.settings_file())?)`. Each change re-reads the file,
-edits one key with `toml_edit` (unknown keys and comments survive) and writes it with
-`shade_fs::write` and the version it read. To add a setting, add a row to `settings::KEYS` and
-to the key table in docs/commands.md.
+A new session holds `Config::in_memory()`. A surface that should keep preferences and palettes
+passes `Session::with_config(Config::open_in(&dirs)?)`, which opens `dirs.config_file()`
+(`shade.json`) with rolling backups in `dirs.backups_dir()`. The file is one JSON object: a
+`version` number plus one section per owner (`settings`, and `palettes` from the palette
+store). An owner reads its section with `Config::section(name)` and changes it with
+`Config::edit_section(name, |map| ...)`, which re-reads the file, hands over just that object,
+and writes the whole file pretty-printed with `shade_fs::write` and the version it read. Other
+sections and unknown keys are kept in order (serde_json `preserve_order`); comments cannot
+be, as JSON has none. The first change of a session backs the file up first. A file that is
+not valid JSON, too large, or from a newer Shade is never written; `Config::problem` says why.
+
+Settings are views over the config: `session.settings()` is a `Settings` (get, entry,
+problem) and the `settings.*` commands use `SettingsMut` (set, reset). To add a setting, add a
+row to `settings::KEYS` and to the key table in docs/commands.md.
 
 The Pick color is `session.pick()`, a `PickState`; only the `pick.*` edits change it, and each
 records a `PickChange` with the whole state before and after. `pick.sample_image` reads the

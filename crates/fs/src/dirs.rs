@@ -14,7 +14,10 @@ pub const DATA_DIR_ENV: &str = "SHADE_DATA_DIR";
 /// Overrides the config dir when set to an absolute path. For tests and portable installs.
 pub const CONFIG_DIR_ENV: &str = "SHADE_CONFIG_DIR";
 
-/// The data dir (palettes, backups) and config dir (settings) Shade uses.
+/// The config file's name, the same on every platform.
+pub const CONFIG_FILE: &str = "shade.json";
+
+/// The data dir (user files) and config dir (`shade.json` and its backups) Shade uses.
 ///
 /// [`AppDirs::from_env`] finds the platform dirs; [`AppDirs::new`] points them anywhere, which
 /// is what tests do so they never touch the real user dirs.
@@ -118,31 +121,25 @@ impl AppDirs {
         &self.data
     }
 
-    /// Where settings live.
+    /// Where `shade.json` and its backups live.
     pub fn config_dir(&self) -> &Path {
         &self.config
     }
 
-    /// One file per palette (docs/architecture.md §7).
-    pub fn palettes_dir(&self) -> PathBuf {
-        self.data.join("palettes")
+    /// The one config file, settings and palettes together (docs/architecture.md §8).
+    pub fn config_file(&self) -> PathBuf {
+        self.config.join(CONFIG_FILE)
     }
 
-    /// Rolling palette backups.
+    /// Rolling backups of the config file.
     pub fn backups_dir(&self) -> PathBuf {
-        self.data.join("backups")
+        self.config.join("backups")
     }
 
-    /// The settings store (docs/architecture.md §8).
-    pub fn settings_file(&self) -> PathBuf {
-        self.config.join("settings.toml")
-    }
-
-    /// Create the data, palettes, backups and config dirs if they are missing.
+    /// Create the data, config and backups dirs if they are missing.
     pub fn ensure(&self) -> Result<()> {
-        create_dir_all(&self.palettes_dir())?;
-        create_dir_all(&self.backups_dir())?;
-        create_dir_all(&self.config)
+        create_dir_all(&self.data)?;
+        create_dir_all(&self.backups_dir())
     }
 }
 
@@ -176,8 +173,9 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!(dirs.palettes_dir(), Path::new("/d/shade/palettes"));
-        assert_eq!(dirs.settings_file(), Path::new("/c/shade/settings.toml"));
+        assert_eq!(dirs.data_dir(), Path::new("/d/shade"));
+        assert_eq!(dirs.config_file(), Path::new("/c/shade/shade.json"));
+        assert_eq!(dirs.backups_dir(), Path::new("/c/shade/backups"));
     }
 
     #[cfg(unix)]
@@ -198,6 +196,7 @@ mod tests {
         let want = Path::new("/Users/u/Library/Application Support/io.github.pkkid.Shade");
         assert_eq!(dirs.data_dir(), want);
         assert_eq!(dirs.config_dir(), want);
+        assert_eq!(dirs.config_file(), want.join("shade.json"));
     }
 
     #[cfg(windows)]
@@ -215,6 +214,10 @@ mod tests {
         assert_eq!(
             dirs.config_dir(),
             Path::new(r"C:\Users\u\AppData\Roaming\Shade\config")
+        );
+        assert_eq!(
+            dirs.config_file(),
+            Path::new(r"C:\Users\u\AppData\Roaming\Shade\config\shade.json")
         );
     }
 
@@ -255,8 +258,9 @@ mod tests {
         let dirs = AppDirs::new(tmp.path().join("data"), tmp.path().join("config"));
         dirs.ensure().unwrap();
         dirs.ensure().unwrap();
-        assert!(dirs.palettes_dir().is_dir());
+        assert!(dirs.data_dir().is_dir());
         assert!(dirs.backups_dir().is_dir());
+        assert_eq!(dirs.backups_dir(), dirs.config_dir().join("backups"));
         assert!(dirs.config_dir().is_dir());
     }
 }

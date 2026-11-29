@@ -6,11 +6,12 @@ use serde_json::{Map, Value};
 use shade_core::{Error, ErrorCode};
 use shade_platform::Platform;
 
+use crate::config::Config;
 use crate::envelope::Envelope;
 use crate::history::{self, Change, Undo};
 use crate::pick::PickState;
 use crate::registry::Registry;
-use crate::settings::Settings;
+use crate::settings::{Settings, SettingsMut};
 use crate::spec::{CmdError, Effect, Needs};
 
 /// One running Shade: the registry plus all state commands read and change.
@@ -25,7 +26,7 @@ pub struct Session {
     quit_requested: bool,
     platform: Platform,
     undo: Undo,
-    settings: Settings,
+    config: Config,
     pick: PickState,
 }
 
@@ -43,7 +44,7 @@ impl Session {
             quit_requested: false,
             platform: Platform::default(),
             undo: Undo::new(),
-            settings: Settings::in_memory(),
+            config: Config::in_memory(),
             pick: PickState::default(),
         }
     }
@@ -60,20 +61,30 @@ impl Session {
         &mut self.platform
     }
 
-    /// Replaces the settings store, such as one opened on the user's settings file. A new
-    /// session starts on [`Settings::in_memory`], so tests never touch the real config dir.
-    pub fn with_settings(mut self, settings: Settings) -> Session {
-        self.settings = settings;
+    /// Replaces the config store (settings and palettes), such as
+    /// [`Config::open_in`] on the user's dirs. A new session starts on [`Config::in_memory`], so
+    /// tests never touch the real config dir.
+    pub fn with_config(mut self, config: Config) -> Session {
+        self.config = config;
         self
     }
 
-    /// The settings store. Change it only through the `settings.*` commands.
-    pub fn settings(&self) -> &Settings {
-        &self.settings
+    /// The config store behind settings and palettes.
+    pub fn config(&self) -> &Config {
+        &self.config
     }
 
-    pub(crate) fn settings_mut(&mut self) -> &mut Settings {
-        &mut self.settings
+    pub(crate) fn config_mut(&mut self) -> &mut Config {
+        &mut self.config
+    }
+
+    /// The settings. Change them only through the `settings.*` commands.
+    pub fn settings(&self) -> Settings<'_> {
+        Settings::of(&self.config)
+    }
+
+    pub(crate) fn settings_mut(&mut self) -> SettingsMut<'_> {
+        SettingsMut::of(self.config_mut())
     }
 
     /// The Pick color: current color, model and "Was". Change it only through `pick.*`.

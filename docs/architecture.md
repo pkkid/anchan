@@ -283,22 +283,45 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
 - `color` stores colors as f64 sRGB with alpha, and converts to other models on demand.
   Editing in a model keeps that model's values, so hue survives zero saturation.
 - Formatting and parsing are shared by the UI, the CLI and MCP.
-- Palettes are one file per palette in `~/.local/share/shade/palettes/` (the platform data dir
-  elsewhere), written atomically by `fs`.
-  - The library keeps rolling local backups.
+- Palettes live in the `palettes` section of the one config file, `shade.json` (§8), written
+  atomically by `fs`. Import and export use the palette file formats in `color`.
+  - The config file keeps rolling local backups (§8).
   - Unknown fields are preserved on save.
 
 ## 8. Settings
 
-- One settings store, TOML, in the platform config dir. It is read and written only through
-  `settings.*` commands, so every preference is scriptable.
+- One JSON config file holds the settings and the palettes: `shade.json` in the platform config
+  dir (`$XDG_CONFIG_HOME/shade/shade.json`, so `~/.config/shade/shade.json`, on Linux; the
+  config dirs in crates/fs/README.md elsewhere). `SHADE_CONFIG_DIR` moves it. Settings are
+  read and written only through `settings.*` commands, so every preference is scriptable.
+
+  ```json
+  {
+    "version": 1,
+    "settings": { "general": { "style": "dark" }, "pick": { "starred_formats": ["hex"] } },
+    "palettes": { }
+  }
+  ```
+
+  `version` is the file format; a file with a higher one (from a newer Shade) is read but never
+  written. Each other top level key is a section owned by one module (`settings` by
+  `shade_engine::settings`, `palettes` by the palette store), all going through
+  `shade_engine::config::Config`, which reads a section and edits and saves one. The file is
+  pretty-printed with a trailing newline so people can edit it.
 - Per-tool defaults (each annotation tool's last style, the default Look, the ruler's colors,
   length and orientation) are settings too.
 - Keys are typed, with defaults, in `shade_engine::settings::KEYS` (listed in commands.md).
   A missing or ill-typed value reads as the default.
-- Saving edits the file in place: keys Shade does not know, comments and layout survive. Each
-  change re-reads the file and writes it atomically through `shade-fs` with the version it
-  read, so a hand edit is never lost. A file that is not valid TOML is never overwritten.
+- Keys Shade does not know, at any depth, survive a save with their values and order (serde_json
+  with `preserve_order`). JSON has no comments, so a hand-written comment cannot survive;
+  whitespace is rewritten and numbers are written in their shortest form. Each change re-reads
+  the file and writes it atomically through `shade-fs` with the version it read, so a hand edit
+  is never lost. A file that is not valid JSON, not UTF-8, not an object or over 8 MiB is never
+  overwritten: reads fall back to the defaults and `settings.get` reports a `problem`.
+- Backups: the first change of each session copies the file as it was into
+  `<config dir>/backups/` (`shade.json.<unix-ms>.bak`, newest 10 kept, skipped when identical
+  to the newest copy). A backup is the state a session started from, so one bad session can be
+  rolled back; a change whose backup fails is not written.
 - Settings have no undo stack. `settings.set` and `settings.reset` return the previous value,
   which is how a change is reversed.
 

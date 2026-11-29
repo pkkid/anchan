@@ -7,7 +7,7 @@ lives here (docs/architecture.md §9), so every other crate reads and writes thr
 |---|---|
 | `read`, `read_limited`, `version` | Read a whole file (capped, 256 MiB by default) and get its `Version`: absent, or present with a SHA-256 `ContentHash`. `version` streams the hash, so it has no cap. |
 | `write` | Atomic replace: temp file beside the target, fsync, compare, rename, fsync the directory. Takes the `Version` the caller read and refuses if the file changed on disk. |
-| `AppDirs` | Platform data and config dirs, plus `palettes_dir`, `backups_dir` and `settings_file`. `AppDirs::new` points them anywhere. |
+| `AppDirs` | Platform data and config dirs, plus `config_file` (`<config>/shade.json`, settings and palettes) and `backups_dir` (`<config>/backups`). `AppDirs::new` points them anywhere. |
 | `Trash` | Moves files to the OS trash, never deletes. |
 | `Backups` | Rolling copies of a file, keeping the newest N. |
 | `testing::TempDir` | Self-removing scratch dirs, for any crate's tests. |
@@ -45,6 +45,9 @@ lives here (docs/architecture.md §9), so every other crate reads and writes thr
 | Linux | `$XDG_DATA_HOME/shade` (`~/.local/share/shade`) | `$XDG_CONFIG_HOME/shade` (`~/.config/shade`) |
 | macOS | `~/Library/Application Support/io.github.pkkid.Shade` | the same |
 | Windows | `%APPDATA%\Shade\data` | `%APPDATA%\Shade\config` |
+
+The config dir holds `shade.json` and `backups/`. The file name is the same everywhere
+(`CONFIG_FILE`).
 
 `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` (absolute paths) override both, for tests that run the
 binary and for portable installs.

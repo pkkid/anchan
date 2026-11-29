@@ -39,11 +39,12 @@ setting `previous` again; settings have no undo stack of their own. `settings.re
 key to its default and is not Destructive. An unknown key is `not_found`, a value of the wrong
 type is `bad_params`.
 
-Settings live in `settings.toml` in the config dir (`[general] style = "dark"`). Keys Shade does
-not know, comments and layout are kept when it saves. A stored value of the wrong type (including
-a list naming an unknown format id) reads as
-the default. A file that is not valid TOML reads as defaults (`settings.get` reports a
-`problem`) and is never overwritten, so changes fail with `io` until it is fixed.
+Settings live in the `settings` section of `shade.json` in the config dir, nested by area
+(`{"settings": {"general": {"style": "dark"}}}`; see architecture.md §8). Keys Shade does not
+know and their order are kept when it saves; JSON has no comments. A stored value of the wrong
+type (including a list naming an unknown format id) reads as the default. A file that is not
+valid JSON reads as defaults (`settings.get` reports a `problem`) and is never overwritten, so
+changes fail with `io` until it is fixed.
 
 | Key | Values | Default |
 |---|---|---|
