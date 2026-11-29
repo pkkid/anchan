@@ -176,13 +176,24 @@ fn clippy(ctx: &Ctx) -> StepResult {
 }
 
 fn test(ctx: &Ctx) -> StepResult {
+    let (label, cmd) = test_command(ctx);
+    ctx.run_cmd(label, cmd)
+}
+
+/// The test step's command. The full gate also runs heavy tests and sets
+/// `SHADE_FULL_TESTS=1`, so property tests use their large case count.
+fn test_command(ctx: &Ctx) -> (&'static str, Command) {
     let mut cmd = ctx.cargo();
     cmd.args(["test", "--workspace"]);
     if ctx.quick {
-        ctx.run_cmd("cargo test --workspace", cmd)
+        ("cargo test --workspace", cmd)
     } else {
         cmd.args(["--", "--include-ignored"]);
-        ctx.run_cmd("cargo test --workspace -- --include-ignored", cmd)
+        cmd.env("SHADE_FULL_TESTS", "1");
+        (
+            "SHADE_FULL_TESTS=1 cargo test --workspace -- --include-ignored",
+            cmd,
+        )
     }
 }
 
@@ -239,6 +250,31 @@ mod tests {
         assert!(summary.contains("PASS  a"));
         assert!(summary.contains("FAIL  b: broken"));
         assert!(summary.contains("result: FAILED (b)"));
+    }
+
+    fn full_tests_env(ctx: &Ctx) -> Option<Option<OsString>> {
+        let (_, cmd) = test_command(ctx);
+        cmd.get_envs()
+            .find(|(k, _)| *k == "SHADE_FULL_TESTS")
+            .map(|(_, v)| v.map(OsString::from))
+    }
+
+    #[test]
+    fn full_gate_turns_property_tests_up_and_quick_does_not() {
+        let full = quiet_ctx(PathBuf::from("."));
+        assert_eq!(full_tests_env(&full), Some(Some(OsString::from("1"))));
+        let (_, cmd) = test_command(&full);
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args, ["test", "--workspace", "--", "--include-ignored"]);
+
+        let quick = Ctx {
+            quick: true,
+            ..full
+        };
+        // Quick runs leave it to the caller's environment.
+        assert_eq!(full_tests_env(&quick), None);
+        let (_, cmd) = test_command(&quick);
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["test", "--workspace"]);
     }
 
     /// A one-crate workspace in a scratch folder. `lib` is the crate's `src/lib.rs`.
