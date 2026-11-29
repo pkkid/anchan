@@ -119,9 +119,14 @@ pub fn hit_annotation(
             let path = arrow_path(*start, *end, *control, style.path);
             let width = style.line.width.get();
             let tip = |at: Point, from: Point| on_head(p, at, from, width, tol);
-            let n = path.len();
-            let last = path.get(n.saturating_sub(2)).copied().unwrap_or(*start);
-            let first = path.get(1).copied().unwrap_or(*end);
+            // The nearest distinct point gives each tip its direction (an elbow can repeat one).
+            let last = path
+                .iter()
+                .rev()
+                .find(|q| **q != *end)
+                .copied()
+                .unwrap_or(*start);
+            let first = path.iter().find(|q| **q != *start).copied().unwrap_or(*end);
             let on_head = match style.heads {
                 ArrowHeads::None => false,
                 ArrowHeads::End => tip(*end, last),
@@ -189,7 +194,11 @@ pub fn bounds(shape: &Shape, measure: &dyn TextMeasure) -> Rect {
             style,
         } => {
             let path = arrow_path(*start, *end, *control, style.path);
-            grow(extent(&path), style.line.width.get() * HEAD_WIDTHS)
+            let reach = match style.heads {
+                ArrowHeads::None => 0.5,
+                ArrowHeads::End | ArrowHeads::Both => HEAD_WIDTHS,
+            };
+            grow(extent(&path), style.line.width.get() * reach)
         }
         Shape::Rect { rect, style } | Shape::Oval { rect, style } => {
             grow(*rect, style.width.get() / 2.0)
