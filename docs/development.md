@@ -87,8 +87,8 @@ checks or heavy tests there.
 - Skips changes that only touch `docs/`, `mockups/`, `notes/`, Markdown files or licenses.
 - Steps: toolchain from `rust-toolchain.toml`, cache, `cargo build --workspace`, then
   `cargo test` for the headless core crates only.
-- The headless core crates are every crate except `shade-ui`, `shade-ui-kit`, the `shade`
-  app and the `platform-*` backends for other OSes. They are listed in `CORE_CRATES` at the
+- The headless core crates are every crate except `shade-ui`, `shade-ui-kit` and the
+  `platform-*` backends for other OSes. The `shade` app is included for its CLI tests. They are listed in `CORE_CRATES` at the
   top of the workflow, and each matrix entry adds its own backend (`shade-platform-windows` or
   `shade-platform-macos`). When you add a headless crate, add it to `CORE_CRATES`.
 

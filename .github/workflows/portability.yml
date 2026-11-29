@@ -30,12 +30,12 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # Headless core crates tested on both platforms. Add new crates here unless they are UI
-  # (shade-ui, shade-ui-kit) or a platform backend; the runner's own backend is added per
-  # matrix entry below.
+  # Headless core crates tested on both platforms: every crate except shade-ui, shade-ui-kit
+  # and the platform backends. Add new crates here unless they are UI or a backend; the
+  # runner's own backend is added per matrix entry below.
   CORE_CRATES: >-
     shade-core shade-color shade-doc shade-canvas shade-measure shade-render shade-engine
-    shade-fs shade-control shade-mcp shade-platform
+    shade-fs shade-control shade-mcp shade-platform shade
 
 jobs:
   check:
