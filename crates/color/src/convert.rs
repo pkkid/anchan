@@ -113,11 +113,13 @@ impl LinearRgb {
         )
     }
 
-    /// True when every channel lies in `-eps..=1.0 + eps`.
+    /// True when every channel lies in `0.0..=1.0`, give or take `eps` times the largest
+    /// channel. Scaling the slack keeps it to rounding: near black, where every channel is
+    /// tiny, a fixed slack would let real negative channels through.
     pub fn in_gamut(self, eps: f64) -> bool {
-        [self.r, self.g, self.b]
-            .iter()
-            .all(|v| (-eps..=1.0 + eps).contains(v))
+        let v = [self.r, self.g, self.b];
+        let slack = eps * v.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+        v.iter().all(|x| (-slack..=1.0 + slack).contains(x))
     }
 }
 

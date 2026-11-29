@@ -20,7 +20,11 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
   others bit for bit, so hue survives zero saturation and black, and edits never drift.
   Switching between HSL and HSV keeps the hue.
 - OKLab and OKLCH values outside sRGB are gamut mapped: lightness and hue stay, chroma drops
-  to the gamut edge, and `in_gamut()` reports false. Plain `Oklch::to_color` clips instead.
+  to the largest in-gamut chroma below the input, and `in_gamut()` reports false. The search
+  finds every gamut edge along the chroma ray, since on a primary's hue the gamut leaves the
+  ray and touches back at the primary. Plain `Oklch::to_color` clips instead.
+- The in-gamut slack is 1e-10 of the largest linear channel, so it only absorbs rounding,
+  even near black.
 - The OKLab matrices are the full-precision ones from CSS Color 4, with exact inverses
   computed at compile time. The sRGB transfer curve uses the knee where its two pieces meet
   (0.0404482...) rather than the rounded 0.04045, so it is continuous both ways.

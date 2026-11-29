@@ -73,3 +73,68 @@ fn every_grid_color_is_in_gamut() {
         }
     }
 }
+
+#[test]
+fn chroma_past_a_primary_maps_back_to_it() {
+    // On a primary's hue the gamut leaves the ray and touches back at the primary, so a
+    // single bisection from gray would stop well short of it.
+    let vertices = [
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        (1.0, 1.0, 0.0),
+        (0.0, 1.0, 1.0),
+        (1.0, 0.0, 1.0),
+    ];
+    for (r, g, b) in vertices {
+        let Ok(vertex) = shade_core::Color::rgb(r, g, b) else {
+            continue;
+        };
+        let lch = Oklch::from(vertex);
+        for extra in [1e-6, 0.001, 0.01, 0.05] {
+            let m = map_oklch(
+                Oklch {
+                    c: lch.c + extra,
+                    ..lch
+                },
+                1.0,
+            );
+            let Ok(m) = m else {
+                panic!("{vertex:?} failed");
+            };
+            assert!(!m.in_gamut);
+            let got = Oklch::from(m.color);
+            assert!(
+                got.c >= lch.c - 1e-9,
+                "{vertex:?} +{extra}: chroma {} < {}",
+                got.c,
+                lch.c
+            );
+            assert!(
+                distance(m.color, vertex) < 1e-6,
+                "{vertex:?} +{extra}: {:?}",
+                m.color
+            );
+        }
+    }
+}
+
+#[test]
+fn near_black_out_of_gamut_is_flagged() {
+    let lch = Oklch {
+        l: 0.00001,
+        c: 0.0004,
+        h: 30.0,
+    };
+    let m = map_oklch(lch, 1.0);
+    assert!(matches!(m, Ok(m) if !m.in_gamut), "{m:?}");
+    if let Ok(m) = m {
+        let got = Oklch::from(m.color);
+        assert!((got.l - lch.l).abs() < 1e-9, "lightness {}", got.l);
+    }
+    // Black itself and true near-black grays still fit.
+    for l in [0.0, 1e-9, 1e-5] {
+        let m = map_oklch(Oklch { l, c: 0.0, h: 0.0 }, 1.0);
+        assert!(matches!(m, Ok(m) if m.in_gamut), "gray {l}");
+    }
+}

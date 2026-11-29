@@ -17,7 +17,10 @@ pub const GAMUT_EPS: f64 = 1e-10;
 /// search starts here for larger or infinite inputs.
 const MAX_CHROMA: f64 = 0.5;
 
-/// Bisection steps. Each halves the chroma interval, so 60 steps reach f64 resolution.
+/// Even steps along the chroma ray when looking for gamut edges.
+const SAMPLES: u32 = 512;
+
+/// Bisection steps per edge. Each halves the interval, so 60 steps reach f64 resolution.
 const STEPS: u32 = 60;
 
 /// An sRGB color produced from an OKLCH value, and whether that value fit without change.
@@ -25,7 +28,8 @@ const STEPS: u32 = 60;
 pub struct Mapped {
     /// The sRGB color, always valid.
     pub color: Color,
-    /// True when the input was inside the sRGB gamut (within [`GAMUT_EPS`]).
+    /// True when the input was inside the sRGB gamut (within [`GAMUT_EPS`] of the largest
+    /// channel).
     pub in_gamut: bool,
 }
 
@@ -38,10 +42,6 @@ pub fn map_oklch(lch: Oklch, alpha: f64) -> Result<Mapped, ValueError> {
     if lch.l.is_nan() || lch.c.is_nan() || !lch.h.is_finite() {
         return Err(ValueError::NotFinite);
     }
-    let fits = |c: f64| {
-        let lin = Oklab::from(Oklch { c, ..lch }).to_linear();
-        lin.in_gamut(GAMUT_EPS).then_some(lin)
-    };
     let l = lch.l.clamp(0.0, 1.0);
     let c = lch.c.max(0.0);
     let light_ok = (-GAMUT_EPS..=1.0 + GAMUT_EPS).contains(&lch.l);
@@ -52,28 +52,82 @@ pub fn map_oklch(lch: Oklch, alpha: f64) -> Result<Mapped, ValueError> {
             in_gamut: light_ok && c < GAMUT_EPS,
         });
     }
-    let lch = Oklch { l, ..lch };
-    if let Some(lin) = fits(c).filter(|_| c <= MAX_CHROMA) {
+    let ray = Ray(Oklch { l, ..lch });
+    if c <= MAX_CHROMA && ray.fits(c) {
         return Ok(Mapped {
-            color: lin.to_color(alpha)?,
+            color: ray.at(c).to_color(alpha)?,
             in_gamut: light_ok,
         });
     }
-    // Chroma zero is a gray with lightness in 0..1, which always fits.
-    let (mut lo, mut hi) = (0.0, c.min(MAX_CHROMA));
-    for _ in 0..STEPS {
-        let mid = (lo + hi) / 2.0;
-        if fits(mid).is_some() {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    let lin = Oklab::from(Oklch { c: lo, ..lch }).to_linear();
+    let best = ray.max_fitting(c.min(MAX_CHROMA));
     Ok(Mapped {
-        color: lin.to_color(alpha)?,
+        color: ray.at(best).to_color(alpha)?,
         in_gamut: false,
     })
+}
+
+/// The colors with one lightness and hue, by chroma.
+struct Ray(Oklch);
+
+impl Ray {
+    fn channels(&self, c: f64) -> [f64; 3] {
+        let lin = self.at(c);
+        [lin.r, lin.g, lin.b]
+    }
+
+    fn at(&self, c: f64) -> crate::convert::LinearRgb {
+        Oklab::from(Oklch { c, ..self.0 }).to_linear()
+    }
+
+    fn fits(&self, c: f64) -> bool {
+        self.at(c).in_gamut(GAMUT_EPS)
+    }
+
+    /// The largest chroma in `0..=top` that fits.
+    ///
+    /// Each linear channel is a cubic in chroma, so the in-gamut part of the ray is not
+    /// always one interval: on the hue of a primary it leaves sRGB and touches back at the
+    /// primary itself (pure blue's red channel dips to about -7e-4 just below it). So this
+    /// finds every point where a channel crosses 0 or 1 and keeps the largest that fits,
+    /// rather than bisecting once from zero. Chroma zero is a gray, which always fits.
+    fn max_fitting(&self, top: f64) -> f64 {
+        let mut best = 0.0_f64;
+        let mut prev = (0.0, self.channels(0.0));
+        for i in 1..=SAMPLES {
+            let c = top * f64::from(i) / f64::from(SAMPLES);
+            let cur = self.channels(c);
+            for ch in 0..3 {
+                for edge in [0.0, 1.0] {
+                    let side = |v: [f64; 3]| v[ch] > edge;
+                    if side(prev.1) != side(cur) {
+                        let root = self.crossing(prev.0, c, |v| side(v) == side(prev.1));
+                        if self.fits(root) {
+                            best = best.max(root);
+                        }
+                    }
+                }
+            }
+            if self.fits(c) {
+                best = best.max(c);
+            }
+            prev = (c, cur);
+        }
+        best
+    }
+
+    /// Bisects `lo..hi` for where `same_as_lo` turns false, returning the side that fits
+    /// best: whichever end lies within the gamut tolerance.
+    fn crossing(&self, mut lo: f64, mut hi: f64, same_as_lo: impl Fn([f64; 3]) -> bool) -> f64 {
+        for _ in 0..STEPS {
+            let mid = (lo + hi) / 2.0;
+            if same_as_lo(self.channels(mid)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        if self.fits(hi) { hi } else { lo }
+    }
 }
 
 #[cfg(test)]
