@@ -3,8 +3,7 @@
 //!
 //! The UI asks for the look every frame, so the portal is read once and then kept up to date
 //! by its `SettingChanged` signal on a background thread. Every later call answers from that
-//! cache and never touches the bus. [`PortalAppearance::generation`] goes up on each change,
-//! so the UI can tell cheaply that it has to restyle.
+//! cache and never touches the bus.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -156,7 +155,9 @@ pub fn accent_of(raw: Option<[f64; 3]>) -> Option<Color> {
 struct Look {
     scheme: ColorScheme,
     accent: Option<Color>,
-    generation: u64,
+    /// The signal reported this key, so its value is newer than any read still under way.
+    scheme_signalled: bool,
+    accent_signalled: bool,
 }
 
 #[derive(Debug)]
@@ -216,11 +217,6 @@ impl<B: SettingsBackend> PortalAppearance<B> {
         &self.backend
     }
 
-    /// Goes up by one each time the scheme or accent changes after the first read. 0 before.
-    pub fn generation(&self) -> u64 {
-        lock(&self.look).generation
-    }
-
     /// Reads and watches the portal once; after a failure, again only after [`RETRY_AFTER`].
     fn load(&mut self) -> Result<(), Error> {
         match &self.loaded {
@@ -247,9 +243,14 @@ impl<B: SettingsBackend> PortalAppearance<B> {
         }
         let scheme = scheme_of(self.backend.color_scheme()?);
         let accent = accent_of(self.backend.accent()?);
+        // A key the signal already reported keeps that newer value.
         let mut look = lock(&self.look);
-        look.scheme = scheme;
-        look.accent = accent;
+        if !look.scheme_signalled {
+            look.scheme = scheme;
+        }
+        if !look.accent_signalled {
+            look.accent = accent;
+        }
         Ok(())
     }
 
@@ -259,13 +260,15 @@ impl<B: SettingsBackend> PortalAppearance<B> {
         let look = Arc::clone(&self.look);
         self.backend.watch(Box::new(move |change| {
             let mut look = lock(&look);
-            let before = (look.scheme, look.accent);
             match change {
-                Change::ColorScheme(raw) => look.scheme = scheme_of(Some(raw)),
-                Change::Accent(raw) => look.accent = accent_of(Some(raw)),
-            }
-            if (look.scheme, look.accent) != before {
-                look.generation += 1;
+                Change::ColorScheme(raw) => {
+                    look.scheme = scheme_of(Some(raw));
+                    look.scheme_signalled = true;
+                }
+                Change::Accent(raw) => {
+                    look.accent = accent_of(Some(raw));
+                    look.accent_signalled = true;
+                }
             }
         }))?;
         Ok(())

@@ -18,15 +18,15 @@ pub use clipboard::{LinuxClipboard, Offer, Selection};
 #[cfg(unix)]
 pub use clipboard::{X11Clipboard, X11Selection};
 #[cfg(unix)]
+pub use file_chooser::{
+    DesktopFileChooser, FileChooserBackend, FileChooserCall, LinuxFileChooser, PortalFileChooser,
+};
+#[cfg(unix)]
 pub use pick_color::{LinuxSampler, PortalSampler};
 #[cfg(unix)]
 pub use portal::{DesktopPortal, Failure, Parent, PickColorCall, PortalBackend, ScreenshotCall};
 #[cfg(unix)]
 pub use screenshot::{LinuxScreen, PortalScreen};
-#[cfg(unix)]
-pub use file_chooser::{
-    DesktopFileChooser, FileChooserBackend, FileChooserCall, LinuxFileChooser, PortalFileChooser,
-};
 #[cfg(unix)]
 pub use settings::{DesktopSettings, LinuxAppearance, PortalAppearance, SettingsBackend};
 

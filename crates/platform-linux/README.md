@@ -63,8 +63,9 @@ The UI asks every frame, so the bus is only used once:
 
 - **First call.** Subscribes to `SettingChanged` (on a `shade-settings` thread), then reads
   both keys. Every later call answers from the cache.
-- **Changes.** The signal updates the cache from its thread. `generation()` goes up by one on
-  each real change, so the UI can tell it has to restyle without comparing values.
+- **Changes.** The signal updates the cache from its thread; the UI sees the new value on its
+  next call. A key the signal reports while the first read is under way keeps the signalled
+  value, which is the newer one.
 - **Scheme.** 1 is `Dark`, 2 is `Light`; 0, any other value or an unset key is
   `NoPreference` (Adwaita then uses light).
 - **Accent.** sRGB floats as an opaque color. The portal says a value outside `0..=1` means

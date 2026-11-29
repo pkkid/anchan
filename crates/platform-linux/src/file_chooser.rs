@@ -48,10 +48,10 @@ pub trait FileChooserBackend: Send {
 pub struct DesktopFileChooser;
 
 fn portal_filter(filter: &FileFilter) -> ashpd::desktop::file_chooser::FileFilter {
-    filter
-        .patterns
-        .iter()
-        .fold(ashpd::desktop::file_chooser::FileFilter::new(&filter.name), |f, p| f.glob(p))
+    filter.patterns.iter().fold(
+        ashpd::desktop::file_chooser::FileFilter::new(&filter.name),
+        |f, p| f.glob(p),
+    )
 }
 
 impl FileChooserBackend for DesktopFileChooser {
@@ -87,7 +87,11 @@ impl FileChooserBackend for DesktopFileChooser {
             }
         }
         .map_err(failure_of)?;
-        Ok(files.uris().iter().map(|u| u.as_str().to_string()).collect())
+        Ok(files
+            .uris()
+            .iter()
+            .map(|u| u.as_str().to_string())
+            .collect())
     }
 }
 

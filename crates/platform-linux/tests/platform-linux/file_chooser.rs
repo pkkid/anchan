@@ -2,7 +2,7 @@
 //! answers, cancel and error codes.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use shade_core::ErrorCode;
 use shade_platform::{FileChooser, FileFilter, FileRequest};
@@ -31,7 +31,7 @@ impl Fake {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap()
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -86,7 +86,10 @@ fn open_drops_the_suggested_name_and_takes_the_first_file() {
         "file:///tmp/b.png".into(),
     ]));
     let mut chooser = PortalFileChooser::new(fake.clone());
-    assert_eq!(chooser.open(palettes()).unwrap(), PathBuf::from("/tmp/a.png"));
+    assert_eq!(
+        chooser.open(palettes()).unwrap(),
+        PathBuf::from("/tmp/a.png")
+    );
     let call = fake.lock().calls[0].clone();
     assert_eq!(call.mode, Mode::Open);
     assert_eq!(call.suggested_name, None);
@@ -97,10 +100,14 @@ fn open_drops_the_suggested_name_and_takes_the_first_file() {
 #[test]
 fn an_empty_title_gets_a_default() {
     let chooser = PortalFileChooser::new(Fake::default());
-    let open = chooser.call_for(Mode::Open, FileRequest::default()).unwrap();
+    let open = chooser
+        .call_for(Mode::Open, FileRequest::default())
+        .unwrap();
     assert_eq!(open.title, "Open File");
     assert!(open.filters.is_empty());
-    let save = chooser.call_for(Mode::Save, FileRequest::default()).unwrap();
+    let save = chooser
+        .call_for(Mode::Save, FileRequest::default())
+        .unwrap();
     assert_eq!(save.title, "Save File");
 }
 
@@ -123,7 +130,11 @@ fn a_cancelled_chooser_is_cancelled() {
 fn portal_failures_map_to_their_codes() {
     for (failure, code) in failures() {
         let mut chooser = PortalFileChooser::new(Fake::answering(Err(failure.clone())));
-        assert_eq!(chooser.save(palettes()).unwrap_err().code, code, "{failure:?}");
+        assert_eq!(
+            chooser.save(palettes()).unwrap_err().code,
+            code,
+            "{failure:?}"
+        );
     }
 }
 
@@ -158,7 +169,10 @@ fn bad_requests_are_refused_before_the_portal() {
 
 #[test]
 fn the_linux_platform_serves_the_portal_file_chooser() {
-    super::settings::in_child_without_bus("file_chooser::portal_file_chooser_without_a_bus");
+    let (passed, out) =
+        super::settings::in_child_without_bus("file_chooser::portal_file_chooser_without_a_bus")
+            .unwrap();
+    assert!(passed, "{out}");
 }
 
 #[test]

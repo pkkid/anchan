@@ -1,7 +1,7 @@
 //! `PortalAppearance` over a fake Settings portal: scheme and accent mapping, the cache, the
 //! change signal and error codes.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use shade_core::{Color, ErrorCode};
 use shade_platform::{Appearance, ColorScheme};
@@ -19,6 +19,8 @@ struct State {
     reads: usize,
     watches: usize,
     sink: Option<ChangeSink>,
+    /// A change the signal delivers while the accent is being read.
+    during_accent: Option<Change>,
 }
 
 /// A Settings portal that answers scripted values and keeps the change sink for the test.
@@ -34,14 +36,16 @@ impl Fake {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap()
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Sends a change the way the portal's signal would.
     fn emit(&self, change: Change) {
-        let mut sink = self.lock().sink.take().expect("watching");
-        sink(change);
-        self.lock().sink = Some(sink);
+        let taken = self.lock().sink.take();
+        if let Some(mut sink) = taken {
+            sink(change);
+            self.lock().sink = Some(sink);
+        }
     }
 }
 
@@ -56,6 +60,10 @@ impl SettingsBackend for Fake {
     }
 
     fn accent(&mut self) -> Result<Option<[f64; 3]>, Failure> {
+        let during = self.lock().during_accent.take();
+        if let Some(change) = during {
+            self.emit(change);
+        }
         let mut s = self.lock();
         s.reads += 1;
         match &s.fail {
@@ -124,31 +132,35 @@ fn the_portal_is_read_once_then_served_from_the_cache() {
 }
 
 #[test]
-fn a_change_signal_updates_the_look_and_the_generation() {
+fn a_change_signal_updates_the_cached_look() {
     let fake = Fake::with(Some(2), None);
     let mut look = PortalAppearance::new(fake.clone());
     assert_eq!(look.color_scheme().unwrap(), ColorScheme::Light);
-    assert_eq!(look.generation(), 0);
 
     fake.emit(Change::ColorScheme(1));
     assert_eq!(look.color_scheme().unwrap(), ColorScheme::Dark);
-    assert_eq!(look.generation(), 1);
 
     fake.emit(Change::Accent([1.0, 0.0, 0.0]));
-    assert_eq!(look.accent().unwrap(), Some(Color::rgb(1.0, 0.0, 0.0).unwrap()));
-    assert_eq!(look.generation(), 2);
-
-    // The same value again is no change.
-    fake.emit(Change::ColorScheme(1));
-    assert_eq!(look.generation(), 2);
+    assert_eq!(
+        look.accent().unwrap(),
+        Some(Color::rgb(1.0, 0.0, 0.0).unwrap())
+    );
 
     // The accent unset again falls back to the token default.
     fake.emit(Change::Accent([-1.0, -1.0, -1.0]));
     assert_eq!(look.accent().unwrap(), None);
-    assert_eq!(look.generation(), 3);
 
     // Served from the cache: still only the first two reads.
     assert_eq!(fake.lock().reads, 2);
+}
+
+#[test]
+fn a_change_during_the_first_read_is_not_lost() {
+    let fake = Fake::with(Some(2), None);
+    // The scheme changes to dark after it was read, while the accent is being read.
+    fake.lock().during_accent = Some(Change::ColorScheme(1));
+    let mut look = PortalAppearance::new(fake.clone());
+    assert_eq!(look.color_scheme().unwrap(), ColorScheme::Dark);
 }
 
 #[test]
@@ -183,24 +195,28 @@ fn a_failure_is_not_retried_every_frame() {
 }
 
 /// Runs `test` alone in a child test process whose session bus address leads nowhere, so a
-/// real portal service fails with `unsupported` and no dialog can open.
-pub fn in_child_without_bus(test: &str) {
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
+/// real portal service fails with `unsupported` and no dialog can open. Answers whether it
+/// passed, with its output.
+pub fn in_child_without_bus(test: &str) -> std::io::Result<(bool, String)> {
+    let out = std::process::Command::new(std::env::current_exe()?)
         .args([test, "--exact", "--ignored", "--nocapture"])
-        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/shade-M2.11-bus")
-        .output()
-        .unwrap();
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && text.contains("1 passed"),
-        "{text}{}",
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/shade-M2.11-bus",
+        )
+        .output()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+    Ok((out.status.success() && text.contains("1 passed"), text))
 }
 
 #[test]
 fn the_linux_platform_serves_the_portal_appearance() {
-    in_child_without_bus("settings::portal_appearance_without_a_bus");
+    let (passed, out) = in_child_without_bus("settings::portal_appearance_without_a_bus").unwrap();
+    assert!(passed, "{out}");
 }
 
 #[test]
