@@ -589,3 +589,45 @@ fn window_commands_queue_one_request_each_with_a_window() {
     );
     assert_eq!(s.pending_window_requests(), 0);
 }
+
+#[test]
+fn a_command_with_nothing_to_change_works_on_a_read_only_config() {
+    let disk = Disk::new();
+    std::fs::create_dir_all(disk.file().parent().unwrap()).unwrap();
+    // A newer Shade's file: readable, but this version will not overwrite it.
+    std::fs::write(
+        disk.file(),
+        r#"{"version": 99, "settings": {"ruler": {"length": 800}}}"#,
+    )
+    .unwrap();
+    let mut s = disk.open();
+    s.set_has_window(true);
+    let v = run(&mut s, "ruler.show", json!({}));
+    assert_eq!(v["previous"], json!({}));
+    assert_eq!(v["ruler"]["length"], 800);
+    assert_eq!(
+        s.take_window_requests(),
+        [WindowRequest::OpenTool { tool: Tool::Ruler }]
+    );
+    let v = run(&mut s, "ruler.style.set", json!({}));
+    assert_eq!(v["previous"], json!({}));
+    assert_eq!(fails(&mut s, "ruler.rotate", json!({})), ErrorCode::Io);
+}
+
+#[test]
+fn closing_the_ruler_ends_a_resize_drag() {
+    let mut s = Session::new().unwrap();
+    s.set_has_window(true);
+    run(
+        &mut s,
+        "ruler.length.set",
+        json!({"px": 610, "coalesce": "end"}),
+    );
+    run(&mut s, "ruler.hide", json!({}));
+    let v = run(
+        &mut s,
+        "ruler.length.set",
+        json!({"px": 620, "coalesce": "end"}),
+    );
+    assert_eq!(v["previous"], json!({"length": 610}));
+}

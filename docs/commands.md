@@ -279,14 +279,15 @@ Behaviour:
 
 - The ruler's state is its `ruler.*` settings, so every change is saved to `shade.json` at once
   and a new session reads the same ruler back. Like `settings.set`, the ruler commands have no
-  undo stack. Each returns `{ ruler, previous }`: `ruler` holds every ruler setting by its
+  undo stack. `ruler.show` and the commands that change settings return `{ ruler, previous }`: `ruler` holds every ruler setting by its
   short name (`orientation`, `length`, `thickness`, `preset`, `background`, `foreground`,
   `opacity`, `font_size`, `lock`, `readout`, `position`), and `previous` holds the fields the
   command set, with the values they had. Setting `previous` again restores them.
 - `ruler.show` saves the `orientation` and `length` given, then asks the UI to open or raise
   the ruler (an `open_tool` window request), and returns `{ ruler, previous }`. `ruler.hide`
-  (Esc) asks it to close the ruler (`close_tool`), and `ruler.keep_on_top` to show the
-  compositor's window menu for it (`show_window_menu`), where GNOME offers Always on Top. These
+  (Esc) asks it to close the ruler (`close_tool`) and ends any resize drag, and
+  `ruler.keep_on_top` asks it to show the compositor's window menu for it (`show_window_menu`),
+  where GNOME offers Always on Top. Both return `{ tool: "ruler" }`. These
   three need the UI and answer `unsupported` headless, changing nothing.
 - `ruler.rotate` (R) swaps horizontal and vertical and keeps the length.
 - `ruler.length.set` calls sent with the same `coalesce` key in a row (one resize drag) are one
@@ -295,6 +296,8 @@ Behaviour:
   process) between two steps.
 - `ruler.rotate` and the flips read the current value from `shade.json` in the same save, so
   they act on what another process saved meanwhile.
+- A command given nothing to change (`ruler.show {}`, `ruler.style.set {}`) saves nothing and
+  returns an empty `previous`, so it works even when `shade.json` cannot be written.
 - `ruler.style.set` changes only the fields given, all or none: a bad value is `bad_params` and
   changes nothing. It does not change `ruler.preset`.
 - `ruler.preset.apply` sets every style field (background, foreground, opacity, thickness and

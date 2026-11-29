@@ -252,6 +252,11 @@ struct OnParams {
 
 /// Sets ruler fields in one save and returns `{ ruler, previous }`. Ends any length drag.
 fn change(session: &mut Session, fields: Vec<(&str, Value)>) -> Result<Value, CmdError> {
+    if fields.is_empty() {
+        // Nothing to save, so a config that cannot be written is no reason to fail.
+        let state = ruler::state(&session.settings())?;
+        return Ok(json!({ "ruler": state, "previous": {} }));
+    }
     let (out, _) = commit(session, fields)?;
     session.ruler_mut().end();
     Ok(out)
@@ -379,6 +384,7 @@ fn show(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 /// Asks the UI to close the ruler. Returns `{ tool }`.
 fn hide(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let NoParams {} = parse(params)?;
+    session.ruler_mut().end();
     session.push_window_request(WindowRequest::CloseTool { tool: Tool::Ruler });
     Ok(json!({ "tool": Tool::Ruler }))
 }
