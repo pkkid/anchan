@@ -264,14 +264,23 @@ pub const MAX_IMAGE_BYTES: u64 = DEFAULT_READ_LIMIT;
 /// over [`MAX_PIXELS`] fail with `bad_params` before any pixels are allocated; so does
 /// anything that is not one of the four formats.
 pub fn read_file(path: &Path) -> Result<(Document, SourceFormat), Error> {
+    read_file_versioned(path).map(|(doc, format, _)| (doc, format))
+}
+
+/// [`read_file`], plus the [`shade_fs::Version`] of the bytes it read, for a later save to
+/// check against.
+pub fn read_file_versioned(
+    path: &Path,
+) -> Result<(Document, SourceFormat, shade_fs::Version), Error> {
     let limit = u64::try_from(MAX_SHADE_BYTES).unwrap_or(u64::MAX);
     let contents = shade_fs::read_limited(path, limit)?;
-    decode(&contents.bytes).map_err(|e| {
+    let (doc, format) = decode(&contents.bytes).map_err(|e| {
         Error::new(
             e.code,
             format!("cannot open {}: {}", path.display(), e.message),
         )
-    })
+    })?;
+    Ok((doc, format, contents.version))
 }
 
 /// Decodes file bytes, sniffing the format from the first bytes.

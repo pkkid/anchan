@@ -303,12 +303,11 @@ fn setting(session: &Session, key: &str) -> bool {
 fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: OpenParams = parse(params)?;
     let path = PathBuf::from(&p.path);
-    let (doc, format) = snap::read_file(&path)?;
-    // The version right after the read, so a later save notices another app's changes.
-    let version = shade_fs::version(&path).ok();
+    // The version of the bytes read, so a later save notices another app's changes.
+    let (doc, format, version) = snap::read_file_versioned(&path)?;
     let doc = framed(session, doc, Some(format))?;
     let mut state = SnapState::holding(doc, Some((path, format)));
-    state.set_version(version);
+    state.set_version(Some(version));
     snap::replace(session, state);
     Ok(session.snap().to_json())
 }
