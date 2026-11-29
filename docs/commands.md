@@ -158,9 +158,10 @@ Behaviour:
   `bad_params`.
 - `pick.set` keeps the current model. An edit that changes nothing records no undo step.
 - "Was" is the color before the current edit: each edit sets it to the color it started
-  from, but edits sent with the same `coalesce` key in a row (one drag, one undo step) keep
-  the value from the start of the drag. `pick.revert` sets the color to "Was" in the current
-  model and leaves "Was" as it is. Undo and redo restore the color, model and "Was" together.
+  from, but edits that join the step on top of the Pick undo stack (one drag: the same
+  `coalesce` key in a row) keep the value from the start of the drag. After the Pick stack is
+  undone, redone or cleared, the next edit sets a fresh "Was", even with the old key.
+  `pick.revert` sets the color to "Was" in the current model and leaves "Was" as it is. Undo and redo restore the color, model and "Was" together.
 - `pick.sample_image` reads a PNG of any color type and changes no state. `(x, y)` must be
   inside the image, else `bad_params`. A square that runs past an edge averages only the
   pixels inside it, and `pixels` says how many. Color is averaged weighted by alpha, so clear

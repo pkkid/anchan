@@ -154,6 +154,59 @@ fn adjust_drag_coalesces_into_one_undo_step() {
     assert_eq!(s.pick().to_json()["was"]["hex"], "#3584E4");
 }
 
+fn drag_v(s: &mut Session, value: f64, key: &str) {
+    run(
+        s,
+        "pick.adjust",
+        json!({ "model": "hsv", "channel": "v", "value": value, "coalesce": key }),
+    );
+}
+
+fn was(s: &Session) -> String {
+    s.pick().to_json()["was"]["hex"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_drag_after_clearing_the_pick_stack_sets_a_fresh_was() {
+    let mut s = session();
+    drag_v(&mut s, 0.5, "drag-1");
+    drag_v(&mut s, 0.3, "drag-1");
+    assert_eq!(was(&s), "#3584E4");
+    let dragged = hex(&s);
+    s.undo_mut().clear(shade_engine::History::Pick);
+    drag_v(&mut s, 0.1, "drag-1");
+    assert_eq!(
+        was(&s),
+        dragged,
+        "the old key starts a new drag after a clear"
+    );
+    drag_v(&mut s, 0.2, "drag-1");
+    assert_eq!(was(&s), dragged, "and that drag keeps its own start");
+    assert_eq!(s.undo().undo_len(shade_engine::History::Pick), 1);
+}
+
+#[test]
+fn a_drag_after_undo_or_redo_sets_a_fresh_was() {
+    let mut s = session();
+    drag_v(&mut s, 0.5, "drag-1");
+    let first = hex(&s);
+    drag_v(&mut s, 0.3, "drag-2");
+    run(&mut s, "pick.undo", json!({}));
+    assert_eq!(hex(&s), first);
+    // "drag-1" is the key of the step now on top, but the undo closed it.
+    drag_v(&mut s, 0.4, "drag-1");
+    assert_eq!(was(&s), first, "undo ends the drag");
+    let second = hex(&s);
+    run(&mut s, "pick.undo", json!({}));
+    run(&mut s, "pick.redo", json!({}));
+    assert_eq!(hex(&s), second);
+    drag_v(&mut s, 0.2, "drag-1");
+    assert_eq!(was(&s), second, "redo ends the drag too");
+}
+
 #[test]
 fn adjust_errors() {
     let mut s = session();
