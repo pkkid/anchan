@@ -427,6 +427,7 @@ dependencies = [
  "shade-core",
  "shade-engine",
  "shade-fs",
+ "shade-mcp",
  "shade-platform",
 ]
 
@@ -487,6 +488,14 @@ dependencies = [
 [[package]]
 name = "shade-mcp"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "shade-core",
+ "shade-engine",
+]
 
 [[package]]
 name = "shade-measure"

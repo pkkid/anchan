@@ -4,6 +4,8 @@
 mod cli;
 #[path = "shade/commands.rs"]
 mod commands;
+#[path = "shade/mcp.rs"]
+mod mcp;
 #[path = "shade/packaging.rs"]
 mod packaging;
 #[path = "shade/run.rs"]
