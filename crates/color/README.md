@@ -11,6 +11,8 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
 | `names` | The embedded name list and `nearest`, the closest name in OKLab. |
 | `tints` | `tints_and_shades`: N steps of OKLCH lightness through a color, lightest first. |
 | `harmony` | `Harmony` (complement, analogous, triadic, split) and its colors. |
+| `parse` | `parse`: the lenient parser that finds a color in pasted text, and `ParseError`. |
+| `format` | `Format`, the copy-format registry (stable id, label, live example), and `Format::write`. |
 
 ## Rules
 
@@ -44,6 +46,65 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
   color that no longer fits. Offsets: complement 0/180, analogous 0/-30/+30, triadic
   0/120/240, split 0/150/210. The first color is always the input, unchanged. A gray's
   harmonies are all the input gray, unchanged.
+
+## Formats
+
+Every format adds alpha on its own when the color is not opaque at the format's precision
+(8-bit for hex, 3 decimals elsewhere). The ids are stable: `pick.format`, starred formats and
+scripts name formats by them, and `Format` serializes as its id.
+
+| Id | Label | Opaque | With alpha |
+|---|---|---|---|
+| `hex` | HEX | `#3584E4` | `#3584E480` |
+| `rgb` | RGB | `rgb(53, 132, 228)` | `rgba(53, 132, 228, 0.502)` |
+| `rgb_percent` | RGB % | `rgb(20.8%, 51.8%, 89.4%)` | `rgba(20.8%, 51.8%, 89.4%, 0.502)` |
+| `rgb_unit` | RGB 0-1 | `0.208, 0.518, 0.894` | `0.208, 0.518, 0.894, 0.502` |
+| `hsl` | HSL | `hsl(213, 76%, 55%)` | `hsla(213, 76%, 55%, 0.502)` |
+| `hsv` | HSV | `hsv(213, 77%, 89%)` | `hsva(213, 77%, 89%, 0.502)` |
+| `oklch` | OKLCH | `oklch(61.4% 0.164 255.3)` | `oklch(61.4% 0.164 255.3 / 0.502)` |
+| `cmyk` | CMYK | `cmyk(77%, 42%, 0%, 11%)` | `cmyka(77%, 42%, 0%, 11%, 0.502)` |
+
+`format::list(color)` returns every entry in this order with the color as its example, for
+`pick.format.list` and the live-value menus.
+
+- Hex is upper case, as in the mockups. A hue that rounds to 360 is written as 0.
+- `rgb_unit` keeps 3 fixed decimals, so the point tells the parser it is the 0-1 scale.
+
+## Parsing
+
+`parse(text)` returns the color and the format it was read as, so the text field can keep the
+user's format. It tries, in order, and takes the first that works:
+
+1. a function anywhere: `rgb`, `rgba`, `hsl`, `hsla`, `hsv`, `hsva`, `hsb`, `hsba`, `oklch`,
+   `cmyk`, `cmyka`, with commas, spaces or a `/` before alpha, and a missing `)` forgiven;
+2. labelled channels: `r: 255 g: 128 b: 0`, `red=1.0 green=0.5 blue=0`, `h 30 s 100% l 50%`,
+   `c m y k`, and `a`/`alpha`/`opacity`. `b` is brightness next to `h` and `s`, and `c` is
+   chroma next to `l` and `h`;
+3. hex with a `#` or `0x` prefix anywhere (3, 4, 6 or 8 digits);
+4. a bare list of 3 or 4 numbers, read as RGB, or as HSL when the first is in degrees;
+5. bare hex: 6 or 8 digits standing alone anywhere, or 3 or 4 digits as the whole text
+   (short bare hex inside other text is too often a word or a year). Skipped when the text
+   holds a color function, so a malformed `rgb(123456)` is an error rather than `#123456`.
+
+Scales:
+
+- Numbers take `%` and `deg`/`°`. Case does not matter. A number with two points
+  (`0.5.5`) is malformed, not two numbers.
+- RGB channels without `%` are 0-1 when every one is at most 1 and one has a decimal point
+  (`rgb(1.0, 0.5, 0)`), and 0-255 otherwise (`rgb(1, 1, 1)` is nearly black).
+- Saturation, lightness, value and CMYK channels without `%` are 0-1, unless one is above 1,
+  then all of them are 0-100.
+- Alpha is 0-1, a percentage, or 0-255 when above 1.
+- OKLCH lightness is a percentage, 0-1, or 0-100 when above 1. Chroma takes `%` as in CSS
+  (100% is 0.4). A value that only rounding puts outside sRGB (within 1% of the largest
+  linear channel) is clipped; anything further out is gamut mapped with `map_oklch`. Mapping a
+  rounded edge color would cost it real chroma near the primaries.
+- Out-of-range channels clamp, as in `Color::new`.
+
+Text over `MAX_INPUT` (4096) bytes fails with `TooLong`, blank text with `Empty`, and
+anything else without a color with `NotAColor`. `ParseError` converts to a `bad_params`
+`shade_core::Error`. The parser never panics; the property tests feed it arbitrary,
+non-ASCII and oversized strings.
 
 Test it alone with `cargo test -p shade-color`. `SHADE_FULL_TESTS=1` runs the property tests
 with 1024 cases.
