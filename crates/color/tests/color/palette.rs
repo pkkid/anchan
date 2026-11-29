@@ -435,6 +435,29 @@ fn json_defaults_and_versions() {
 }
 
 #[test]
+fn the_model_embeds_in_a_larger_document() {
+    // The config store keeps palettes as plain serde values inside its own file.
+    let doc = json!({
+        "settings": {"theme": "dark"},
+        "palettes": [{
+            "name": "Kept",
+            "future": {"x": 1},
+            "colors": [{"name": "A", "color": {"r": 0.1, "g": 0.2, "b": 0.3, "a": 1.0}, "pin": true}]
+        }]
+    });
+    let palettes: Vec<Palette> = serde_json::from_value(doc["palettes"].clone()).unwrap();
+    assert_eq!(palettes[0].extra.get("future"), Some(&json!({"x": 1})));
+    assert_eq!(palettes[0].colors[0].extra.get("pin"), Some(&json!(true)));
+    assert_eq!(serde_json::to_value(&palettes).unwrap(), doc["palettes"]);
+    // Shade JSON is the same value plus a version.
+    let file: serde_json::Value =
+        serde_json::from_slice(&out!(PaletteFormat::Json, &palettes[0])).unwrap();
+    let mut want = doc["palettes"][0].clone();
+    want["version"] = json!(1);
+    assert_eq!(file, want);
+}
+
+#[test]
 fn json_writer_never_repeats_a_known_key() {
     let mut p = sample();
     p.extra.insert("version".into(), json!(9));

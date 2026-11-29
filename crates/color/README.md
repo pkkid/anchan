@@ -111,7 +111,9 @@ non-ASCII and oversized strings.
 
 `Palette` is pure data: a `name`, an ordered `colors` list of `PaletteEntry` (`name` and
 `color`), and on both an `extra` map of JSON fields Shade does not know, kept through a load
-and save. It serializes as the Shade JSON body. The engine owns the store, palette ids and the
+and save. Its own serde form is a plain JSON value that embeds in a larger document (the
+config store keeps palettes that way), unknown fields included; Shade JSON is that value plus
+a `version`. The engine owns the store, palette ids and the
 active palette; this crate never touches files (`color` sits below `fs`), so the store reads
 the bytes and hands them to `palette::read`, and writes what `palette::write` returns.
 
