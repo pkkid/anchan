@@ -18,7 +18,7 @@
 //!   empty, at most [`MAX_NAME_CHARS`] characters and free of control characters.
 //! - Keys Shade does not know, in the section, a palette or a color, are kept.
 //! - The `palette.*` commands in `cmd/palette.rs` are the only writers. Each edit is a list of
-//!   [`Op`]s applied in one config write and recorded as [`PaletteChange`]s on the Palette
+//!   [`Op`]s applied in one config write and recorded as one [`PaletteChange`] on the Palette
 //!   undo stack. Ops find palettes by id and colors by index and value, so undo still works
 //!   after "Picked today" gains a color.
 //! - A palette item Shade cannot read is reported as a `problem` and skipped by reads; while
@@ -207,6 +207,7 @@ impl Store {
         map.insert("next_id".into(), json!(self.next_id));
         let items = serde_json::to_value(&self.items)
             .map_err(|e| Error::internal(format!("cannot write the palettes: {e}")))?;
+        check_size(&items)?;
         map.insert("items".into(), items);
         Ok(())
     }
@@ -292,7 +293,12 @@ impl Store {
     }
 
     /// A new palette with the next id, at the end of the library. Does not insert it.
-    pub(crate) fn new_palette(&mut self, palette: Palette) -> Result<StoredPalette> {
+    /// Fields the store owns are dropped from the palette's unknown fields (a Shade JSON
+    /// import may carry them), so they cannot override the new id or make it automatic.
+    pub(crate) fn new_palette(&mut self, mut palette: Palette) -> Result<StoredPalette> {
+        for key in ["id", "auto"] {
+            palette.extra.shift_remove(key);
+        }
         Ok(StoredPalette {
             id: self.take_id()?,
             auto: None,
@@ -325,14 +331,23 @@ impl Store {
         } else {
             base
         };
-        let base: String = base.chars().take(MAX_NAME_CHARS - 8).collect();
-        if self.find(&base).is_none() {
-            return base;
+        let clip = |max: usize| -> String {
+            base.chars()
+                .take(max)
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        };
+        let whole = clip(MAX_NAME_CHARS);
+        if self.find(&whole).is_none() {
+            return whole;
         }
+        // Room for a ` <n>` suffix.
+        let short = clip(MAX_NAME_CHARS - 8);
         (2u64..)
-            .map(|n| format!("{base} {n}"))
+            .map(|n| format!("{short} {n}"))
             .find(|name| self.find(name).is_none())
-            .unwrap_or(base)
+            .unwrap_or(whole)
     }
 
     /// Applies ops in order. Stops at the first that fails; the caller drops the store then.
@@ -342,6 +357,27 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// The most bytes the palettes may take in the config file: three quarters of what Shade
+/// reads, leaving room for settings. Past it, a saved file would no longer open.
+pub const MAX_SECTION_BYTES: u64 = crate::config::MAX_FILE_BYTES / 4 * 3;
+
+/// Fails when `items`, written pretty inside the config file, would pass
+/// [`MAX_SECTION_BYTES`].
+fn check_size(items: &Value) -> Result<()> {
+    let text = serde_json::to_string_pretty(items)
+        .map_err(|e| Error::internal(format!("cannot write the palettes: {e}")))?;
+    // In the file each line sits four spaces deeper (root, then `palettes`).
+    let lines = text.bytes().filter(|b| *b == b'\n').count() + 1;
+    let size = (text.len() + 4 * lines) as u64;
+    if size > MAX_SECTION_BYTES {
+        return Err(Error::bad_params(format!(
+            "the palettes would take {size} bytes, over the {MAX_SECTION_BYTES} the config file \
+             holds for them; remove some colors or palettes first"
+        )));
+    }
+    Ok(())
 }
 
 fn same_name(a: &str, b: &str) -> bool {
@@ -517,8 +553,8 @@ pub(crate) fn edit<T>(
         }
         Ok((ops, out))
     })?;
-    for op in ops {
-        session.record(Box::new(PaletteChange(op)));
+    if !ops.is_empty() {
+        session.record(Box::new(PaletteChange(ops)));
     }
     Ok(out)
 }
@@ -532,17 +568,19 @@ fn replay(session: &mut Session, ops: &[Op]) -> Result<()> {
     })
 }
 
-/// One palette edit on the undo stack.
+/// One command's palette edit on the undo stack: its ops, undone and redone together in one
+/// config write, so a move is never left half done.
 #[derive(Debug)]
-pub(crate) struct PaletteChange(pub(crate) Op);
+pub(crate) struct PaletteChange(pub(crate) Vec<Op>);
 
 impl Change for PaletteChange {
     fn undo(&mut self, session: &mut Session) -> Result<(), CmdError> {
-        replay(session, &[self.0.inverse()])
+        let inverse: Vec<Op> = self.0.iter().rev().map(Op::inverse).collect();
+        replay(session, &inverse)
     }
 
     fn redo(&mut self, session: &mut Session) -> Result<(), CmdError> {
-        replay(session, std::slice::from_ref(&self.0))
+        replay(session, &self.0)
     }
 }
 
@@ -847,6 +885,14 @@ mod tests {
                 .is_err(),
             "Picked today keeps its name"
         );
+        assert!(
+            s.execute(
+                "palette.delete",
+                json!({"name": PICKED_TODAY, "confirm": true})
+            )
+            .is_err(),
+            "Picked today cannot be deleted"
+        );
         // A day later the first pick ages out, shifting the renamed color to index 0.
         let later = t0 + Duration::from_secs(PICKED_TODAY_SECS + 50);
         record_pick(&mut s, c(30, 0, 0), later).unwrap();
@@ -862,5 +908,66 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 2, "the newest pick is kept: {names:?}");
         assert_ne!(names[0], "Mine", "the rename was undone");
+    }
+
+    #[test]
+    fn imported_store_fields_cannot_override_the_id_or_auto() {
+        let mut store = Store::default();
+        let mut palette = Palette::new("J", vec![]);
+        palette.extra.insert("id".into(), json!(99));
+        palette.extra.insert("auto".into(), json!("picked_today"));
+        palette.extra.insert("keep".into(), json!(1));
+        let p = store.new_palette(palette).unwrap();
+        store
+            .apply_all(&[Op::Insert { at: 0, palette: p }])
+            .unwrap();
+        let mut map = Map::new();
+        store.write_into(&mut map).unwrap();
+        let (back, problems) = Store::parse(&map);
+        assert!(problems.is_empty(), "{problems:?}");
+        let item = &back.items()[0];
+        assert_eq!((item.id.get(), item.auto), (1, None));
+        assert_eq!(item.palette.extra["keep"], 1);
+    }
+
+    #[test]
+    fn palettes_too_large_for_the_config_file_are_refused() {
+        let mut store = Store::default();
+        let colors: Vec<PaletteEntry> = (0..MAX_COLORS)
+            .map(|n| PaletteEntry::new("x".repeat(200), c((n % 256) as u8, 0, 0)))
+            .collect();
+        let mut map = Map::new();
+        for n in 0..3 {
+            let p = store
+                .new_palette(Palette::new(format!("P{n}"), colors.clone()))
+                .unwrap();
+            store
+                .apply_all(&[Op::Insert { at: n, palette: p }])
+                .unwrap();
+        }
+        let err = store.write_into(&mut map).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadParams);
+        assert!(
+            map.is_empty() || !map.contains_key("items"),
+            "nothing written"
+        );
+    }
+
+    #[test]
+    fn free_names_keep_whole_names_and_trim_clipped_ones() {
+        let mut store = Store::default();
+        let long = format!("{} tail", "a".repeat(MAX_NAME_CHARS - 8 - 1));
+        assert_eq!(long.chars().count(), MAX_NAME_CHARS - 4);
+        assert_eq!(store.free_name(&long), long, "a free name is not clipped");
+        let p = store
+            .new_palette(Palette::new(long.clone(), vec![]))
+            .unwrap();
+        store
+            .apply_all(&[Op::Insert { at: 0, palette: p }])
+            .unwrap();
+        let next = store.free_name(&long);
+        assert_eq!(next, format!("{} 2", "a".repeat(MAX_NAME_CHARS - 9)));
+        assert!(next.chars().count() <= MAX_NAME_CHARS);
+        assert!(store.check_name(&next, None).is_ok());
     }
 }

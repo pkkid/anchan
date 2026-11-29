@@ -384,6 +384,12 @@ fn delete(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let DeleteParams { name, .. } = parse_params(params)?;
     palettes::edit(session, |store| {
         let p = store.named(&name)?.clone();
+        if p.auto.is_some() {
+            return Err(Error::bad_params(format!(
+                "\"{}\" fills itself and cannot be deleted; remove its colors instead",
+                p.palette.name
+            )));
+        }
         let at = store
             .items()
             .iter()

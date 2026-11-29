@@ -108,7 +108,8 @@ The palettes are `palettes::Store::read(session.config())`, which also lists any
 had to skip. The `palette.*` commands change them with `palettes::edit(session, |store| ...)`:
 the closure builds `Op`s (insert, remove, rename, activate, color insert, remove and set),
 applies them to the store and returns them with its result; `edit` writes the section once
-and records each op as a `PaletteChange` on the Palette stack. Undo applies the inverse op,
+and records the ops as one `PaletteChange` on the Palette stack. Undo applies the inverse ops
+in one write,
 finding the palette by id and the color by index and value, so a later pick in "Picked today"
 does not throw it off. `palettes::record_pick` adds a pick to "Picked today" without an undo
 step; `pick.sample` (M2) calls it. Import and export read and write files with `shade-fs`

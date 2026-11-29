@@ -221,8 +221,8 @@ Behaviour:
 - **"Picked today"** (`auto: "picked_today"`) fills itself: each eyedropper pick (`pick.sample`,
   M2) is added at the end, unless it equals the newest color. A pick stays for 24 hours (its
   `picked_at` field, Unix seconds) and at most 64 are kept, oldest dropped first. Picks are not
-  undo steps. It cannot be renamed; its colors can be renamed, removed and moved out, and it can
-  be deleted (the next pick makes it again).
+  undo steps. It cannot be renamed or deleted; its colors can be renamed, removed and moved
+  out.
 - `palette.import` reads at most 16 MiB through `shade-fs`. `css` and `scss` are export only
   (`bad_params`), as is a file that does not parse. A missing file is `not_found`. Without
   `name`, the palette takes the file's palette name, else the file name, with a number added
@@ -231,6 +231,8 @@ Behaviour:
   bytes are the same for the same palette every time. Replacing a file that exists fails with
   `needs_confirm` unless `"confirm": true`. An unknown extension without `format` is
   `bad_params`. An export is not an undo step.
+- The palettes may take at most 6 MiB of `shade.json` (three quarters of the 8 MiB it can hold);
+  an edit or import past that is `bad_params` and changes nothing.
 
 ## ruler
 
