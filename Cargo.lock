@@ -469,6 +469,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "shade-color",
  "shade-core",
  "shade-fs",
  "shade-platform",

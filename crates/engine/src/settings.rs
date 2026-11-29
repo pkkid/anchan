@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use shade_color::Format;
 use shade_core::{Error, ErrorCode, Result};
 use shade_fs::Version;
 use toml_edit::{DocumentMut, Item, Table, TableLike};
@@ -87,17 +88,19 @@ pub struct KeySpec {
 const STYLES: &[&str] = &["system", "light", "dark"];
 const CLOSE: &[&str] = &["ask", "copy-close", "close"];
 const AFTER_PICK: &[&str] = &["copy-show", "copy", "show"];
-/// The copy formats of docs/product.md (Pick): hex, rgb in three scales, hsl, hsv, oklch, cmyk.
-const FORMATS: &[&str] = &[
-    "hex",
-    "rgb",
-    "rgb-percent",
-    "rgb-float",
-    "hsl",
-    "hsv",
-    "oklch",
-    "cmyk",
-];
+/// The copy format ids, taken from `shade_color::Format` so settings and the color crate can
+/// never disagree.
+const FORMATS: &[&str] = &format_ids();
+
+const fn format_ids() -> [&'static str; Format::ALL.len()] {
+    let mut ids = [""; Format::ALL.len()];
+    let mut i = 0;
+    while i < ids.len() {
+        ids[i] = Format::ALL[i].id();
+        i += 1;
+    }
+    ids
+}
 const ORIENTATIONS: &[&str] = &["horizontal", "vertical"];
 const RULER_PRESETS: &[&str] = &["paper", "ink", "highlighter", "glass"];
 
@@ -582,6 +585,47 @@ mod tests {
             assert!(err.message.contains(key), "{}", err.message);
             assert_eq!(s.get(key).unwrap(), spec(key).unwrap().default.to_json());
         }
+    }
+
+    #[test]
+    fn starred_formats_take_exactly_the_color_format_ids() {
+        let Kind::List { of, .. } = spec("pick.starred_formats").unwrap().kind else {
+            panic!("pick.starred_formats is not a list");
+        };
+        let ids: Vec<&str> = Format::ALL.iter().map(|f| f.id()).collect();
+        assert_eq!(of, ids.as_slice());
+        // Every id round-trips through the color crate and its serde form.
+        for id in of {
+            let format = Format::from_id(id).unwrap();
+            assert_eq!(serde_json::to_value(format).unwrap(), json!(id));
+        }
+        let mut s = Settings::in_memory();
+        s.set("pick.starred_formats", &json!(["rgb_percent", "rgb_unit"]))
+            .unwrap();
+        assert_eq!(
+            s.get("pick.starred_formats").unwrap(),
+            json!(["rgb_percent", "rgb_unit"])
+        );
+        for old in ["rgb-percent", "rgb-float"] {
+            let err = s.set("pick.starred_formats", &json!([old])).unwrap_err();
+            assert_eq!(err.code, ErrorCode::BadParams, "{old}");
+        }
+    }
+
+    #[test]
+    fn stored_pre_release_format_ids_read_as_the_default() {
+        let (_dir, path) = temp();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "[pick]\nstarred_formats = [\"hex\", \"rgb-percent\"]\n",
+        )
+        .unwrap();
+        let s = Settings::open(&path).unwrap();
+        assert_eq!(
+            s.get("pick.starred_formats").unwrap(),
+            json!(["hex", "rgb", "hsl"])
+        );
     }
 
     #[test]
