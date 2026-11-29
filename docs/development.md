@@ -62,7 +62,7 @@ The steps run in this order:
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `test` | `cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored`) |
 | `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
-| `deps` | licences and the pure Rust rule (issue #4; a passing stub for now) |
+| `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
 | `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
 
 Every step runs even when an earlier one fails, then a summary prints `PASS` or `FAIL` per
@@ -98,6 +98,23 @@ is not a Shade workspace and the step skips it.
   literal of at most 32.
 
 `proptest_cases()` gives 16 cases, or 1024 when `SHADE_FULL_TESTS=1`.
+
+### Dependencies: `cargo xtask deps`
+
+`deps` reads the resolved tree from `cargo metadata` (every target and platform, so Windows and
+macOS deps are checked on Linux too). It needs no network once `Cargo.lock` exists and the
+sources are fetched. It fails when:
+
+- a crate is native: it has a `links` key, its name ends in `-sys`, or it build-depends on a C
+  build tool (`cc`, `cmake`, `bindgen`, `pkg-config` and similar), unless a `[[native]]` entry
+  allows it. An entry's `under` list names the workspace crates that may pull it in; for
+  `windows-sys` and the `objc2` family that is the matching `platform-*` crate only.
+- a third-party crate's SPDX licence cannot be met from `[[licence]]` (MIT, Apache-2.0,
+  BSD-2/3, ISC, Zlib, Unicode) or a per-crate `[[crate-licence]]` entry (MPL-2.0 goes there,
+  after review). One allowed side of an `OR` is enough. GPL, LGPL and AGPL can never be listed.
+
+Every entry in `xtask/deps-allow.toml` needs a `reason`. Adding one is a reviewed change. A
+workspace without the file allows nothing (the gate's own scratch workspaces rely on this).
 
 A new check is a module in `xtask/src/` with `pub fn run(ctx: &Ctx) -> StepResult`, listed in
 `STEPS` in `xtask/src/ci.rs` and in the help text in `xtask/src/main.rs`.

@@ -1,0 +1,61 @@
+# Allow-lists for `cargo xtask deps` (see xtask/src/deps.rs and docs/development.md).
+#
+# Shade is pure Rust with no GPL/LGPL code (AGENTS.md rule 9). Every entry needs a `reason`.
+# GPL, LGPL and AGPL can never be listed here; the check refuses the file if they are.
+
+# Licences any crate may use. Ids are SPDX; `+`, `-only` and `-or-later` are folded.
+
+[[licence]]
+id = "MIT"
+reason = "Permissive. Shade itself is MIT OR Apache-2.0."
+
+[[licence]]
+id = "Apache-2.0"
+reason = "Permissive with a patent grant. Shade itself is MIT OR Apache-2.0."
+
+[[licence]]
+id = "BSD-2-Clause"
+reason = "Permissive, notice only."
+
+[[licence]]
+id = "BSD-3-Clause"
+reason = "Permissive, notice only."
+
+[[licence]]
+id = "ISC"
+reason = "Permissive, equivalent to MIT."
+
+[[licence]]
+id = "Zlib"
+reason = "Permissive, common in graphics and compression crates."
+
+[[licence]]
+id = "Unicode-3.0"
+reason = "Unicode data tables (unicode-ident and friends). Permissive."
+
+[[licence]]
+id = "Unicode-DFS-2016"
+reason = "Older name of the Unicode data licence. Permissive."
+
+# Extra licences for one named crate, after review. MPL-2.0 goes here, never in [[licence]]:
+# it is file-level copyleft, fine to depend on unmodified, but each use is reviewed.
+#
+# [[crate-licence]]
+# crate = "some-crate"
+# id = "MPL-2.0"
+# reason = "Why we need it and that we use it unmodified."
+
+# Crates that count as native (a `links` key, a `-sys` name, or a cc/cmake/bindgen/pkg-config
+# build dependency) but are allowed. `crate` may end in `*`. `under` lists the workspace crates
+# that may pull it in, directly or through third-party crates; leave it out to allow anywhere.
+# An entry scopes every crate it matches, even ones that look pure Rust (most of objc2).
+
+[[native]]
+crate = "windows-sys"
+under = ["shade-platform-windows"]
+reason = "Raw Win32 bindings generated in Rust; links system DLLs that ship with Windows, no C build step."
+
+[[native]]
+crate = "objc2*"
+under = ["shade-platform-macos"]
+reason = "Objective-C runtime bindings in Rust; links system frameworks that ship with macOS, no C build step."
