@@ -4,10 +4,12 @@
 //!   onto egui's style.
 //! - [`fonts`]: the bundled Adwaita Sans and Adwaita Mono.
 //! - [`testing`]: the headless harness, the CPU rasterizer and snapshot baselines.
+//! - [`widgets`]: the widgets, such as the color slider, swatches and pills.
 #![forbid(unsafe_code)]
 
 pub mod fonts;
 pub mod testing;
 pub mod tokens;
+pub mod widgets;
 
 pub use tokens::{Scheme, Tokens, apply};

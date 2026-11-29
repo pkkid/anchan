@@ -2,3 +2,6 @@
 
 #[path = "ui-kit/tokens.rs"]
 mod tokens;
+
+#[path = "ui-kit/color_widgets.rs"]
+mod color_widgets;
