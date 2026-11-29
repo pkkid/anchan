@@ -340,17 +340,24 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   {
     "version": 1,
     "settings": { "general": { "style": "dark" }, "pick": { "starred_formats": ["hex"] } },
-    "palettes": { "active": 1, "next_id": 2, "items": [ ... ] }
+    "palettes": { "active": 1, "next_id": 2, "items": [ ... ] },
+    "looks": { "items": [ { "name": "Ocean", "frame": { ... } } ] }
   }
   ```
 
   `version` is the file format; a file with a higher one (from a newer Shade) is read but never
   written. Each other top level key is a section owned by one module (`settings` by
-  `shade_engine::settings`, `palettes` by the palette store), all going through
+  `shade_engine::settings`, `palettes` by the palette store, `looks` by
+  `shade_engine::looks`), all going through
   `shade_engine::config::Config`, which reads a section and edits and saves one. The file is
   pretty-printed with a trailing newline so people can edit it.
 - Per-tool defaults (each annotation tool's last style, the default Look, the ruler's colors,
   length and orientation) are settings too.
+- A Look is a name and a whole `FrameSettings`. Looks have no undo stack: replacing one needs
+  `confirm` and deleting one is destructive. A Look Shade cannot read is reported and skipped,
+  never dropped from the file. `snap.default_look` names the Look a capture, paste or opened
+  image starts with; it is part of that document's first undo step, and an opened or pasted `.shade`
+  keeps its own frame.
 - Keys are typed, with defaults, in `shade_engine::settings::KEYS` (listed in commands.md).
   A missing or ill-typed value reads as the default.
 - Keys Shade does not know, at any depth, survive a save with their values and order (serde_json
