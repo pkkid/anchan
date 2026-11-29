@@ -10,24 +10,9 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/pkkid/shade"
 publish = false
 
-# Shared third-party versions. Crates opt in with `dep.workspace = true`.
+# Shared versions, for internal crates and third-party ones. Add an entry when a crate first
+# uses it (Cargo warns on unused entries); crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
-shade-core = { path = "crates/core" }
-shade-fs = { path = "crates/fs" }
-shade-color = { path = "crates/color" }
-shade-doc = { path = "crates/doc" }
-shade-render = { path = "crates/render" }
-shade-measure = { path = "crates/measure" }
-shade-canvas = { path = "crates/canvas" }
-shade-platform = { path = "crates/platform" }
-shade-platform-linux = { path = "crates/platform-linux" }
-shade-platform-windows = { path = "crates/platform-windows" }
-shade-platform-macos = { path = "crates/platform-macos" }
-shade-engine = { path = "crates/engine" }
-shade-mcp = { path = "crates/mcp" }
-shade-control = { path = "crates/control" }
-shade-ui-kit = { path = "crates/ui-kit" }
-shade-ui = { path = "crates/ui" }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

@@ -1,6 +1,7 @@
 //! The Shade desktop binary and CLI in one executable.
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -12,8 +13,9 @@ enum Action {
     Unknown(String),
 }
 
-fn parse<I: IntoIterator<Item = String>>(args: I) -> Action {
-    match args.into_iter().next().as_deref() {
+fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Action {
+    let first = args.into_iter().next();
+    match first.as_ref().map(|arg| arg.to_string_lossy()).as_deref() {
         Some("--version" | "-V") => Action::Version,
         None | Some("--help" | "-h") => Action::Help,
         Some(other) => Action::Unknown(other.to_owned()),
@@ -27,7 +29,7 @@ fn version_line() -> String {
 const USAGE: &str = "Usage: shade [--version | --help]";
 
 fn main() -> ExitCode {
-    let action = parse(std::env::args().skip(1));
+    let action = parse(std::env::args_os().skip(1));
     let (text, code, to_stderr) = match action {
         Action::Version => (version_line(), ExitCode::SUCCESS, false),
         Action::Help => (USAGE.to_owned(), ExitCode::SUCCESS, false),
@@ -53,8 +55,8 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| (*s).to_owned()).collect()
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
     }
 
     #[test]

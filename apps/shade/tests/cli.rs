@@ -28,3 +28,15 @@ fn unknown_flag_fails_with_usage() -> TestResult {
     assert!(stderr.contains("Usage: shade"));
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn non_unicode_argument_is_reported_not_panicked() -> TestResult {
+    use std::os::unix::ffi::OsStrExt;
+    let bad = std::ffi::OsStr::from_bytes(b"--\xff");
+    let out = Command::new(env!("CARGO_BIN_EXE_shade"))
+        .arg(bad)
+        .output()?;
+    assert_eq!(out.status.code(), Some(2));
+    Ok(())
+}
