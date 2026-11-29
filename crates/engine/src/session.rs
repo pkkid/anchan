@@ -4,6 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde_json::{Map, Value};
 use shade_core::{Error, ErrorCode};
+use shade_platform::Platform;
 
 use crate::envelope::Envelope;
 use crate::registry::Registry;
@@ -19,6 +20,7 @@ pub struct Session {
     registry: Registry,
     has_window: bool,
     quit_requested: bool,
+    platform: Platform,
 }
 
 impl Session {
@@ -33,7 +35,20 @@ impl Session {
             registry,
             has_window: false,
             quit_requested: false,
+            platform: Platform::default(),
         }
+    }
+
+    /// Replaces the desktop services, such as a fixture with a screen or a real backend. A
+    /// new session starts on a [`Platform::default`] fixture with no screen.
+    pub fn with_platform(mut self, platform: Platform) -> Session {
+        self.platform = platform;
+        self
+    }
+
+    /// The desktop services: screen, eyedropper, clipboard, shortcuts, tray, notifications.
+    pub fn platform(&mut self) -> &mut Platform {
+        &mut self.platform
     }
 
     /// The commands this session runs.
