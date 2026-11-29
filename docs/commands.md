@@ -120,20 +120,51 @@ More keys (per-tool styles, ruler colors and position) arrive with the features 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
 | `pick.sample` | Pick color | `{ multi?: bool }` opens the loupe and returns color(s) | S | Dp | planned |
-| `pick.sample_image` | Sample image | `{ path, x, y, size?: 1 \| 3 \| 5 }` | Q | H | planned |
-| `pick.set` | Set color | `{ value }` (any parsable format) | W | H | planned |
-| `pick.adjust` | Adjust channel | `{ model: rgb \| hsl \| hsv \| cmyk \| oklch, channel, value, coalesce? }` | W | H | planned |
-| `pick.alpha.set` | Set opacity | `{ value }` | W | H | planned |
-| `pick.revert` | Revert to previous | `{}` | W | H | planned |
-| `pick.parse` | Parse color | `{ text }` | Q | H | planned |
-| `pick.format` | Format color | `{ format, color? }` | Q | H | planned |
-| `pick.format.list` | List formats | `{}` | Q | H | planned |
+| `pick.get` | Current color | `{}` returns the Pick state | Q | H | available |
+| `pick.sample_image` | Sample image | `{ path, x, y, size?: 1 \| 3 \| 5 }` returns a color plus `pixels` | Q | H | available |
+| `pick.set` | Set color | `{ value }` (any parsable format) | W | H | available |
+| `pick.adjust` | Adjust channel | `{ model: rgb \| hsl \| hsv \| cmyk \| oklch, channel, value, coalesce? }` | W | H | available |
+| `pick.alpha.set` | Set opacity | `{ value, coalesce? }` | W | H | available |
+| `pick.revert` | Revert to previous | `{}`, disabled when the color is already "Was" | W | H | available |
+| `pick.parse` | Parse color | `{ text }` returns a color plus `format` | Q | H | available |
+| `pick.format` | Format color | `{ format, color? }` returns `{ format, text }` | Q | H | available |
+| `pick.format.list` | List formats | `{}` returns `{ formats: [{ id, label, example }] }` | Q | H | available |
 | `pick.copy` | Copy color | `{ format? }` | S | Dp | planned |
 | `pick.paste` | Paste color | `{}` | S | Dp | planned |
-| `pick.tints` | Tints and shades | `{ steps? }` | Q | H | planned |
-| `pick.harmony` | Harmonies | `{ kind: complement \| analogous \| triadic \| split }` | Q | H | planned |
+| `pick.tints` | Tints and shades | `{ steps?, color? }` returns `{ colors }`, lightest first | Q | H | available |
+| `pick.harmony` | Harmonies | `{ kind: complement \| analogous \| triadic \| split, color? }` returns `{ kind, colors }` | Q | H | available |
 | `pick.contrast` | Contrast | `{ fg, bg }` (later) | Q | H | planned |
 | `pick.undo` / `pick.redo` | Undo / Redo | `{}` | W | H | available |
+
+The current color, its model and its "Was" value live in the session. Results:
+
+- **A color** is `{ hex, r, g, b, a, name }`: hex as the `hex` format writes it (with alpha
+  when not opaque), the sRGB channels and straight alpha in `0..1` at full precision, and the
+  nearest color name.
+- **The Pick state** (`pick.get` and every Pick edit) is a color plus `model`, `values` (the
+  model's own channels by short name), `in_gamut` and `was` (a color). A new session starts on
+  `#3584E4` in `rgb`.
+- **Format ids** are `hex`, `rgb`, `rgb_percent`, `rgb_unit`, `hsl`, `hsv`, `oklch` and `cmyk`
+  (crates/color/README.md, Formats). `color?` params take any text the parser reads and
+  default to the current color.
+
+Behaviour:
+
+- `pick.adjust` moves the current color to `model` first, then changes one channel and keeps
+  the model's other values exactly, so a hue survives zero saturation. Channels are `r g b`,
+  `h s l`, `h s v`, `c m y k` and `l c h`. Hue is in degrees and wraps; OKLCH chroma runs
+  `0..0.4`; everything else `0..1`. Out-of-range values clamp; an unknown channel is
+  `bad_params`.
+- `pick.set` keeps the current model. An edit that changes nothing records no undo step.
+- "Was" is the color before the current edit: each edit sets it to the color it started
+  from, but edits sent with the same `coalesce` key in a row (one drag, one undo step) keep
+  the value from the start of the drag. `pick.revert` sets the color to "Was" in the current
+  model and leaves "Was" as it is. Undo and redo restore the color, model and "Was" together.
+- `pick.sample_image` reads a PNG of any color type and changes no state. `(x, y)` must be
+  inside the image, else `bad_params`. A square that runs past an edge averages only the
+  pixels inside it, and `pixels` says how many. Color is averaged weighted by alpha, so clear
+  pixels add no color. A missing file is `not_found`; a file that is not a PNG is
+  `bad_params`.
 
 ## palette
 

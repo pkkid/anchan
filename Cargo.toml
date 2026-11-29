@@ -13,6 +13,7 @@ publish = false
 # Shared versions, for internal crates and third-party ones. Add an entry when a crate first
 # uses it (Cargo warns on unused entries); crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
+shade-color = { path = "crates/color" }
 shade-core = { path = "crates/core" }
 shade-engine = { path = "crates/engine" }
 shade-fs = { path = "crates/fs" }
