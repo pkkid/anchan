@@ -19,8 +19,10 @@ backends   linux (portals via ashpd) · windows · macos · fixture (tests, head
 shade/
   Cargo.toml            workspace, edition 2024, resolver 3, [workspace.dependencies]
   rust-toolchain.toml   pinned stable toolchain
+  rustfmt.toml          formatting rules
   clippy.toml           unwrap/expect/panic allowed in tests only
-  crates/
+  LICENSE-MIT           MIT
+  crates/               each package is named shade-<folder>, e.g. shade-core
     core                ids, geometry (f64, physical px + scale factor), color types, errors
     fs                  the only crate that writes files: atomic writes, data/config dirs, trash
     color               conversions (sRGB, HSL, HSV, CMYK, OKLab/OKLCH), parsing, formatting,
@@ -54,13 +56,15 @@ shade/
 
 ### Layers
 
-A crate depends only on crates in lower layers. `cargo xtask layers` enforces this, and a new
-crate is registered there in the same commit.
+A crate depends only on crates in strictly lower layers (never on one in its own layer).
+`cargo xtask layers` enforces this for normal, dev and build dependencies, and a new crate is
+registered in `xtask/src/layers.rs` in the same commit. `xtask` sits outside the table: it
+depends on no workspace crate.
 
 | Layer | Crates |
 |---|---|
-| L0 | `core`, `fs` |
-| L1 | `color`, `doc`, `render`, `measure` |
+| L0 | `core` |
+| L1 | `fs`, `color`, `doc`, `render`, `measure` |
 | L2 | `canvas`, `platform` |
 | L3 | `platform-linux`, `platform-windows`, `platform-macos` |
 | L4 | `engine` |
@@ -69,7 +73,8 @@ crate is registered there in the same commit.
 | app | `apps/shade` |
 
 - Only `ui-kit` and `ui` may use egui, eframe, winit or wgpu.
-- Only `platform-*` crates may talk to the OS desktop APIs.
+- Only `platform-*` crates may talk to the OS desktop APIs (the `platform` traits crate
+  may not).
 - Only `fs` writes to disk.
 - The engine sees platforms only through the traits in `platform`.
 
@@ -108,9 +113,9 @@ pub struct CommandSpec {
     pub label: &'static str,            // English label, also the i18n key
     pub menu: &'static str,             // menu path, "" if not in a menu
     pub keys: &'static [(Context, &'static str)], // Context: Global, Snap, Pick, Ruler, TextInput
-    pub params: fn() -> schemars::Schema,         // from a typed params struct
+    pub params: ParamsSpec,             // ParamsSpec::of::<P>(): P's schema and a check
     pub effect: Effect,                 // Query | Write | System | Destructive
-    pub history: History,               // Doc | Palette | None
+    pub history: History,               // Doc | Pick | Palette | None
     pub needs: Needs,                   // Headless | Display | Window
     pub enabled: fn(&Session, &Value) -> Result<(), Disabled>,
     pub run: fn(&mut Session, &Value) -> Result<Value, CmdError>,
@@ -120,7 +125,9 @@ pub struct CommandSpec {
 - **Ids** are dotted and lowercase: `area.verb` or `area.object.verb`. The areas are `app`,
   `snap`, `pick`, `palette`, `ruler` and `settings`.
 - **Params** are one `#[derive(Deserialize, JsonSchema)] #[serde(deny_unknown_fields)]` struct
-  per command. The schema validates input, documents the command, becomes the MCP tool's
+  per command, wired in with `ParamsSpec::of::<P>()`, which keeps two functions: `schema`
+  (the JSON schema) and `check` (does a value deserialize into `P`). The check validates
+  input; the schema documents the command, becomes the MCP tool's
   `inputSchema`, and drives the generated-params fuzz test.
 - **Effects:**
 
@@ -133,10 +140,24 @@ pub struct CommandSpec {
 
   `Destructive` commands fail with `needs_confirm` unless the params include
   `"confirm": true`. The UI shows a dialog first. The CLI needs `--confirm`.
-- **History.** Doc edits and palette edits each have an undo stack.
+- **History.** Doc edits, Pick color edits and palette edits each have their own undo stack
+  (`History::Doc`, `Pick`, `Palette`). `History::None` commands are not recorded.
+  - A recorded command's `run` calls `Session::record` with a `Change` for each change it
+    makes. A `Change` holds an inverse or before/after snapshots and knows how to undo and redo
+    itself. After `run` succeeds, the engine commits what was recorded as one step on the
+    spec's stack. A command that records nothing adds no step.
   - Interactive drags (moving a handle, a slider, a ruler end) send commands with a `coalesce`
-    key, so a whole drag is one undo step.
+    key, a string param. While the key matches the step on top of the stack, and nothing was
+    undone or redone since, the changes join that step, so a whole drag is one undo step.
   - An agent can make the same edit in one call.
+  - Every new step clears that stack's redo. Each stack keeps at most 200 steps (the cap,
+    `Session::undo_mut().set_cap`) and drops the oldest.
+  - If `run` fails or panics, the engine undoes what it recorded, newest first, and records
+    nothing. If that undo fails too, the command fails with `internal` and says so. If an undo
+    or redo fails or panics partway, the part already applied is put back and the step stays
+    where it was.
+  - `snap.undo`, `pick.undo` and `palette.undo` (and their redo) run one stack each, are
+    disabled when it is empty, and return `{ can_undo, can_redo }`.
 - **Needs.**
   - `Display` commands (capture, eyedropper, showing a window) need a desktop session.
   - Headless sessions use the Fixture platform, so `snap.capture` with `--screen fixture.png`
@@ -149,15 +170,21 @@ pub struct CommandSpec {
 
 ### Execute contract
 
-`Session::execute(id, params) -> Result<Value, CmdError>` is the only way state changes. It:
-1. looks up the id;
-2. validates the params against the schema;
-3. checks `enabled`;
-4. enforces confirmation;
-5. runs the command, then records history.
+`Session::execute(id, params) -> Result<Value, CmdError>` is the only way state changes.
+`CmdError` is `shade_core::Error`. It stops at the first failing step:
+1. looks up the id (`unknown_command`);
+2. validates the params against the params struct, `null` meaning `{}` (`bad_params`);
+3. checks the session can serve the command's `needs`, so `Window` commands fail headless
+   (`unsupported`);
+4. checks `enabled` (`disabled`);
+5. enforces confirmation for `Destructive` commands (`needs_confirm`);
+6. runs the command, then records history (above). A panic in a command becomes `internal`.
 
 Results are plain JSON-serialisable data from the model, never platform objects. It never
-panics to a surface.
+panics to a surface. Every surface prints the same envelope, from `Session::execute_envelope`:
+`{"ok": true, "result": ...}` or
+`{"ok": false, "error": {"code", "message", "suggestions"?}}`, where `suggestions` lists the
+nearest ids for `unknown_command`.
 
 Error codes:
 
@@ -180,8 +207,8 @@ Error codes:
 | Surface | How it reaches `execute` |
 |---|---|
 | UI | Every button, menu item, key and gesture maps to a command id. `canvas` turns pointer events into commands. |
-| CLI | `shade commands` lists the registry with its schemas. `shade run <id> --params '{...}' [--confirm]` runs one command. `shade run script.jsonl` runs one `{ "id", "params" }` per line and prints one result line each. Shortcut lines like `shade snap --area` are sugar for `run`. |
-| MCP | `shade mcp` (stdio). Helpers are `command_list`, `command_run`, `command_batch`, `doc_inspect` and `render_preview`, plus one tool per command. Hints come from `effect`: `Query` is read-only, `Destructive` is destructive. |
+| CLI | `shade commands [--filter]` lists the registry with its schemas (it runs `app.commands`). `shade run <id> --params '{...}' [--confirm]` runs one command and prints its envelope as one JSON line. `shade run script.jsonl` (or `-` for stdin) runs one `{ "id", "params" }` per line on one session and prints one envelope line each, stopping at the first failure unless `--keep-going`. `--screen <png>` gives the session a Fixture screen. Exit codes: 0 all steps succeeded, 1 a command failed, 2 usage error. Shortcut lines like `shade snap --area` are sugar for `run`. |
+| MCP | `shade mcp [--screen <png>]` (stdio, one JSON-RPC message per line, logs on stderr), on one session. Speaks MCP 2026-07-28 (`server/discover`, version in each request's `_meta`) and the `initialize` handshake of 2025-11-25 and 2025-06-18. Helpers are `command_list`, `command_run` and `command_batch` (later `doc_inspect` and `render_preview`), plus one tool per command, named from its id with `.` as `_` (`palette_add`), with its params schema as `inputSchema`. Hints come from `effect`: `Query` is read-only and idempotent, `Destructive` is destructive and its schema requires `confirm`. Each result carries the execute envelope as `structuredContent` and as text. See `crates/mcp/README.md`. |
 | Control channel | A loopback socket with a token file, used for single-instance hand-off and for driving a running app from tests or agents. |
 
 ### Single instance and launch
@@ -206,8 +233,24 @@ Error codes:
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
 | Ruler window | Undecorated, translucent; move and resize via compositor drag; on-top via GNOME's window menu | Topmost layered window | Floating NSWindow |
 
+The traits live in `platform` (crates/platform/README.md has the details):
+
+| Trait | Does |
+|---|---|
+| `ScreenSource` | `capture(CaptureRequest { mode: Area \| Window \| Screen, pointer })` returns a `Screenshot` (RGBA image plus scale factor) |
+| `ColorSampler` | `pick()` lets the user pick one pixel and returns its color |
+| `Clipboard` | `read()` and `write()` of text, an image or files |
+| `Shortcuts` | `bind`, `unbind`, `bindings`, and `take_activations` for pressed shortcuts |
+| `Tray` | `show(TrayMenu)`, `hide`, and `take_clicks` for chosen menu entries |
+| `Notifier` | `notify(Notification { title, body })` |
+
+The `Session` holds one `Platform`, a boxed service per trait, set with
+`Session::with_platform`. Calls fail with the shared error codes: `unsupported`, `cancelled`,
+`permission_denied`.
+
 The Fixture backend implements every trait from files and in-memory state, for tests and
-headless runs.
+headless runs. A new session starts on a fixture with no screen, so capture and pick answer
+`unsupported` until a screen is given (`--screen fixture.png`).
 
 ## 6. Snap document and rendering
 
@@ -240,17 +283,71 @@ headless runs.
 - `color` stores colors as f64 sRGB with alpha, and converts to other models on demand.
   Editing in a model keeps that model's values, so hue survives zero saturation.
 - Formatting and parsing are shared by the UI, the CLI and MCP.
-- Palettes are one file per palette in `~/.local/share/shade/palettes/` (the platform data dir
-  elsewhere), written atomically by `fs`.
-  - The library keeps rolling local backups.
+- Palettes live in the `palettes` section of the one config file, `shade.json` (§8), written
+  atomically by `fs`. Import and export use the palette file formats in `color`.
+  - The config file keeps rolling local backups (§8).
   - Unknown fields are preserved on save.
+- The section is owned by the palette store, `shade_engine::palettes`:
+
+  ```json
+  "palettes": {
+    "active": 1,
+    "next_id": 3,
+    "items": [
+      { "id": 1, "name": "Brand", "colors": [{ "name": "Blue", "color": { "r": 0.2, "g": 0.5, "b": 0.9, "a": 1.0 } }] },
+      { "id": 2, "auto": "picked_today", "name": "Picked today", "colors": [{ "name": "Red", "color": { ... }, "picked_at": 1795000000 }] }
+    ]
+  }
+  ```
+
+  - `items` is the library in order. Each item is a `shade_color::Palette` (name, colors,
+    unknown fields) plus its `PaletteId` (a `shade-core` id, at most 2^53 - 1). `next_id`
+    only grows, so an id is never reused, even after an undone create.
+  - `active` is the active palette's id, absent when there is none. `auto: "picked_today"`
+    marks the automatic palette of the last 24 hours of picks (at most 64).
+  - An item Shade cannot read is reported and skipped by reads, and blocks every palette
+    edit (`io`) so it is never overwritten.
+  - Each edit is a list of reversible ops applied in one write and recorded on the Palette
+    undo stack. Ops find palettes by id and colors by index and value.
 
 ## 8. Settings
 
-- One settings store, TOML, in the platform config dir. It is read and written only through
-  `settings.*` commands, so every preference is scriptable.
+- One JSON config file holds the settings and the palettes: `shade.json` in the platform config
+  dir (`$XDG_CONFIG_HOME/shade/shade.json`, so `~/.config/shade/shade.json`, on Linux; the
+  config dirs in crates/fs/README.md elsewhere). `SHADE_CONFIG_DIR` moves it. Settings are
+  read and written only through `settings.*` commands, so every preference is scriptable.
+
+  ```json
+  {
+    "version": 1,
+    "settings": { "general": { "style": "dark" }, "pick": { "starred_formats": ["hex"] } },
+    "palettes": { "active": 1, "next_id": 2, "items": [ ... ] }
+  }
+  ```
+
+  `version` is the file format; a file with a higher one (from a newer Shade) is read but never
+  written. Each other top level key is a section owned by one module (`settings` by
+  `shade_engine::settings`, `palettes` by the palette store), all going through
+  `shade_engine::config::Config`, which reads a section and edits and saves one. The file is
+  pretty-printed with a trailing newline so people can edit it.
 - Per-tool defaults (each annotation tool's last style, the default Look, the ruler's colors,
   length and orientation) are settings too.
+- Keys are typed, with defaults, in `shade_engine::settings::KEYS` (listed in commands.md).
+  A missing or ill-typed value reads as the default.
+- Keys Shade does not know, at any depth, survive a save with their values and order (serde_json
+  with `preserve_order`). JSON has no comments, so a hand-written comment cannot survive;
+  whitespace is rewritten, and a number is kept by value (a float round-trips exactly, but an
+  integer past the 64-bit range becomes a float). A change that changes nothing writes nothing.
+  If a hand edit repeats a key, only the last copy is read and kept. Each change re-reads
+  the file and writes it atomically through `shade-fs` with the version it read, so a hand edit
+  is never lost. A file that is not valid JSON, not UTF-8, not an object or over 8 MiB is never
+  overwritten: reads fall back to the defaults and `settings.get` reports a `problem`.
+- Backups: the first change of each session copies the file as it was into
+  `<config dir>/backups/` (`shade.json.<unix-ms, 20 digits>.bak`, newest 10 kept, skipped when identical
+  to the newest copy). A backup is the state a session started from, so one bad session can be
+  rolled back; a change whose backup fails is not written.
+- Settings have no undo stack. `settings.set` and `settings.reset` return the previous value,
+  which is how a change is reversed.
 
 ## 9. Robustness rules
 
@@ -263,12 +360,26 @@ headless runs.
 ## 10. Testing
 
 - New behaviour comes with a test at the lowest crate that fits. Each behaviour is tested once.
-- Command contract tests that run over the whole registry:
-  - every command rejects hostile params gracefully;
-  - a fuzz test generates params from each schema;
-  - ids are unique;
-  - every `Destructive` command answers `needs_confirm` without `confirm`;
+- Each crate has at most one integration test binary, `tests/<crate>.rs`, with one module per
+  area. Test files are named after what they test, never after a milestone.
+- Property tests take their case count from `shade_core::testing::proptest_cases()` (small by
+  default, large under `SHADE_FULL_TESTS=1`) and never write a literal above 32.
+  `cargo xtask test-layout` checks all three rules.
+- Command contract tests that run over the whole registry (`crates/engine/tests/engine/contract.rs`).
+  They iterate the live registry, so a new command is covered with no new test:
+  - every command rejects hostile params gracefully: non-object params are `bad_params`, and
+    empty, wrong-type, out-of-range, huge and deeply nested values never panic or answer
+    `internal`;
+  - a fuzz test generates params from each command's schemars schema, alone and in random
+    sequences over one session; any outcome but `internal` passes;
+  - ids are unique and valid, labels are non-empty, and params schemas are closed objects;
+  - every `Destructive` command answers `needs_confirm` without `confirm` and changes neither
+    the session nor any file;
   - a CLI `run` returns the same envelope as `execute`.
+
+  They run each session on a config in a temp dir, and rewrite every param named `path` to a
+  file inside it, so fuzzing never touches files outside. A command that takes a file must
+  call that param `path`; a contract test fails on other file-like names.
 - `canvas` is tested with synthetic pointer events, and the resulting `render` output is
   compared against fingerprint images at one size. Updating a baseline needs a reviewed diff.
 - Platform code is tested through the Fixture backend. Real portals are covered by a short

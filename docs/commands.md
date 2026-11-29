@@ -4,143 +4,247 @@ This file is the source of truth for command ids (see architecture.md §3). It i
 the params are sketched, and the final schemas come from the Rust param structs. When you add,
 rename or change a command, update this file in the same change.
 
+Status column: **available** means the command is registered in `shade-engine` and runs
+today; **planned** means it is designed but not built yet. A test in `crates/engine` keeps this
+honest: every registered command must appear here as `available` with a matching label, effect
+and needs, and every `available` row must be registered. When you build a command, flip its
+row to `available` in the same change.
+
 Effect column: **Q** = Query, **W** = Write, **S** = System, **D** = Destructive (needs
 `confirm`). Needs column: **H** = works headless, **Dp** = needs a display, **Wn** = needs the
 UI.
 
 ## app
 
-| Id | Label | Params | Effect | Needs |
-|---|---|---|---|---|
-| `app.open` | Open tool | `{ tool: snap \| pick \| pick-mini \| ruler }` | S | Wn |
-| `app.quit` | Quit Shade | `{}` | S | H |
-| `app.about` | About | `{}` | Q | H |
-| `app.commands` | List commands | `{ filter? }` | Q | H |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `app.open` | Open tool | `{ tool: snap \| pick \| pick-mini \| ruler }` | S | Wn | planned |
+| `app.quit` | Quit Shade | `{}` | S | H | available |
+| `app.about` | About | `{}` | Q | H | available |
+| `app.commands` | List commands | `{ filter? }` | Q | H | available |
 
 ## settings
 
-| Id | Label | Params | Effect | Needs |
-|---|---|---|---|---|
-| `settings.get` | Get setting | `{ key? }` | Q | H |
-| `settings.set` | Set setting | `{ key, value }` | W | H |
-| `settings.reset` | Reset setting | `{ key }` | W | H |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `settings.get` | Get setting | `{ key? }` | Q | H | available |
+| `settings.set` | Set setting | `{ key, value }` | W | H | available |
+| `settings.reset` | Reset setting | `{ key }` | W | H | available |
 
-Keys include:
+`settings.get` without a key lists every setting. Each entry is
+`{ key, value, default, is_default, accepts }`, where `accepts` describes the type (`bool`,
+`choice` with `values`, `text` with `max`, `int` with `min`/`max`, `list` with `values`/`max`).
+`settings.set` and `settings.reset` return `{ key, value, previous }`, so a change is undone by
+setting `previous` again; settings have no undo stack of their own. `settings.reset` resets one
+key to its default and is not Destructive. An unknown key is `not_found`, a value of the wrong
+type is `bad_params`.
 
-| Key | Values |
-|---|---|
-| `general.background` | bool |
-| `general.tray` | bool |
-| `general.autostart` | bool |
-| `general.style` | system \| light \| dark |
-| `snap.after_capture.copy` | |
-| `snap.after_capture.save` | |
-| `snap.after_capture.open_editor` | |
-| `snap.close_behaviour` | ask \| copy-close \| close |
-| `snap.default_look` | |
-| `snap.upload_command` | |
-| `pick.after_pick` | copy-show \| copy \| show |
-| `pick.starred_formats` | |
-| `ruler.*` | |
+Settings live in the `settings` section of `shade.json` in the config dir, nested by area
+(`{"settings": {"general": {"style": "dark"}}}`; see architecture.md §8). Keys Shade does not
+know and their order are kept when it saves; JSON has no comments. A stored value of the wrong
+type (including a list naming an unknown format id) reads as the default. A file that is not
+valid JSON reads as defaults (`settings.get` reports a `problem`) and is never overwritten, so
+changes fail with `io` until it is fixed.
+
+| Key | Values | Default |
+|---|---|---|
+| `general.background` | bool | false |
+| `general.tray` | bool | true |
+| `general.autostart` | bool | false |
+| `general.style` | system \| light \| dark | system |
+| `snap.after_capture.copy` | bool | true |
+| `snap.after_capture.save` | bool | false |
+| `snap.after_capture.open_editor` | bool | true |
+| `snap.close_behaviour` | ask \| copy-close \| close | ask |
+| `snap.default_look` | text: a Look name, empty for none | "" |
+| `snap.upload_command` | text: a command line, empty for none | "" |
+| `pick.after_pick` | copy-show \| copy \| show | copy-show |
+| `pick.starred_formats` | list of up to 3 distinct format ids: hex, rgb, rgb_percent, rgb_unit, hsl, hsv, oklch, cmyk | [hex, rgb, hsl] |
+| `ruler.orientation` | horizontal \| vertical | horizontal |
+| `ruler.length` | int 16 to 16384 (px) | 600 |
+| `ruler.thickness` | int 16 to 256 (px) | 40 |
+| `ruler.preset` | paper \| ink \| highlighter \| glass | paper |
+
+More keys (per-tool styles, ruler colors and position) arrive with the features that use them.
 
 ## snap
 
-| Id | Label | Params | Effect | Needs |
-|---|---|---|---|---|
-| `snap.capture` | Take screenshot | `{ mode: area \| window \| screen, delay_ms?, pointer? }` | S | Dp |
-| `snap.open` | Open image | `{ path }` | W | H |
-| `snap.paste` | Paste image | `{}` | S | Dp |
-| `snap.new` | Close current image | `{}` | W | H |
-| `snap.export` | Save as | `{ path, format?: png \| jpeg \| webp, scale?, quality? }` | W (D if overwriting) | H |
-| `snap.save` | Save | `{}` | W | H |
-| `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp |
-| `snap.upload` | Upload with command | `{}` | S | H |
-| `snap.render` | Render preview | `{ scale?, path? }` | Q | H |
-| `snap.inspect` | Describe document | `{}` | Q | H |
-| `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H |
-| `snap.crop.set` | Crop | `{ target: shot \| image, rect?, aspect? }` | W | H |
-| `snap.crop.reset` | Reset crop | `{}` | W | H |
-| `snap.rotate` | Rotate | `{ quarter_turns }` | W | H |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `snap.capture` | Take screenshot | `{ mode: area \| window \| screen, delay_ms?, pointer? }` | S | Dp | planned |
+| `snap.open` | Open image | `{ path }` | W | H | planned |
+| `snap.paste` | Paste image | `{}` | S | Dp | planned |
+| `snap.new` | Close current image | `{}` | W | H | planned |
+| `snap.export` | Save as | `{ path, format?: png \| jpeg \| webp, scale?, quality? }` | W (D if overwriting) | H | planned |
+| `snap.save` | Save | `{}` | W | H | planned |
+| `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp | planned |
+| `snap.upload` | Upload with command | `{}` | S | H | planned |
+| `snap.render` | Render preview | `{ scale?, path? }` | Q | H | planned |
+| `snap.inspect` | Describe document | `{}` | Q | H | planned |
+| `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H | planned |
+| `snap.crop.set` | Crop | `{ target: shot \| image, rect?, aspect? }` | W | H | planned |
+| `snap.crop.reset` | Reset crop | `{}` | W | H | planned |
+| `snap.rotate` | Rotate | `{ quarter_turns }` | W | H | planned |
 
 ### snap.annot
 
-| Id | Label | Params | Effect |
-|---|---|---|---|
-| `snap.annot.add` | Add annotation | `{ kind: pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide, geometry, style? }` | W |
-| `snap.annot.update` | Edit annotation | `{ ids, style?, geometry?, text?, coalesce? }` | W |
-| `snap.annot.move` | Move | `{ ids, dx, dy, coalesce? }` | W |
-| `snap.annot.delete` | Delete | `{ ids }` | W |
-| `snap.annot.reorder` | Reorder | `{ ids, to: front \| back \| forward \| backward \| index }` | W |
-| `snap.annot.select` | Select | `{ ids }` (view state, not recorded in history) | Q |
-| `snap.annot.clear` | Remove all annotations | `{}` | W |
-| `snap.tool.set` | Choose tool | `{ tool }` | W |
-| `snap.tool.style.set` | Set tool default style | `{ tool, style }` | W |
+| Id | Label | Params | Effect | Status |
+|---|---|---|---|---|
+| `snap.annot.add` | Add annotation | `{ kind: pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide, geometry, style? }` | W | planned |
+| `snap.annot.update` | Edit annotation | `{ ids, style?, geometry?, text?, coalesce? }` | W | planned |
+| `snap.annot.move` | Move | `{ ids, dx, dy, coalesce? }` | W | planned |
+| `snap.annot.delete` | Delete | `{ ids }` | W | planned |
+| `snap.annot.reorder` | Reorder | `{ ids, to: front \| back \| forward \| backward \| index }` | W | planned |
+| `snap.annot.select` | Select | `{ ids }` (view state, not recorded in history) | Q | planned |
+| `snap.annot.clear` | Remove all annotations | `{}` | W | planned |
+| `snap.tool.set` | Choose tool | `{ tool }` | W | planned |
+| `snap.tool.style.set` | Set tool default style | `{ tool, style }` | W | planned |
 
 ### snap.frame
 
-| Id | Label | Params | Effect |
-|---|---|---|---|
-| `snap.frame.background.set` | Background | `{ kind: none \| solid \| gradient \| image, color?, gradient? { type, angle, stops }, image? }` | W |
-| `snap.frame.padding.set` | Padding | `{ percent }` | W |
-| `snap.frame.radius.set` | Corner radius | `{ px }` | W |
-| `snap.frame.shadow.set` | Shadow | `{ size, offset?, opacity? }` | W |
-| `snap.frame.border.set` | Border | `{ width, color }` | W |
-| `snap.frame.aspect.set` | Aspect ratio | `{ ratio: auto \| "16:9" \| ... }` | W |
-| `snap.frame.balance.set` | Auto balance | `{ on }` | W |
-| `snap.look.list` | List looks | `{}` | Q |
-| `snap.look.apply` | Apply look | `{ name }` | W |
-| `snap.look.save` | Save look | `{ name }` | W |
-| `snap.look.delete` | Delete look | `{ name, confirm }` | D |
+| Id | Label | Params | Effect | Status |
+|---|---|---|---|---|
+| `snap.frame.background.set` | Background | `{ kind: none \| solid \| gradient \| image, color?, gradient? { type, angle, stops }, image? }` | W | planned |
+| `snap.frame.padding.set` | Padding | `{ percent }` | W | planned |
+| `snap.frame.radius.set` | Corner radius | `{ px }` | W | planned |
+| `snap.frame.shadow.set` | Shadow | `{ size, offset?, opacity? }` | W | planned |
+| `snap.frame.border.set` | Border | `{ width, color }` | W | planned |
+| `snap.frame.aspect.set` | Aspect ratio | `{ ratio: auto \| "16:9" \| ... }` | W | planned |
+| `snap.frame.balance.set` | Auto balance | `{ on }` | W | planned |
+| `snap.look.list` | List looks | `{}` | Q | planned |
+| `snap.look.apply` | Apply look | `{ name }` | W | planned |
+| `snap.look.save` | Save look | `{ name }` | W | planned |
+| `snap.look.delete` | Delete look | `{ name, confirm }` | D | planned |
 
 ## pick
 
-| Id | Label | Params | Effect | Needs |
-|---|---|---|---|---|
-| `pick.sample` | Pick color | `{ multi?: bool }` opens the loupe and returns color(s) | S | Dp |
-| `pick.sample_image` | Sample image | `{ path, x, y, size?: 1 \| 3 \| 5 }` | Q | H |
-| `pick.set` | Set color | `{ value }` (any parsable format) | W | H |
-| `pick.adjust` | Adjust channel | `{ model: rgb \| hsl \| hsv \| cmyk \| oklch, channel, value, coalesce? }` | W | H |
-| `pick.alpha.set` | Set opacity | `{ value }` | W | H |
-| `pick.revert` | Revert to previous | `{}` | W | H |
-| `pick.parse` | Parse color | `{ text }` | Q | H |
-| `pick.format` | Format color | `{ format, color? }` | Q | H |
-| `pick.format.list` | List formats | `{}` | Q | H |
-| `pick.copy` | Copy color | `{ format? }` | S | Dp |
-| `pick.paste` | Paste color | `{}` | S | Dp |
-| `pick.tints` | Tints and shades | `{ steps? }` | Q | H |
-| `pick.harmony` | Harmonies | `{ kind: complement \| analogous \| triadic \| split }` | Q | H |
-| `pick.contrast` | Contrast | `{ fg, bg }` (later) | Q | H |
-| `pick.undo` / `pick.redo` | Undo / Redo | `{}` | W | H |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `pick.sample` | Pick color | `{ multi?: bool }` opens the loupe and returns color(s) | S | Dp | planned |
+| `pick.get` | Current color | `{}` returns the Pick state | Q | H | available |
+| `pick.sample_image` | Sample image | `{ path, x, y, size?: 1 \| 3 \| 5 }` returns a color plus `pixels` | Q | H | available |
+| `pick.set` | Set color | `{ value }` (any parsable format) | W | H | available |
+| `pick.adjust` | Adjust channel | `{ model: rgb \| hsl \| hsv \| cmyk \| oklch, channel, value, coalesce? }` | W | H | available |
+| `pick.alpha.set` | Set opacity | `{ value, coalesce? }` | W | H | available |
+| `pick.revert` | Revert to previous | `{}`, disabled when the color is already "Was" | W | H | available |
+| `pick.parse` | Parse color | `{ text }` returns a color plus `format` | Q | H | available |
+| `pick.format` | Format color | `{ format, color? }` returns `{ format, text }` | Q | H | available |
+| `pick.format.list` | List formats | `{}` returns `{ formats: [{ id, label, example }] }` | Q | H | available |
+| `pick.copy` | Copy color | `{ format? }` | S | Dp | planned |
+| `pick.paste` | Paste color | `{}` | S | Dp | planned |
+| `pick.tints` | Tints and shades | `{ steps?, color? }` returns `{ colors }`, lightest first | Q | H | available |
+| `pick.harmony` | Harmonies | `{ kind: complement \| analogous \| triadic \| split, color? }` returns `{ kind, colors }` | Q | H | available |
+| `pick.contrast` | Contrast | `{ fg, bg }` (later) | Q | H | planned |
+| `pick.undo` / `pick.redo` | Undo / Redo | `{}` | W | H | available |
+
+The current color, its model and its "Was" value live in the session. Results:
+
+- **A color** is `{ hex, r, g, b, a, name }`: hex as the `hex` format writes it (with alpha
+  when not opaque), the sRGB channels and straight alpha in `0..1` at full precision, and the
+  nearest color name.
+- **The Pick state** (`pick.get` and every Pick edit) is a color plus `model`, `values` (the
+  model's own channels by short name), `in_gamut` and `was` (a color). A new session starts on
+  `#3584E4` in `rgb`.
+- **Format ids** are `hex`, `rgb`, `rgb_percent`, `rgb_unit`, `hsl`, `hsv`, `oklch` and `cmyk`
+  (crates/color/README.md, Formats). `color?` params take any text the parser reads and
+  default to the current color.
+
+Behaviour:
+
+- `pick.adjust` moves the current color to `model` first, then changes one channel and keeps
+  the model's other values exactly, so a hue survives zero saturation. Channels are `r g b`,
+  `h s l`, `h s v`, `c m y k` and `l c h`. Hue is in degrees and wraps; OKLCH chroma runs
+  `0..0.4`; everything else `0..1`. Out-of-range values clamp; an unknown channel is
+  `bad_params`.
+- `pick.set` keeps the current model. An edit that changes nothing records no undo step.
+- "Was" is the color before the current edit: each edit sets it to the color it started
+  from, but edits sent with the same `coalesce` key in a row (one drag, one undo step) keep
+  the value from the start of the drag. `pick.revert` sets the color to "Was" in the current
+  model and leaves "Was" as it is. Undo and redo restore the color, model and "Was" together.
+- `pick.sample_image` reads a PNG of any color type and changes no state. `(x, y)` must be
+  inside the image, else `bad_params`. A square that runs past an edge averages only the
+  pixels inside it, and `pixels` says how many. Color is averaged weighted by alpha, so clear
+  pixels add no color. A missing file is `not_found`; a file that is not a PNG is
+  `bad_params`.
 
 ## palette
 
-| Id | Label | Params | Effect |
-|---|---|---|---|
-| `palette.list` | List palettes | `{ query? }` | Q |
-| `palette.get` | Get palette | `{ name }` | Q |
-| `palette.create` | New palette | `{ name, colors? }` | W |
-| `palette.rename` | Rename palette | `{ name, to }` | W |
-| `palette.delete` | Delete palette | `{ name, confirm }` | D |
-| `palette.activate` | Set active palette | `{ name }` | W |
-| `palette.color.add` | Add color | `{ palette?, color, name? }` | W |
-| `palette.color.remove` | Remove color | `{ palette?, index }` | W |
-| `palette.color.rename` | Rename color | `{ palette?, index, name }` | W |
-| `palette.color.move` | Move color | `{ palette?, index, to_index?, to_palette? }` | W |
-| `palette.import` | Import | `{ path, format? }` | W |
-| `palette.export` | Export | `{ name, path, format: gpl \| ase \| json \| css \| scss \| hex }` | W (D if overwriting) |
-| `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `palette.list` | List palettes | `{ query? }` | Q | H | available |
+| `palette.get` | Get palette | `{ name }` | Q | H | available |
+| `palette.create` | New palette | `{ name, colors?: [color \| { color, name? }] }` | W | H | available |
+| `palette.rename` | Rename palette | `{ name, to }` | W | H | available |
+| `palette.delete` | Delete palette | `{ name, confirm }` | D | H | available |
+| `palette.activate` | Set active palette | `{ name }` | W | H | available |
+| `palette.color.add` | Add color | `{ palette?, color, name? }` | W | H | available |
+| `palette.color.remove` | Remove color | `{ palette?, index }` | W | H | available |
+| `palette.color.rename` | Rename color | `{ palette?, index, name }` | W | H | available |
+| `palette.color.set` | Change color | `{ palette?, index, color, coalesce? }` | W | H | available |
+| `palette.color.move` | Move color | `{ palette?, index, to_index?, to_palette? }` | W | H | available |
+| `palette.import` | Import | `{ path, format?: gpl \| ase \| json \| hex, name? }` (default: from the extension, else sniffed from the content) | W | H | available |
+| `palette.export` | Export | `{ name, path, format?: gpl \| ase \| json \| css \| scss \| hex, confirm? }` (default: from the extension) | W (D if overwriting) | H | available |
+| `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W | H | available |
+
+Palettes live in the `palettes` section of `shade.json` (architecture.md §7). Results:
+
+- **A palette** (`palette.get`, `palette.create`, `palette.rename`, `palette.activate`,
+  `palette.import`) is `{ id, name, active, auto, colors: [{ index, name, color }] }`, where
+  `color` is a color as in pick (`{ hex, r, g, b, a, name }`, `name` being the nearest known
+  name) and `auto` is `"picked_today"` for the automatic palette, else `null`.
+  `palette.import` adds `format`, the format it read.
+- `palette.list` is `{ active, palettes: [{ id, name, active, auto, count, colors: [hex] }] }`,
+  plus `problem` when a palette in the file cannot be read. `query` keeps palettes whose name,
+  or a color's name or hex, contains it, ignoring case.
+- Color edits (`palette.color.*`) return `{ palette, index }`: the palette after the edit and
+  the color's position. A move between palettes adds `from`, the source palette.
+- `palette.delete` returns `{ deleted: { id, name }, active }`; `palette.export` returns
+  `{ path, format, colors, bytes }`.
+
+Behaviour:
+
+- Palettes are named in params, ignoring case. Names are trimmed, unique ignoring case, 1 to
+  256 characters, without control characters, and never "Picked today". Ids are never reused.
+- `palette?` defaults to the active palette; without one it is `not_found`. The first palette
+  created or imported becomes active. Deleting the active palette makes the next one active
+  (else the one before, else none).
+- `color` params take any text the parser reads. A color added without a `name` gets the
+  nearest known color name, and so do imported colors without a name. `palette.color.set`
+  keeps a chosen name; a color still carrying its default name gets the new color's.
+- `palette.color.move` counts `to_index` after the color is taken out; it defaults to the end.
+  An index past the end is `bad_params`.
+- Every edit, `palette.delete` included, is one step on the Palette undo stack;
+  `palette.color.set` sent with the same `coalesce` key in a row (one drag) is one step. An edit
+  that changes nothing records nothing. `palette.undo` and `palette.redo` have no default key:
+  Ctrl+Z belongs to the Pick color, and the palettes library binds it to `palette.undo` while
+  it has focus.
+- **"Picked today"** (`auto: "picked_today"`) fills itself: each eyedropper pick (`pick.sample`,
+  M2) is added at the end, unless it equals the newest color. A pick stays for 24 hours (its
+  `picked_at` field, Unix seconds) and at most 64 are kept, oldest dropped first. Picks are not
+  undo steps. It cannot be renamed or deleted; its colors can be renamed, removed and moved
+  out.
+- `palette.import` reads at most 16 MiB through `shade-fs`. `css` and `scss` are export only
+  (`bad_params`), as is a file that does not parse. A missing file is `not_found`. Without
+  `name`, the palette takes the file's palette name, else the file name, with a number added
+  when that is taken; an explicit `name` must be free.
+- `palette.export` writes atomically through `shade-fs`, into a folder that must exist. The
+  bytes are the same for the same palette every time. Replacing a file that exists fails with
+  `needs_confirm` unless `"confirm": true`. An unknown extension without `format` is
+  `bad_params`. An export is not an undo step.
+- The palettes may take at most 6 MiB of `shade.json` (three quarters of the 8 MiB it can hold);
+  an edit or import past that is `bad_params` and changes nothing.
 
 ## ruler
 
-| Id | Label | Params | Effect | Needs |
-|---|---|---|---|---|
-| `ruler.show` | Show ruler | `{ orientation?, length? }` | S | Wn |
-| `ruler.hide` | Close ruler | `{}` | S | Wn |
-| `ruler.rotate` | Rotate | `{}` | W | H |
-| `ruler.orientation.set` | Orientation | `{ value: horizontal \| vertical }` | W | H |
-| `ruler.length.set` | Length | `{ px }` | W | H |
-| `ruler.style.set` | Appearance | `{ background?, foreground?, opacity?, thickness?, font? }` | W | H |
-| `ruler.preset.apply` | Apply preset | `{ name: paper \| ink \| highlighter \| glass }` | W | H |
-| `ruler.lock.set` | Lock position | `{ on }` | W | H |
-| `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn |
-| `ruler.readout.set` | Cursor readout | `{ on }` | W | H |
+| Id | Label | Params | Effect | Needs | Status |
+|---|---|---|---|---|---|
+| `ruler.show` | Show ruler | `{ orientation?, length? }` | S | Wn | planned |
+| `ruler.hide` | Close ruler | `{}` | S | Wn | planned |
+| `ruler.rotate` | Rotate | `{}` | W | H | planned |
+| `ruler.orientation.set` | Orientation | `{ value: horizontal \| vertical }` | W | H | planned |
+| `ruler.length.set` | Length | `{ px }` | W | H | planned |
+| `ruler.style.set` | Appearance | `{ background?, foreground?, opacity?, thickness?, font? }` | W | H | planned |
+| `ruler.preset.apply` | Apply preset | `{ name: paper \| ink \| highlighter \| glass }` | W | H | planned |
+| `ruler.lock.set` | Lock position | `{ on }` | W | H | planned |
+| `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn | planned |
+| `ruler.readout.set` | Cursor readout | `{ on }` | W | H | planned |

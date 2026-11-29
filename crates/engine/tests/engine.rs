@@ -1,0 +1,12 @@
+//! Integration tests for shade-engine: the built-in registry as a whole.
+
+#[path = "engine/catalogue.rs"]
+mod catalogue;
+#[path = "engine/contract.rs"]
+mod contract;
+#[path = "engine/palette.rs"]
+mod palette;
+#[path = "engine/pick.rs"]
+mod pick;
+#[path = "engine/platform.rs"]
+mod platform;

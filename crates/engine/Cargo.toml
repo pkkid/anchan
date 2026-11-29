@@ -1,0 +1,24 @@
+[package]
+name = "shade-engine"
+description = "Session, command registry, undo history, keymap, jobs, settings and the palette store."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+shade-core.workspace = true
+shade-color.workspace = true
+shade-platform.workspace = true
+shade-fs.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

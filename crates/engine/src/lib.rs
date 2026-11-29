@@ -1,0 +1,25 @@
+//! Session, command registry, undo history, keymap, jobs, settings and the palette store.
+//!
+//! Every surface (UI, CLI, MCP, control channel) changes state only through
+//! [`Session::execute`], with a command id from docs/commands.md. See the crate README for how
+//! to add a command area.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod cmd;
+pub mod config;
+pub mod envelope;
+pub mod history;
+pub mod palettes;
+pub mod pick;
+pub mod registry;
+pub mod session;
+pub mod settings;
+pub mod spec;
+
+pub use config::Config;
+pub use envelope::{Envelope, Failure};
+pub use registry::Registry;
+pub use session::Session;
+pub use settings::{Settings, SettingsMut};
+pub use spec::{CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, ParamsSpec};

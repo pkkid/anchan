@@ -1,0 +1,116 @@
+//! [`Platform`], the one handle the engine holds: one trait object per desktop service.
+
+use std::fmt;
+
+use crate::fixture::Fixture;
+use crate::traits::{Clipboard, ColorSampler, Notifier, ScreenSource, Shortcuts, Tray};
+
+/// The desktop services a session uses, each behind its trait. A backend crate
+/// (`platform-linux`, ...) builds one with [`Platform::new`]; tests and headless runs use
+/// [`Platform::fixture`]. Services may come from different backends, for example a real
+/// clipboard with a fixture tray.
+pub struct Platform {
+    name: String,
+    screen: Box<dyn ScreenSource>,
+    sampler: Box<dyn ColorSampler>,
+    clipboard: Box<dyn Clipboard>,
+    shortcuts: Box<dyn Shortcuts>,
+    tray: Box<dyn Tray>,
+    notifier: Box<dyn Notifier>,
+}
+
+impl fmt::Debug for Platform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Platform")
+            .field("name", &self.name)
+            .finish()
+    }
+}
+
+impl Default for Platform {
+    /// A fixture with no screen: what a plain headless session gets.
+    fn default() -> Self {
+        Platform::fixture(&Fixture::new())
+    }
+}
+
+/// The services a [`Platform`] is built from.
+pub struct Services {
+    /// Screenshots.
+    pub screen: Box<dyn ScreenSource>,
+    /// The eyedropper.
+    pub sampler: Box<dyn ColorSampler>,
+    /// The clipboard.
+    pub clipboard: Box<dyn Clipboard>,
+    /// Global shortcuts.
+    pub shortcuts: Box<dyn Shortcuts>,
+    /// The tray icon.
+    pub tray: Box<dyn Tray>,
+    /// Notifications.
+    pub notifier: Box<dyn Notifier>,
+}
+
+impl Platform {
+    /// A platform named `name` (for logs and `app.about`) over the given services.
+    pub fn new(name: impl Into<String>, services: Services) -> Platform {
+        Platform {
+            name: name.into(),
+            screen: services.screen,
+            sampler: services.sampler,
+            clipboard: services.clipboard,
+            shortcuts: services.shortcuts,
+            tray: services.tray,
+            notifier: services.notifier,
+        }
+    }
+
+    /// Every service served by clones of one [`Fixture`]. Keep another clone to script it.
+    pub fn fixture(fixture: &Fixture) -> Platform {
+        Platform::new(
+            "fixture",
+            Services {
+                screen: Box::new(fixture.clone()),
+                sampler: Box::new(fixture.clone()),
+                clipboard: Box::new(fixture.clone()),
+                shortcuts: Box::new(fixture.clone()),
+                tray: Box::new(fixture.clone()),
+                notifier: Box::new(fixture.clone()),
+            },
+        )
+    }
+
+    /// The backend's name, such as `"fixture"` or `"linux"`.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Screenshots.
+    pub fn screen(&mut self) -> &mut dyn ScreenSource {
+        self.screen.as_mut()
+    }
+
+    /// The eyedropper.
+    pub fn sampler(&mut self) -> &mut dyn ColorSampler {
+        self.sampler.as_mut()
+    }
+
+    /// The clipboard.
+    pub fn clipboard(&mut self) -> &mut dyn Clipboard {
+        self.clipboard.as_mut()
+    }
+
+    /// Global shortcuts.
+    pub fn shortcuts(&mut self) -> &mut dyn Shortcuts {
+        self.shortcuts.as_mut()
+    }
+
+    /// The tray icon.
+    pub fn tray(&mut self) -> &mut dyn Tray {
+        self.tray.as_mut()
+    }
+
+    /// Notifications.
+    pub fn notifier(&mut self) -> &mut dyn Notifier {
+        self.notifier.as_mut()
+    }
+}

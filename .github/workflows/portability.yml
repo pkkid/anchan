@@ -1,0 +1,67 @@
+# Minimal portability check for the two platforms we cannot test locally.
+# Everything else (fmt, clippy, xtask checks, Linux, heavy tests) runs locally with
+# `cargo xtask ci`. See docs/development.md "GitHub Actions" before adding anything here.
+name: portability
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "mockups/**"
+      - "notes/**"
+      - "**/*.md"
+      - "LICENSE-*"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "mockups/**"
+      - "notes/**"
+      - "**/*.md"
+      - "LICENSE-*"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Headless core crates tested on both platforms: every crate except shade-ui, shade-ui-kit,
+  # xtask (local-only tooling) and the platform backends. Add new crates here unless they are
+  # UI or a backend; the runner's own backend is added per matrix entry below.
+  CORE_CRATES: >-
+    shade-core shade-color shade-doc shade-canvas shade-measure shade-render shade-engine
+    shade-fs shade-control shade-mcp shade-platform shade
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform_crate: shade-platform-windows
+          - os: macos-latest
+            platform_crate: shade-platform-macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --workspace --locked
+      - name: Test headless core crates
+        run: |
+          args=()
+          for c in $CORE_CRATES ${{ matrix.platform_crate }}; do args+=(-p "$c"); done
+          cargo test --locked "${args[@]}"

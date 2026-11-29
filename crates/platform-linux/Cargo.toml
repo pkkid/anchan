@@ -1,0 +1,12 @@
+[package]
+name = "shade-platform-linux"
+description = "Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,159 @@
+# Development
+
+How to build, run and test Shade, and how work moves through the project board.
+
+## Prerequisites
+
+- Rust stable, at the version pinned in `rust-toolchain.toml` (currently 1.100.0). With rustup
+  the pin is picked up automatically. Without rustup (for example Fedora's packaged `rust` and
+  `cargo`), install a toolchain of at least that version, plus `rustfmt` and `clippy`.
+- Linux: GNOME on Wayland is the primary target. No C or C++ toolchain or system UI libraries
+  are needed, because Shade is pure Rust.
+- `gh`, the GitHub CLI, for issues and pull requests.
+
+## Workspace
+
+The layout and layers are described in [architecture.md](architecture.md) §1. Each folder
+under `crates/` is a library whose package is named `shade-<folder>` (so `crates/core` is
+`shade-core`, which avoids a clash with Rust's own `core`). `apps/shade` is the one binary.
+
+Shared settings live at the workspace root:
+
+- `Cargo.toml`: edition 2024, resolver 3, shared package metadata, `[workspace.dependencies]`
+  and `[workspace.lints]`. Every crate sets `[lints] workspace = true`.
+- `[workspace.lints]` denies `unwrap_used`, `expect_used`, `panic`, `todo` and
+  `unimplemented`. `clippy.toml` allows unwrap, expect and panic inside tests only.
+- Every crate starts with `#![forbid(unsafe_code)]`. The `platform-*` crates may relax this to
+  `deny` when they need OS bindings.
+- `rustfmt.toml`: formatting rules for `cargo fmt`.
+
+## Build and run
+
+```sh
+cargo build --workspace
+cargo run -p shade -- --version
+```
+
+## Test
+
+```sh
+cargo test --workspace          # everything
+cargo test -p shade-color       # one crate on its own
+```
+
+Each crate's README names its own test command. Tests go in the lowest crate that fits.
+
+Tests never touch the real user dirs. Take scratch dirs from `shade_fs::testing::TempDir`, and
+point the app at them with `shade_fs::AppDirs::new` or, for a spawned binary, the
+`SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` environment variables.
+
+### The local gate
+
+`cargo xtask ci` is the gate. Run it on this machine before every push (see architecture.md
+§10). The `cargo xtask` alias lives in `.cargo/config.toml` and runs the `xtask` crate.
+
+```sh
+cargo xtask ci           # the full gate
+cargo xtask ci --quick   # the same, but skips heavy tests
+cargo xtask layers       # any single step: fmt, clippy, test, layers, deps, test-layout
+```
+
+The steps run in this order:
+
+| Step | What it runs |
+|---|---|
+| `fmt` | `cargo fmt --all -- --check` |
+| `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
+| `test` | `SHADE_FULL_TESTS=1 cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored` and the variable) |
+| `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
+| `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
+| `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
+
+Every step runs even when an earlier one fails, then a summary prints `PASS` or `FAIL` per
+step with the reason, and the run exits non-zero if any step failed.
+
+Heavy tests (slow builds, fuzz runs, screenshots) are marked
+`#[ignore = "heavy: <why>"]`. A plain `cargo test` and `--quick` skip them; the full gate runs
+them. The gate's own tests in `xtask/src/ci.rs` are an example: they build scratch workspaces
+with a formatting error, a clippy warning and a failing test, and check each fails its step.
+
+`layers` reads `cargo metadata --no-deps` and checks every dependency a workspace crate
+declares (normal, dev and build) against the table in `xtask/src/layers.rs`:
+
+- a workspace dependency must sit in a strictly lower layer, so same-layer edges fail too;
+- a workspace crate missing from the table fails, so register a new crate there;
+- only `ui-kit` and `ui` may declare egui, eframe, winit or wgpu (or `egui_*`, `egui-*`,
+  `wgpu-*`);
+- only `platform-*` backends may declare ashpd, zbus, ksni, tray-icon, wayland-client, x11rb,
+  windows, windows-sys, objc2 or `objc2-*`;
+- `xtask` is tooling: it depends on no workspace crate and nothing depends on it.
+
+A workspace holding none of the table's crates (such as the gate's scratch test workspaces)
+is not a Shade workspace and the step skips it.
+
+`test-layout` reads the source (no build) and fails on:
+
+- more than one integration test binary in a crate, or one not named `tests/<crate>.rs` (the
+  crate's folder or package name). Further areas are modules in `tests/<crate>/`, pulled in
+  with `#[path = "<crate>/<area>.rs"] mod <area>;`;
+- a `.rs` file or folder named after a milestone (`parse_m1.rs`, `m2/`, `milestone_*`);
+- a `proptest!` block without its own `#![proptest_config(..)]` setting a case count, or a
+  `with_cases(..)` / `cases: ..` that is neither `shade_core::testing::proptest_cases()` nor a
+  literal of at most 32.
+
+`proptest_cases()` gives 16 cases, or 1024 when `SHADE_FULL_TESTS=1`. The full gate sets
+`SHADE_FULL_TESTS=1` for its test step, so every push runs the large count; `--quick` and a
+plain `cargo test` leave it unset and stay fast.
+
+### Dependencies: `cargo xtask deps`
+
+`deps` reads the resolved tree from `cargo metadata` (every target and platform, so Windows and
+macOS deps are checked on Linux too). It needs no network once `Cargo.lock` exists and the
+sources are fetched. It fails when:
+
+- a crate is native: it has a `links` key, its name ends in `-sys`, or it build-depends on a C
+  build tool (`cc`, `cmake`, `bindgen`, `pkg-config` and similar), unless a `[[native]]` entry
+  allows it. An entry's `under` list names the workspace crates that may pull it in; for
+  `windows-sys` and the `objc2` family that is the matching `platform-*` crate only.
+- a third-party crate's SPDX licence cannot be met from `[[licence]]` (MIT, Apache-2.0,
+  BSD-2/3, ISC, Zlib, Unicode) or a per-crate `[[crate-licence]]` entry (MPL-2.0 goes there,
+  after review). One allowed side of an `OR` is enough. GPL, LGPL and AGPL can never be listed.
+
+Every entry in `xtask/deps-allow.toml` needs a `reason`. Adding one is a reviewed change. A
+workspace without the file allows nothing (the gate's own scratch workspaces rely on this).
+
+A new check is a module in `xtask/src/` with `pub fn run(ctx: &Ctx) -> StepResult`, listed in
+`STEPS` in `xtask/src/ci.rs` and in the help text in `xtask/src/main.rs`.
+
+### GitHub Actions
+
+`.github/workflows/portability.yml` is the only workflow. It catches Windows and macOS breaks
+and nothing else; anything that can run locally stays local, so never add fmt, clippy, xtask
+checks or heavy tests there.
+
+- Runs on `windows-latest` and `macos-latest`, for pull requests into any branch and pushes to
+  `main`. A newer push cancels the older run on the same PR or branch.
+- Skips changes that only touch `docs/`, `mockups/`, `notes/`, Markdown files or licenses.
+- Steps: toolchain from `rust-toolchain.toml`, cache, `cargo build --workspace`, then
+  `cargo test` for the headless core crates only.
+- The headless core crates are every crate except `shade-ui`, `shade-ui-kit` and the
+  `platform-*` backends for other OSes. The `shade` app is included for its CLI tests;
+  `xtask` is built but not tested, because the gate only runs locally. The list is
+  `CORE_CRATES` at the top of the workflow, and each matrix entry adds its own backend
+  (`shade-platform-windows` or `shade-platform-macos`). When you add a headless crate, add it
+  to `CORE_CRATES`.
+
+## Tasks and the project board
+
+Work is tracked as GitHub issues in `pkkid/shade` on the project board
+<https://github.com/users/pkkid/projects/6>, with one GitHub milestone per plan milestone in
+[plan.md](plan.md). Each milestone has a parent issue (for example "M0: Decide and scaffold")
+and its stories are sub-issues of it.
+
+An issue moves across the board's Status column as work happens:
+
+1. **Todo**: filed, with a goal, a scope and a "Done when" list.
+2. **In Progress**: someone has picked it up and created a branch for it.
+3. **Done**: its pull request is merged and every "Done when" line is met. Close the issue.
+
+File new work and backlog items as issues there rather than in docs or code comments.

@@ -1,0 +1,22 @@
+//! Platform traits (screen, color sampler, clipboard, shortcuts, tray, notifier) and the Fixture
+//! backend.
+//!
+//! The engine reaches the desktop only through these traits, bundled in a [`Platform`]. Real
+//! backends live in the `platform-*` crates; [`Fixture`] serves every trait from files and
+//! memory for tests and headless runs (docs/architecture.md §5). This crate talks to no OS
+//! desktop API.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod fixture;
+pub mod image;
+pub mod platform;
+pub mod traits;
+
+pub use fixture::Fixture;
+pub use image::RgbaImage;
+pub use platform::{Platform, Services};
+pub use traits::{
+    CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, Notification, Notifier,
+    ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayItem, TrayMenu,
+};

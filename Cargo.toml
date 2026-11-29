@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/shade", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/pkkid/shade"
+publish = false
+
+# Shared versions, for internal crates and third-party ones. Add an entry when a crate first
+# uses it (Cargo warns on unused entries); crates opt in with `dep.workspace = true`.
+[workspace.dependencies]
+shade-color = { path = "crates/color" }
+shade-core = { path = "crates/core" }
+shade-engine = { path = "crates/engine" }
+shade-fs = { path = "crates/fs" }
+shade-platform = { path = "crates/platform" }
+shade-mcp = { path = "crates/mcp" }
+png = "0.18"
+schemars = "1.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+proptest = { version = "1.11", default-features = false, features = ["std"] }
+sha2 = { version = "0.10", default-features = false }
+toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+lto = "thin"
