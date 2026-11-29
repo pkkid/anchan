@@ -207,7 +207,7 @@ Error codes:
 | Surface | How it reaches `execute` |
 |---|---|
 | UI | Every button, menu item, key and gesture maps to a command id. `canvas` turns pointer events into commands. |
-| CLI | `shade commands` lists the registry with its schemas. `shade run <id> --params '{...}' [--confirm]` runs one command. `shade run script.jsonl` runs one `{ "id", "params" }` per line and prints one result line each. Shortcut lines like `shade snap --area` are sugar for `run`. |
+| CLI | `shade commands [--filter]` lists the registry with its schemas (it runs `app.commands`). `shade run <id> --params '{...}' [--confirm]` runs one command and prints its envelope as one JSON line. `shade run script.jsonl` (or `-` for stdin) runs one `{ "id", "params" }` per line on one session and prints one envelope line each, stopping at the first failure unless `--keep-going`. `--screen <png>` gives the session a Fixture screen. Exit codes: 0 all steps succeeded, 1 a command failed, 2 usage error. Shortcut lines like `shade snap --area` are sugar for `run`. |
 | MCP | `shade mcp` (stdio). Helpers are `command_list`, `command_run`, `command_batch`, `doc_inspect` and `render_preview`, plus one tool per command. Hints come from `effect`: `Query` is read-only, `Destructive` is destructive. |
 | Control channel | A loopback socket with a token file, used for single-instance hand-off and for driving a running app from tests or agents. |
 

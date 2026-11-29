@@ -423,7 +423,11 @@ dependencies = [
 name = "shade"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "shade-core",
+ "shade-engine",
+ "shade-fs",
+ "shade-platform",
 ]
 
 [[package]]
