@@ -9,6 +9,7 @@ use shade_platform::Platform;
 use crate::envelope::Envelope;
 use crate::history::{self, Change, Undo};
 use crate::registry::Registry;
+use crate::settings::Settings;
 use crate::spec::{CmdError, Effect, Needs};
 
 /// One running Shade: the registry plus all state commands read and change.
@@ -23,6 +24,7 @@ pub struct Session {
     quit_requested: bool,
     platform: Platform,
     undo: Undo,
+    settings: Settings,
 }
 
 impl Session {
@@ -39,6 +41,7 @@ impl Session {
             quit_requested: false,
             platform: Platform::default(),
             undo: Undo::new(),
+            settings: Settings::in_memory(),
         }
     }
 
@@ -52,6 +55,22 @@ impl Session {
     /// The desktop services: screen, eyedropper, clipboard, shortcuts, tray, notifications.
     pub fn platform(&mut self) -> &mut Platform {
         &mut self.platform
+    }
+
+    /// Replaces the settings store, such as one opened on the user's settings file. A new
+    /// session starts on [`Settings::in_memory`], so tests never touch the real config dir.
+    pub fn with_settings(mut self, settings: Settings) -> Session {
+        self.settings = settings;
+        self
+    }
+
+    /// The settings store. Change it only through the `settings.*` commands.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub(crate) fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.settings
     }
 
     /// The commands this session runs.

@@ -10,9 +10,10 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `history` | `Undo` (one stack per `History` target), the `Change` trait, coalescing, the cap. |
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
+| `settings` | `Settings`, the store: `KEYS` (typed keys and defaults), TOML file via `shade-fs`. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/pick.rs` and `cmd/palette.rs` (undo and redo so far), and later
-`settings`, `snap`, `ruler`. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/pick.rs` and `cmd/palette.rs` (undo and redo so far), `cmd/settings.rs`, and later `snap`,
+`ruler`. |
 
 ## The execute contract
 
@@ -80,6 +81,12 @@ platform handle), each with an accessor, and is set up in `Session::with_registr
 reach it through `&Session` and `&mut Session`, never globals. The engine sees platforms only
 through the traits in `shade-platform`, never a `platform-*` crate: `session.platform()` returns
 the `Platform` handle, and `Session::with_platform` replaces the default fixture (no screen).
+
+A new session holds `Settings::in_memory()`. A surface that should keep preferences passes
+`Session::with_settings(Settings::open(dirs.settings_file())?)`. Each change re-reads the file,
+edits one key with `toml_edit` (unknown keys and comments survive) and writes it with
+`shade_fs::write` and the version it read. To add a setting, add a row to `settings::KEYS` and
+to the key table in docs/commands.md.
 
 Test it alone with `cargo test -p shade-engine`. Unit tests for each execute step live in
 `src/session.rs`; tests over the whole registry (hostile params, closed schemas, confirm, and

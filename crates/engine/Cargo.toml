@@ -11,9 +11,11 @@ publish.workspace = true
 [dependencies]
 shade-core.workspace = true
 shade-platform.workspace = true
+shade-fs.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml_edit.workspace = true
 
 [lints]
 workspace = true

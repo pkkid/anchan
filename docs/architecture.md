@@ -294,6 +294,13 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   `settings.*` commands, so every preference is scriptable.
 - Per-tool defaults (each annotation tool's last style, the default Look, the ruler's colors,
   length and orientation) are settings too.
+- Keys are typed, with defaults, in `shade_engine::settings::KEYS` (listed in commands.md).
+  A missing or ill-typed value reads as the default.
+- Saving edits the file in place: keys Shade does not know, comments and layout survive. Each
+  change re-reads the file and writes it atomically through `shade-fs` with the version it
+  read, so a hand edit is never lost. A file that is not valid TOML is never overwritten.
+- Settings have no undo stack. `settings.set` and `settings.reset` return the previous value,
+  which is how a change is reversed.
 
 ## 9. Robustness rules
 
