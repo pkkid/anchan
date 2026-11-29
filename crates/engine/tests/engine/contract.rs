@@ -93,8 +93,8 @@ impl Sandbox {
         self.dir.path().join("work")
     }
 
-    /// Rewrites every string under a `path` key (at any depth) to a file in `work/`. Separators,
-    /// drive colons and `..` are dropped first, so the result is always inside the temp dir.
+    /// Rewrites every string under a `path` key (at any depth) to a file in `work/`, named by
+    /// [`sanitize`], so the result is always inside the temp dir.
     fn confine(&self, value: &mut Value) {
         match value {
             Value::Object(map) => {
@@ -139,21 +139,24 @@ impl Sandbox {
     }
 }
 
-/// One path component, made safe to join: separators, colons and NUL go, `..` and `.` are
-/// emptied. A non-empty folder part of a generated name (`none/x.gpl`) is kept as `none_x.gpl`.
+/// One path component, made safe to join on every platform: a [`FILES`] name is kept (with
+/// its folder part, as in `none/x.gpl`), and anything else becomes `f_` plus its ASCII letters,
+/// digits, `.`, `-` and `_`, at most 64 of them. The prefix rules out `..`, drive letters and
+/// Windows device names (`CON`, `NUL`), and the empty string stays empty (the `work/` folder
+/// itself).
 fn sanitize(s: &str) -> String {
-    let cleaned: String = s
+    if FILES.contains(&s) {
+        return s.to_owned();
+    }
+    let kept: String = s
         .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' => '_',
-            c => c,
-        })
-        .filter(|&c| c != '\0')
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .take(64)
         .collect();
-    if cleaned.chars().all(|c| c == '.') {
+    if s.is_empty() {
         String::new()
     } else {
-        cleaned
+        format!("f_{}", kept.trim_end_matches('.'))
     }
 }
 
@@ -242,12 +245,17 @@ impl Gen<'_> {
     /// Values of the shape `schema` describes. A schema with no type (`true`, or a field of type
     /// `serde_json::Value`) gets any JSON.
     fn of(&self, schema: &Value, key: Option<&str>, depth: u32) -> BoxedStrategy<Value> {
+        // A recursive params type would otherwise expand forever while building the strategy.
+        assert!(
+            depth < 16,
+            "params schema nests deeper than 16 levels (recursive type?)"
+        );
         let Some(obj) = schema.as_object() else {
             return any_json(self.pool, depth);
         };
         if let Some(r) = obj.get("$ref").and_then(Value::as_str) {
             let name = r.trim_start_matches("#/$defs/");
-            return self.of(&self.defs[name], key, depth);
+            return self.of(&self.defs[name], key, depth + 1);
         }
         if let Some(c) = obj.get("const") {
             return Just(c.clone()).boxed();
@@ -559,12 +567,20 @@ fn paths_are_confined_to_the_sandbox() {
         "a/../../b",
         "\0",
         "~/x",
+        "CON",
+        "x. ",
+        "\\\\server\\share",
     ] {
         let mut v = json!({"path": hostile, "nested": [{"path": hostile}]});
         sb.confine(&mut v);
         for p in [&v["path"], &v["nested"][0]["path"]] {
             let p = PathBuf::from(p.as_str().unwrap());
-            assert!(p.starts_with(sb.work()), "{hostile} -> {}", p.display());
+            assert_eq!(p.parent(), Some(sb.work().as_path()), "{hostile}");
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            assert!(
+                name.starts_with("f_") && !name.ends_with('.'),
+                "{hostile} -> {name}"
+            );
             assert!(
                 !p.components().any(|c| c == std::path::Component::ParentDir),
                 "{hostile} -> {}",
@@ -745,9 +761,10 @@ fn command_sequences_from_the_whole_registry_keep_the_contract() {
 // ---------------------------------------------------------------------------------------------
 // Destructive commands.
 
-/// Every `Destructive` command, with valid-shaped params but `confirm` left out or false, after
-/// a random run of other commands: it answers `needs_confirm` (or an earlier step's error) and
-/// changes neither the session nor any file.
+/// Every `Destructive` command, with valid-shaped params and `confirm` left out, then with
+/// `confirm: false`, after a random run of other commands: each form answers `needs_confirm`
+/// (or an earlier step's error) and changes neither the session nor any file, and each form
+/// reaches `needs_confirm` at least once.
 #[test]
 fn every_destructive_command_needs_confirm_and_changes_nothing() {
     let pool = pool();
@@ -759,39 +776,50 @@ fn every_destructive_command_needs_confirm_and_changes_nothing() {
     let warm_up =
         proptest::collection::vec(any_call(&pool, |s| s.effect != Effect::Destructive), 0..8);
     for spec in destructive {
-        let asked = std::cell::Cell::new(0u32);
-        let cases = (warm_up.clone(), params_for(spec, &pool), any::<bool>());
+        // How often each form (left out, false) answered `needs_confirm`.
+        let asked = [std::cell::Cell::new(0u32), std::cell::Cell::new(0u32)];
+        let cases = (warm_up.clone(), params_for(spec, &pool));
         runner()
-            .run(&cases, |(calls, mut params, explicit_false)| {
+            .run(&cases, |(calls, params)| {
                 let mut sb = Sandbox::new();
                 for (id, p) in calls {
                     sb.run(id, p)?;
                 }
-                if let Some(obj) = params.as_object_mut() {
-                    obj.remove("confirm");
-                    if explicit_false {
-                        obj.insert("confirm".into(), json!(false));
+                for (form, confirm) in [None, Some(json!(false))].into_iter().enumerate() {
+                    let mut params = params.clone();
+                    if let Some(obj) = params.as_object_mut() {
+                        obj.remove("confirm");
+                        if let Some(c) = confirm {
+                            obj.insert("confirm".into(), c);
+                        }
                     }
+                    let before = sb.snapshot();
+                    let env = sb.run(spec.id, params.clone())?;
+                    let code = env["error"]["code"].as_str().unwrap_or("ok (no error)");
+                    // Steps 1 to 4 of the execute contract come before the confirm check.
+                    prop_assert!(
+                        ["needs_confirm", "disabled", "unsupported"].contains(&code),
+                        "{} with {}: {}",
+                        spec.id,
+                        params,
+                        env
+                    );
+                    if code == "needs_confirm" {
+                        asked[form].set(asked[form].get() + 1);
+                    }
+                    let after = sb.snapshot();
+                    prop_assert_eq!(&before.0, &after.0, "{}: session changed", spec.id);
+                    prop_assert!(before.1 == after.1, "{}: files changed", spec.id);
                 }
-                let before = sb.snapshot();
-                let env = sb.run(spec.id, params.clone())?;
-                let code = env["error"]["code"].as_str().unwrap_or("ok (no error)");
-                // Steps 1 to 4 of the execute contract come before the confirm check.
-                prop_assert!(
-                    ["needs_confirm", "disabled", "unsupported"].contains(&code),
-                    "{} with {}: {}",
-                    spec.id,
-                    params,
-                    env
-                );
-                if code == "needs_confirm" {
-                    asked.set(asked.get() + 1);
-                }
-                prop_assert_eq!(&before.0, &sb.snapshot().0, "{}: session changed", spec.id);
-                prop_assert!(before.1 == sb.snapshot().1, "{}: files changed", spec.id);
                 Ok(())
             })
             .unwrap_or_else(|e| panic!("{}: {e}", spec.id));
-        assert!(asked.get() > 0, "{}: never answered needs_confirm", spec.id);
+        for (form, n) in ["left out", "false"].iter().zip(&asked) {
+            assert!(
+                n.get() > 0,
+                "{}: never answered needs_confirm with confirm {form}",
+                spec.id
+            );
+        }
     }
 }
