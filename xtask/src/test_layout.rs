@@ -233,35 +233,77 @@ fn milestone_name(stem: &str) -> bool {
 
 /// Rule 3: property tests take their case count from the shared helper.
 fn check_cases(code: &str, shown: &str, problems: &mut Vec<String>) {
-    let uses_proptest = code.contains("proptest!")
-        || code.contains("ProptestConfig")
-        || code.contains("#[proptest");
-    if !uses_proptest {
-        return;
-    }
-    if !code.contains(SHARED_CASES) {
-        problems.push(format!(
-            "{shown}: property tests take their case count from shade_core::testing::{SHARED_CASES}()"
-        ));
-    }
-    for (pattern, ends) in [("with_cases(", ")"), ("cases:", ",})")] {
-        for (at, _) in code.match_indices(pattern) {
-            let after = &code[at + pattern.len()..];
-            if pattern == "cases:"
-                && (code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
-                    || after.starts_with(':'))
-            {
-                continue;
-            }
-            let expr = expression(after, ends);
-            if !case_count_ok(expr) {
-                let line = code[..at].matches('\n').count() + 1;
-                problems.push(format!(
-                    "{shown}:{line}: case count `{expr}` must be {SHARED_CASES}() or a literal of at most {MAX_LITERAL_CASES}"
-                ));
-            }
+    let line = |at: usize| code[..at].matches('\n').count() + 1;
+    // Every `proptest!` block sets its own count, so none falls back to proptest's 256.
+    for (at, after) in sites(code, "proptest", '!') {
+        if count_sites(block(&code[after..])).next().is_none() {
+            problems.push(format!(
+                "{shown}:{}: proptest! block must set its case count with ProptestConfig::with_cases(shade_core::testing::{SHARED_CASES}())",
+                line(at),
+            ));
         }
     }
+    if !code.contains("ProptestConfig") && sites(code, "proptest", '!').next().is_none() {
+        return;
+    }
+    for (at, after, ends) in count_sites(code) {
+        let expr = expression(&code[after..], ends);
+        if !case_count_ok(expr) {
+            problems.push(format!(
+                "{shown}:{}: case count `{expr}` must be {SHARED_CASES}() or a literal of at most {MAX_LITERAL_CASES}",
+                line(at),
+            ));
+        }
+    }
+}
+
+/// The places a case count is set: `with_cases(..)` and `cases: ..`, as (start, start of the
+/// value, the characters that end the value).
+fn count_sites(code: &str) -> impl Iterator<Item = (usize, usize, &'static str)> + '_ {
+    let calls = sites(code, "with_cases", '(').map(|(at, after)| (at, after, ")"));
+    let fields = sites(code, "cases", ':').map(|(at, after)| (at, after, ",})"));
+    calls.chain(fields)
+}
+
+/// Each place `word` stands as a whole word followed (after any whitespace) by `punct`, as
+/// (start of the word, just after `punct`). A `:` that starts `::` does not count.
+fn sites<'a>(
+    code: &'a str,
+    word: &'a str,
+    punct: char,
+) -> impl Iterator<Item = (usize, usize)> + 'a {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices(word).filter_map(move |(at, _)| {
+        if code[..at].ends_with(ident) {
+            return None;
+        }
+        let rest = &code[at + word.len()..];
+        let gap = rest.len() - rest.trim_start().len();
+        let mut chars = rest[gap..].chars();
+        if chars.next() != Some(punct) || (punct == ':' && chars.next() == Some(':')) {
+            return None;
+        }
+        Some((at, at + word.len() + gap + punct.len_utf8()))
+    })
+}
+
+/// The bracketed block that starts `text` (after any whitespace), or all of `text` if it is
+/// not closed.
+fn block(text: &str) -> &str {
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return &text[..=i];
+                }
+            }
+            _ => {}
+        }
+    }
+    text
 }
 
 /// The text up to the first of `ends` outside brackets, trimmed.
@@ -278,12 +320,19 @@ fn expression<'a>(text: &'a str, ends: &str) -> &'a str {
     text.trim()
 }
 
-/// A case count is fine when it calls the shared helper or is a small literal.
+/// A case count is fine when it is exactly a call of the shared helper (maybe by its path)
+/// or a small literal.
 fn case_count_ok(expr: &str) -> bool {
-    if expr.contains(SHARED_CASES) {
-        return true;
+    let tight: String = expr.chars().filter(|c| !c.is_whitespace()).collect();
+    let call = format!("{SHARED_CASES}()");
+    if let Some(path) = tight.strip_suffix(&call) {
+        return path.is_empty()
+            || (path.ends_with("::")
+                && path
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == ':'));
     }
-    let digits: String = expr.chars().filter(|c| *c != '_').collect();
+    let digits: String = tight.chars().filter(|c| *c != '_').collect();
     let digits = ["u32", "u64", "usize"]
         .iter()
         .find_map(|t| digits.strip_suffix(t))
@@ -633,11 +682,10 @@ mod tests {
         Fixture::new("prop-struct")
             .write(
                 "crates/demo/src/lib.rs",
-                "use shade_core::testing::proptest_cases;\n\
-                 fn config() -> ProptestConfig {\n    \
+                "fn config() -> ProptestConfig {\n    \
                  ProptestConfig { cases: 256, ..ProptestConfig::default() }\n}\n",
             )
-            .fails_with("lib.rs:3: case count `256`");
+            .fails_with("lib.rs:2: case count `256`");
     }
 
     #[test]
@@ -653,7 +701,35 @@ mod tests {
                              fn holds(x in 0u8..) {\n        prop_assert!(x >= 0);\n    }\n}\n";
         Fixture::new("prop-default")
             .write("crates/demo/tests/demo.rs", default_count)
-            .fails_with("take their case count from shade_core::testing::proptest_cases()");
+            .fails_with("demo.rs:2: proptest! block must set its case count");
+    }
+
+    #[test]
+    fn a_configured_block_does_not_cover_an_unconfigured_one() {
+        let unconfigured = "proptest! {\n    #[test]\n    fn bare(x in 0u8..) {}\n}\n";
+        Fixture::new("prop-mask")
+            .write(
+                "crates/demo/tests/demo.rs",
+                &(prop_file("proptest_cases()") + unconfigured),
+            )
+            .fails_with("demo.rs:11: proptest! block must set its case count");
+    }
+
+    #[test]
+    fn spacing_does_not_hide_a_large_count() {
+        Fixture::new("prop-space-call")
+            .write(
+                "crates/demo/tests/demo.rs",
+                &prop_file("1024").replace("with_cases(", "with_cases ("),
+            )
+            .fails_with("case count `1024`");
+        Fixture::new("prop-space-field")
+            .write(
+                "crates/demo/src/lib.rs",
+                "fn config() -> ProptestConfig {\n    \
+                 ProptestConfig { cases : 1024, ..ProptestConfig::default() }\n}\n",
+            )
+            .fails_with("lib.rs:2: case count `1024`");
     }
 
     #[test]
@@ -691,7 +767,17 @@ mod tests {
         ] {
             assert!(case_count_ok(ok), "{ok}");
         }
-        for bad in ["33", "1_000", "256u32", "N", "", "cases()"] {
+        for bad in [
+            "33",
+            "1_000",
+            "256u32",
+            "N",
+            "",
+            "cases()",
+            "proptest_cases() + 1024",
+            "2 * proptest_cases()",
+            "my_proptest_cases()",
+        ] {
             assert!(!case_count_ok(bad), "{bad}");
         }
     }
