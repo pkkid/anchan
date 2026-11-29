@@ -268,6 +268,11 @@ headless runs.
 ## 10. Testing
 
 - New behaviour comes with a test at the lowest crate that fits. Each behaviour is tested once.
+- Each crate has at most one integration test binary, `tests/<crate>.rs`, with one module per
+  area. Test files are named after what they test, never after a milestone.
+- Property tests take their case count from `shade_core::testing::proptest_cases()` (small by
+  default, large under `SHADE_FULL_TESTS=1`) and never write a literal above 32.
+  `cargo xtask test-layout` checks all three rules.
 - Command contract tests that run over the whole registry:
   - every command rejects hostile params gracefully;
   - a fuzz test generates params from each schema;
