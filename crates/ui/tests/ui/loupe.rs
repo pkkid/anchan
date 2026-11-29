@@ -81,7 +81,9 @@ fn clip(fx: &Fixture) -> Option<String> {
 /// An app on a Fixture with [`screen`], Pick open.
 fn fixture_app() -> (Fixture, App) {
     let fx = Fixture::with_screen(screen());
-    let session = Session::new().unwrap().with_platform(Platform::fixture(&fx));
+    let session = Session::new()
+        .unwrap()
+        .with_platform(Platform::fixture(&fx));
     let app = ShadeApp::new(session, Tool::Pick).unwrap();
     (fx, Rc::new(RefCell::new(app)))
 }
@@ -170,7 +172,11 @@ fn zoom_keys_and_the_wheel_change_the_magnifier_not_the_pick() {
         source: egui::MouseWheelSource::Wheel,
     });
     ui.run().unwrap();
-    assert_ne!(before.data(), ui.render().unwrap().data(), "the wheel zooms");
+    assert_ne!(
+        before.data(),
+        ui.render().unwrap().data(),
+        "the wheel zooms"
+    );
     assert!(app.borrow().is_open(Window::Loupe), "zooming never picks");
 }
 
@@ -214,10 +220,18 @@ fn ctrl_click_twice_then_enter_adds_two_colors_to_the_active_palette() {
     let picks: Vec<Color> = app.borrow().session().loupe().unwrap().picks().to_vec();
     assert_eq!(picks.len(), 2, "both colors collected, loupe still open");
     assert_ne!(picks[0], picks[1]);
-    assert!(ui.has("Adding to Brand, 2 colors, Enter to save"), "the multi-pick bar");
+    assert!(
+        ui.has("Adding to Brand, 2 colors, Enter to save"),
+        "the multi-pick bar"
+    );
 
     press(&mut ui, Modifiers::NONE, Key::Enter, 1);
-    assert!(app.borrow().dispatcher().sent().any(|(id, _)| id == "pick.loupe.finish"));
+    assert!(
+        app.borrow()
+            .dispatcher()
+            .sent()
+            .any(|(id, _)| id == "pick.loupe.finish")
+    );
     assert!(!app.borrow().is_open(Window::Loupe));
     let want: Vec<String> = picks
         .iter()
@@ -246,7 +260,10 @@ fn a_plain_click_picks_the_pixel_under_the_pointer() {
         .collect();
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].get("add").is_none());
-    let (x, y) = (sent[0]["x"].as_u64().unwrap(), sent[0]["y"].as_u64().unwrap());
+    let (x, y) = (
+        sent[0]["x"].as_u64().unwrap(),
+        sent[0]["y"].as_u64().unwrap(),
+    );
     assert_eq!(pick_hex(&app), hex_at(x as u32, y as u32));
 }
 
@@ -258,7 +275,9 @@ struct Alone {
 impl Alone {
     fn new() -> Alone {
         let fx = Fixture::with_screen(screen());
-        let mut session = Session::new().unwrap().with_platform(Platform::fixture(&fx));
+        let mut session = Session::new()
+            .unwrap()
+            .with_platform(Platform::fixture(&fx));
         session.set_has_window(true);
         session.execute("pick.loupe.open", json!({})).unwrap();
         Alone {
@@ -309,7 +328,8 @@ fn snapshot_during_a_multi_pick() {
     {
         let mut guard = alone.session.borrow_mut();
         let s = &mut guard.0;
-        s.execute("palette.create", json!({ "name": "Shade Brand" })).unwrap();
+        s.execute("palette.create", json!({ "name": "Shade Brand" }))
+            .unwrap();
         for (x, y) in [(160, 300), (400, 300), (640, 300)] {
             s.execute("pick.loupe.commit", json!({ "x": x, "y": y, "add": true }))
                 .unwrap();
@@ -331,10 +351,8 @@ fn pointer_moves_the_target_and_shift_makes_it_precise() {
     ui.run().unwrap();
     assert!(ui.has(&format!("{}  x 200  y 150", hex_at(200, 150))));
     // With Shift held, 40 points of motion move the target 10 pixels.
-    ui.harness().event_modifiers(
-        Event::PointerMoved(pos2(240.0, 150.0)),
-        Modifiers::SHIFT,
-    );
+    ui.harness()
+        .event_modifiers(Event::PointerMoved(pos2(240.0, 150.0)), Modifiers::SHIFT);
     ui.run().unwrap();
     assert!(
         ui.has(&format!("{}  x 210  y 150", hex_at(210, 150))),

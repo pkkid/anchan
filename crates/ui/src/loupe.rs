@@ -20,9 +20,9 @@
 
 use egui::epaint::{Mesh, Vertex};
 use egui::{
-    Align, Color32, ColorImage, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers,
-    Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, ColorImage, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers, Pos2,
+    Rect, Role, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::{Value, json};
 use shade_core::Color;
@@ -103,7 +103,11 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
             Frozen {
                 width: image.width(),
                 height: image.height(),
-                key: (image.pixels().as_ptr() as usize, image.width(), image.height()),
+                key: (
+                    image.pixels().as_ptr() as usize,
+                    image.width(),
+                    image.height(),
+                ),
                 picks: l.picks().to_vec(),
             }
         }
@@ -152,16 +156,17 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
 
     let target = view.clamp(state.target.unwrap_or_else(|| view.center()));
     let (px, py) = view.pixel(target);
-    let point = view.to_screen(px, py);
-    let color = cx
-        .session()
-        .loupe()
-        .and_then(|l| l.image().pixel(px, py));
+    let point = view.screen_point(px, py);
+    let color = cx.session().loupe().and_then(|l| l.image().pixel(px, py));
 
     let cells = ZOOMS.get(state.zoom).copied().unwrap_or(15);
     let placement = place(rect, point, view.cell());
     if placement.flipped {
-        target_square(&painter, &t, Rect::from_center_size(point, Vec2::splat(view.cell().max(6.0))));
+        target_square(
+            &painter,
+            &t,
+            Rect::from_center_size(point, Vec2::splat(view.cell().max(6.0))),
+        );
     }
     magnifier(ui, cx, placement.center, (px, py), cells, id);
     ctx.set_cursor_icon(if placement.flipped {
@@ -187,7 +192,9 @@ enum Action {
 
 fn run(cx: &mut Cx, action: Action) {
     let _ = match action {
-        Action::Commit { x, y, add: false } => cx.run("pick.loupe.commit", json!({ "x": x, "y": y })),
+        Action::Commit { x, y, add: false } => {
+            cx.run("pick.loupe.commit", json!({ "x": x, "y": y }))
+        }
         Action::Commit { x, y, add: true } => {
             cx.run("pick.loupe.commit", json!({ "x": x, "y": y, "add": true }))
         }
@@ -223,7 +230,7 @@ fn handle_input(
         if state.pointer != Some(pos) {
             target = match state.pointer {
                 Some(last) if shift => target + (pos - last) / view.scale * PRECISION,
-                _ => view.from_screen(pos),
+                _ => view.pixel_at(pos),
             };
         }
         state.pointer = Some(pos);
@@ -346,7 +353,7 @@ impl View {
     }
 
     /// The image pixel under a screen point.
-    fn from_screen(&self, pos: Pos2) -> Vec2 {
+    fn pixel_at(&self, pos: Pos2) -> Vec2 {
         self.clamp((pos - self.image.min) / self.scale)
     }
 
@@ -357,7 +364,7 @@ impl View {
     }
 
     /// The screen center of a pixel.
-    fn to_screen(&self, x: u32, y: u32) -> Pos2 {
+    fn screen_point(&self, x: u32, y: u32) -> Pos2 {
         self.image.min + vec2(x as f32 + 0.5, y as f32 + 0.5) * self.scale
     }
 }
@@ -378,13 +385,29 @@ struct Placement {
 /// there is no room below.
 fn place(screen: Rect, point: Pos2, cell: f32) -> Placement {
     let r = DIAMETER / 2.0 + RING;
-    let fits = |c: Pos2| screen.shrink(1.0).contains_rect(Rect::from_center_size(c, Vec2::splat(2.0 * r)));
+    let fits = |c: Pos2| {
+        screen
+            .shrink(1.0)
+            .contains_rect(Rect::from_center_size(c, Vec2::splat(2.0 * r)))
+    };
     let (center, flipped) = if fits(point) {
         (point, false)
     } else {
         let away = r + GAP + cell / 2.0;
-        let dx = if point.x - screen.left() < r { away } else if screen.right() - point.x < r { -away } else { 0.0 };
-        let dy = if point.y - screen.top() < r { away } else if screen.bottom() - point.y < r { -away } else { 0.0 };
+        let dx = if point.x - screen.left() < r {
+            away
+        } else if screen.right() - point.x < r {
+            -away
+        } else {
+            0.0
+        };
+        let dy = if point.y - screen.top() < r {
+            away
+        } else if screen.bottom() - point.y < r {
+            -away
+        } else {
+            0.0
+        };
         (point + vec2(dx, dy), true)
     };
     let pill_bottom = center.y + r + GAP + PILL_HEIGHT;
@@ -396,7 +419,12 @@ fn place(screen: Rect, point: Pos2, cell: f32) -> Placement {
 }
 
 /// The frozen screen as a texture, made once per frozen image.
-fn backdrop(ctx: &egui::Context, cx: &Cx, state: &mut State, key: ImageKey) -> Option<TextureHandle> {
+fn backdrop(
+    ctx: &egui::Context,
+    cx: &Cx,
+    state: &mut State,
+    key: ImageKey,
+) -> Option<TextureHandle> {
     if let Some((k, tex)) = &state.backdrop
         && *k == key
     {
@@ -436,7 +464,12 @@ fn magnifier(ui: &Ui, cx: &Cx, center: Pos2, pixel: (u32, u32), cells: usize, id
         }
     }
     let crop = ColorImage::new([cells, cells], colors);
-    let texture = cached_texture(ui.ctx(), id.with("magnifier"), crop, TextureOptions::NEAREST);
+    let texture = cached_texture(
+        ui.ctx(),
+        id.with("magnifier"),
+        crop,
+        TextureOptions::NEAREST,
+    );
 
     let painter = ui.painter();
     let r = DIAMETER / 2.0;
@@ -472,16 +505,26 @@ fn magnifier(ui: &Ui, cx: &Cx, center: Pos2, pixel: (u32, u32), cells: usize, id
         let off = -r + i as f32 * cell;
         let half_chord = (r * r - off * off).max(0.0).sqrt();
         painter.line_segment(
-            [center + vec2(off, -half_chord), center + vec2(off, half_chord)],
+            [
+                center + vec2(off, -half_chord),
+                center + vec2(off, half_chord),
+            ],
             line,
         );
         painter.line_segment(
-            [center + vec2(-half_chord, off), center + vec2(half_chord, off)],
+            [
+                center + vec2(-half_chord, off),
+                center + vec2(half_chord, off),
+            ],
             line,
         );
     }
 
-    target_square(painter, &t, Rect::from_center_size(center, Vec2::splat(cell)));
+    target_square(
+        painter,
+        &t,
+        Rect::from_center_size(center, Vec2::splat(cell)),
+    );
     painter.circle_stroke(center, r + RING / 2.0, Stroke::new(RING, paper(&t)));
 }
 
@@ -506,16 +549,25 @@ fn value_pill(
     let c = placement.center;
     let (rect, layout) = if placement.pill_above {
         (
-            Rect::from_min_max(pos2(screen.left(), screen.top()), pos2(screen.right(), c.y - r - GAP)),
+            Rect::from_min_max(
+                pos2(screen.left(), screen.top()),
+                pos2(screen.right(), c.y - r - GAP),
+            ),
             Layout::bottom_up(Align::Center),
         )
     } else {
         (
-            Rect::from_min_max(pos2(screen.left(), c.y + r + GAP), pos2(screen.right(), screen.bottom())),
+            Rect::from_min_max(
+                pos2(screen.left(), c.y + r + GAP),
+                pos2(screen.right(), screen.bottom()),
+            ),
             Layout::top_down(Align::Center),
         )
     };
-    let rect = Rect::from_center_size(pos2(c.x, rect.center().y), vec2(DIAMETER * 2.0, rect.height()));
+    let rect = Rect::from_center_size(
+        pos2(c.x, rect.center().y),
+        vec2(DIAMETER * 2.0, rect.height()),
+    );
     let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
     ValuePill::new(t, text).color(color).show(&mut child);
 }
@@ -523,18 +575,46 @@ fn value_pill(
 /// The bottom-center key hints.
 fn hint_bar(ui: &mut Ui, t: &Tokens, screen: Rect, multi: bool) {
     let mut hints = vec![
-        Hint { keys: &["Click"], verb: "pick" },
-        Hint { keys: &["Ctrl+Click"], verb: "add to palette" },
-        Hint { keys: &["Arrows"], verb: "nudge" },
-        Hint { keys: &["Shift"], verb: "precise" },
-        Hint { keys: &["Scroll"], verb: "zoom" },
-        Hint { keys: &["Esc"], verb: "cancel" },
+        Hint {
+            keys: &["Click"],
+            verb: "pick",
+        },
+        Hint {
+            keys: &["Ctrl+Click"],
+            verb: "add to palette",
+        },
+        Hint {
+            keys: &["Arrows"],
+            verb: "nudge",
+        },
+        Hint {
+            keys: &["Shift"],
+            verb: "precise",
+        },
+        Hint {
+            keys: &["Scroll"],
+            verb: "zoom",
+        },
+        Hint {
+            keys: &["Esc"],
+            verb: "cancel",
+        },
     ];
     if multi {
-        hints.insert(2, Hint { keys: &["Enter"], verb: "save" });
+        hints.insert(
+            2,
+            Hint {
+                keys: &["Enter"],
+                verb: "save",
+            },
+        );
     }
     let rect = screen.shrink2(vec2(EDGE, EDGE));
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::bottom_up(Align::Center)));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::bottom_up(Align::Center)),
+    );
     HintBar::new(t, &hints).show(&mut child);
 }
 
@@ -561,7 +641,11 @@ fn multi_bar(ui: &mut Ui, t: &Tokens, screen: Rect, palette: Option<&str>, picks
         None => "Adding to palette".to_string(),
     };
     let painter = ui.painter().clone();
-    let title_g = painter.layout_no_wrap(title.clone(), FontId::proportional(t.type_scale.body), paper(t));
+    let title_g = painter.layout_no_wrap(
+        title.clone(),
+        FontId::proportional(t.type_scale.body),
+        paper(t),
+    );
     let hint_g = painter.layout_no_wrap(
         "Enter to save".to_string(),
         FontId::proportional(t.type_scale.label),
@@ -590,7 +674,11 @@ fn multi_bar(ui: &mut Ui, t: &Tokens, screen: Rect, palette: Option<&str>, picks
     for c in &picks[picks.len() - shown..] {
         let center = pos2(x + dot / 2.0, cy);
         painter.circle_filled(center, dot / 2.0, color32(*c));
-        painter.circle_stroke(center, dot / 2.0, Stroke::new(1.0, paper(t).gamma_multiply(0.6)));
+        painter.circle_stroke(
+            center,
+            dot / 2.0,
+            Stroke::new(1.0, paper(t).gamma_multiply(0.6)),
+        );
         x += dot + g;
     }
     x += 3.0 * pad - g;
@@ -619,12 +707,16 @@ mod tests {
 
     #[test]
     fn view_maps_pixels_both_ways_and_clamps() {
-        let v = View::new(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0)), 800, 400);
+        let v = View::new(
+            Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0)),
+            800,
+            400,
+        );
         assert_eq!(v.scale, 0.5);
         assert_eq!(v.pixel(v.center()), (400, 200));
-        assert_eq!(v.pixel(v.from_screen(pos2(100.0, 50.0))), (200, 100));
+        assert_eq!(v.pixel(v.pixel_at(pos2(100.0, 50.0))), (200, 100));
         assert_eq!(v.pixel(vec2(-5.0, 9999.0)), (0, 399));
-        assert_eq!(v.to_screen(0, 0), pos2(0.25, 0.25));
+        assert_eq!(v.screen_point(0, 0), pos2(0.25, 0.25));
     }
 
     #[test]
