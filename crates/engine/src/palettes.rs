@@ -195,7 +195,11 @@ impl Store {
     }
 
     /// Writes the store into the section, leaving keys it does not own alone.
+    /// Nothing is changed when it fails.
     fn write_into(&self, map: &mut Map<String, Value>) -> Result<()> {
+        let items = serde_json::to_value(&self.items)
+            .map_err(|e| Error::internal(format!("cannot write the palettes: {e}")))?;
+        check_size(&items)?;
         match self.active {
             Some(id) => {
                 map.insert("active".into(), json!(id));
@@ -205,9 +209,6 @@ impl Store {
             }
         }
         map.insert("next_id".into(), json!(self.next_id));
-        let items = serde_json::to_value(&self.items)
-            .map_err(|e| Error::internal(format!("cannot write the palettes: {e}")))?;
-        check_size(&items)?;
         map.insert("items".into(), items);
         Ok(())
     }
@@ -947,10 +948,27 @@ mod tests {
         }
         let err = store.write_into(&mut map).unwrap_err();
         assert_eq!(err.code, ErrorCode::BadParams);
-        assert!(
-            map.is_empty() || !map.contains_key("items"),
-            "nothing written"
-        );
+        assert!(map.is_empty(), "nothing written");
+
+        // Through commands on an in-memory session: a refused create leaves the section as
+        // it was, takes no id and does not change the active palette.
+        let mut s = Session::new().unwrap();
+        let huge: Vec<Value> = (0..MAX_COLORS)
+            .map(|n| json!({"color": format!("#{n:06x}"), "name": "x".repeat(200)}))
+            .collect();
+        let mut before = None;
+        let mut refused = false;
+        for n in 0..4 {
+            before = s.config().section(SECTION).cloned();
+            let params = json!({"name": format!("Big {n}"), "colors": huge});
+            if let Err(e) = s.execute("palette.create", params) {
+                assert_eq!(e.code, ErrorCode::BadParams);
+                refused = true;
+                break;
+            }
+        }
+        assert!(refused, "the store never filled up");
+        assert_eq!(s.config().section(SECTION).cloned(), before);
     }
 
     #[test]
