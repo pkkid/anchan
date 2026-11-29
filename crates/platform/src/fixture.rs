@@ -12,8 +12,8 @@ use shade_core::{Color, Error, ErrorCode, PixelRect, ScaleFactor};
 use crate::image::{MAX_PIXELS, RgbaImage};
 use crate::traits::{
     Appearance, CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, ColorScheme,
-    FileChooser, FileRequest, Incoming, Instance, InstanceRequest, Notification, Notifier, Role,
-    ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayMenu,
+    FileChooser, FileRequest, Incoming, Instance, InstanceRequest, Launcher, Notification,
+    Notifier, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayMenu,
 };
 
 /// The largest fixture file read from disk: enough for a [`MAX_PIXELS`] RGBA PNG stored raw.
@@ -43,6 +43,8 @@ pub enum Service {
     Files,
     /// [`Instance`] (acquire and forward).
     Instance,
+    /// [`Launcher`] (run a command and open with).
+    Launcher,
 }
 
 /// A fake desktop. Clones share one state, so a test keeps a clone to script the fixture and
@@ -64,6 +66,9 @@ pub enum Service {
 ///   `Secondary` ([`Fixture::set_other_instance`] makes the first one `Secondary` too). A
 ///   `forward` from any clone queues the request for `take_requests` on any other and waits
 ///   for its reply.
+/// - The launcher runs nothing: `run_command` answers the scripted output
+///   ([`Fixture::set_command_output`]), or `unsupported` when none is set, and `open_with`
+///   succeeds. Both record what they were asked ([`Fixture::commands`], [`Fixture::opened`]).
 /// - [`Fixture::fail_next`] makes the next call to one service fail with a chosen code, so
 ///   `cancelled` and `permission_denied` paths are testable.
 #[derive(Debug, Clone, Default)]
@@ -90,6 +95,9 @@ struct State {
     file_requests: Vec<FileRequest>,
     primary_taken: bool,
     incoming: VecDeque<Incoming>,
+    command_output: Option<String>,
+    commands: Vec<(String, PathBuf)>,
+    opened: Vec<PathBuf>,
     failures: Vec<(Service, ErrorCode)>,
 }
 
@@ -234,6 +242,22 @@ impl Fixture {
     /// Whether another Shade already holds the app name, so the next `acquire` is `Secondary`.
     pub fn set_other_instance(&self, running: bool) {
         self.lock().primary_taken = running;
+    }
+
+    /// What [`Launcher::run_command`] answers, as if the command printed it; `None` (the
+    /// default) answers `unsupported`.
+    pub fn set_command_output(&self, output: Option<String>) {
+        self.lock().command_output = output;
+    }
+
+    /// Every command line run so far, with its file, oldest first.
+    pub fn commands(&self) -> Vec<(String, PathBuf)> {
+        self.lock().commands.clone()
+    }
+
+    /// Every file handed to "Open with..." so far, oldest first.
+    pub fn opened(&self) -> Vec<PathBuf> {
+        self.lock().opened.clone()
     }
 
     /// Makes the next call to `service` fail with `code`, once. Scripting the same service
@@ -437,5 +461,25 @@ impl Instance for Fixture {
 
     fn take_requests(&mut self) -> Vec<Incoming> {
         self.lock().incoming.drain(..).collect()
+    }
+}
+
+impl Launcher for Fixture {
+    fn run_command(&mut self, cmdline: &str, file: &Path) -> Result<String, Error> {
+        self.scripted(Service::Launcher)?;
+        let mut s = self.lock();
+        s.commands.push((cmdline.to_owned(), file.to_path_buf()));
+        s.command_output.clone().ok_or_else(|| {
+            Error::new(
+                ErrorCode::Unsupported,
+                "this session runs no commands; run Shade on a desktop",
+            )
+        })
+    }
+
+    fn open_with(&mut self, file: &Path) -> Result<(), Error> {
+        self.scripted(Service::Launcher)?;
+        self.lock().opened.push(file.to_path_buf());
+        Ok(())
     }
 }

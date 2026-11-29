@@ -372,3 +372,110 @@ fn a_request_dropped_unanswered_fails_the_forward_with_io() {
     let err = waiting.join().unwrap().unwrap_err();
     assert_eq!(err.code, ErrorCode::Io);
 }
+
+#[test]
+fn the_launcher_answers_the_scripted_output_and_records_its_calls() {
+    let fx = Fixture::new();
+    let mut p = Platform::fixture(&fx);
+    let file = PathBuf::from("/tmp/shot.png");
+    // A plain headless session runs nothing.
+    let err = p
+        .launcher()
+        .run_command("upload \"$1\"", &file)
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Unsupported);
+    fx.set_command_output(Some("https://example.com/a.png\n".into()));
+    assert_eq!(
+        p.launcher().run_command("upload \"$1\"", &file).unwrap(),
+        "https://example.com/a.png\n"
+    );
+    assert_eq!(
+        fx.commands(),
+        [
+            ("upload \"$1\"".to_string(), file.clone()),
+            ("upload \"$1\"".to_string(), file.clone())
+        ]
+    );
+    p.launcher().open_with(&file).unwrap();
+    assert_eq!(fx.opened(), std::slice::from_ref(&file));
+
+    // A dismissed app chooser and a failed command come back as scripted, recording nothing.
+    fx.fail_next(Service::Launcher, ErrorCode::Cancelled);
+    fx.fail_next(Service::Launcher, ErrorCode::Io);
+    assert_eq!(
+        p.launcher().open_with(&file).unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+    assert_eq!(
+        p.launcher().run_command("false", &file).unwrap_err().code,
+        ErrorCode::Io
+    );
+    assert_eq!(fx.opened().len(), 1);
+    assert_eq!(fx.commands().len(), 2);
+}
+
+#[test]
+fn a_platform_built_from_services_has_a_launcher_that_runs_nothing() {
+    let fx = Fixture::new();
+    fx.set_command_output(Some("from the fixture".into()));
+    // `Platform::new` does not share the services' fixture for the launcher.
+    let mut p = Platform::new(
+        "custom",
+        shade_platform::Services {
+            screen: Box::new(fx.clone()),
+            sampler: Box::new(fx.clone()),
+            clipboard: Box::new(fx.clone()),
+            shortcuts: Box::new(fx.clone()),
+            tray: Box::new(fx.clone()),
+            notifier: Box::new(fx.clone()),
+            appearance: Box::new(fx.clone()),
+            files: Box::new(fx.clone()),
+            instance: Box::new(fx.clone()),
+        },
+    );
+    let file = PathBuf::from("/tmp/shot.png");
+    assert_eq!(
+        p.launcher().run_command("x", &file).unwrap_err().code,
+        ErrorCode::Unsupported
+    );
+    let mut p = p.with_launcher(Box::new(fx.clone()));
+    assert_eq!(
+        p.launcher().run_command("x", &file).unwrap(),
+        "from the fixture"
+    );
+}
+
+#[test]
+fn snap_area_and_window_captures_with_the_pointer_survive_a_cancel_mid_selection() {
+    let fx = Fixture::with_screen(screen());
+    let mut p = Platform::fixture(&fx);
+    for mode in [CaptureMode::Area, CaptureMode::Window] {
+        let request = CaptureRequest {
+            mode,
+            pointer: true,
+        };
+        // The user presses Escape halfway through the selection.
+        fx.fail_next(Service::Screen, ErrorCode::Cancelled);
+        let err = p.screen().capture(request).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Cancelled, "{mode:?}");
+        // The next capture is unaffected and still takes the pointer request.
+        assert_eq!(p.screen().capture(request).unwrap().image, screen());
+    }
+    // A selection that ends off the screen is a cancel too, then the area works again.
+    fx.set_area(Some(PixelRect {
+        x: 9,
+        y: 9,
+        width: 1,
+        height: 1,
+    }));
+    let area = CaptureRequest {
+        mode: CaptureMode::Area,
+        pointer: true,
+    };
+    assert_eq!(
+        p.screen().capture(area).unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+    fx.set_area(None);
+    assert!(p.screen().capture(area).is_ok());
+}
