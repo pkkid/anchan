@@ -7,7 +7,8 @@
 //! 2. labelled channels: `r: 255 g: 128 b: 0`, `red=1.0, green=0.5, blue=0`, `h 30 s 100% l 50%`;
 //! 3. hex with a `#` or `0x` prefix anywhere in the text (3, 4, 6 or 8 digits);
 //! 4. a bare list of 3 or 4 numbers: `255, 128, 0`, `1.0 0.5 0`, `30° 100% 50%`;
-//! 5. bare hex: 6 or 8 digits anywhere, or 3 or 4 digits as the whole text.
+//! 5. bare hex: 6 or 8 digits anywhere, or 3 or 4 digits as the whole text, unless the text
+//!    holds a color function (`rgb(123456)` is an error, not `#123456`).
 //!
 //! Numbers take `%` and `deg`/`°` suffixes. RGB channels without `%` are on the 0-1 scale when
 //! every one is at most 1 and at least one has a decimal point, and on 0-255 otherwise.
@@ -79,7 +80,8 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
         .or_else(|| labelled(s))
         .or_else(|| prefixed_hex(s))
         .or_else(|| bare_numbers(s))
-        .or_else(|| bare_hex(s))
+        // A failed `rgb(123456)` must not come back as hex from its own arguments.
+        .or_else(|| (!has_call(s)).then(|| bare_hex(s)).flatten())
         .ok_or(ParseError::NotAColor)
 }
 
@@ -174,6 +176,10 @@ fn number(s: &[u8], start: usize) -> Option<(Num, usize)> {
     // The range holds only ASCII sign, digits and a point, so it is valid UTF-8.
     let v: f64 = std::str::from_utf8(s.get(start..end)?).ok()?.parse().ok()?;
     if !v.is_finite() {
+        return None;
+    }
+    // A second point (`0.5.5`) is a malformed number, not two numbers.
+    if s.get(end) == Some(&b'.') {
         return None;
     }
     let (unit, end) = if s.get(end) == Some(&b'%') {
@@ -368,6 +374,13 @@ fn function(s: &[u8]) -> Option<Parsed> {
     })
 }
 
+/// True when the text holds a color function name followed by `(`.
+fn has_call(s: &[u8]) -> bool {
+    let toks = tokens(s);
+    toks.windows(2)
+        .any(|w| matches!(w, [Tok::Word(name), Tok::Open] if Kind::from_name(name).is_some()))
+}
+
 /// The channel a label names. `b` is blue or brightness, and `c` cyan or chroma, depending on
 /// the other labels.
 fn label(word: &[u8]) -> Option<u8> {
@@ -505,6 +518,8 @@ mod tests {
         assert_eq!(n("1."), Some((1.0, Unit::None, true, 2)));
         assert_eq!(n("30°"), Some((30.0, Unit::Deg, false, 4)));
         assert_eq!(n("."), None);
+        assert_eq!(n("0.5.5"), None);
+        assert_eq!(n("1.."), None);
         assert_eq!(n("-"), None);
         assert_eq!(n(&"9".repeat(400)), None);
     }

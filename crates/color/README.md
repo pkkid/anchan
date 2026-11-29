@@ -82,11 +82,14 @@ user's format. It tries, in order, and takes the first that works:
    chroma next to `l` and `h`;
 3. hex with a `#` or `0x` prefix anywhere (3, 4, 6 or 8 digits);
 4. a bare list of 3 or 4 numbers, read as RGB, or as HSL when the first is in degrees;
-5. bare hex: 6 or 8 digits standing alone anywhere, or 3 or 4 digits as the whole text.
+5. bare hex: 6 or 8 digits standing alone anywhere, or 3 or 4 digits as the whole text
+   (short bare hex inside other text is too often a word or a year). Skipped when the text
+   holds a color function, so a malformed `rgb(123456)` is an error rather than `#123456`.
 
 Scales:
 
-- Numbers take `%` and `deg`/`°`. Case does not matter.
+- Numbers take `%` and `deg`/`°`. Case does not matter. A number with two points
+  (`0.5.5`) is malformed, not two numbers.
 - RGB channels without `%` are 0-1 when every one is at most 1 and one has a decimal point
   (`rgb(1.0, 0.5, 0)`), and 0-255 otherwise (`rgb(1, 1, 1)` is nearly black).
 - Saturation, lightness, value and CMYK channels without `%` are 0-1, unless one is above 1,
