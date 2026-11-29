@@ -1,0 +1,348 @@
+//! Buttons (docs/ux-guidelines.md §5, §9): flat, raised, accent and destructive, with a label,
+//! an [`Icon`], or both. An icon-only button always has a tooltip and an accessible name, so
+//! there is no way to build one without a name.
+
+use egui::{
+    Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    StrokeKind, TextStyle, Ui, Vec2, Widget, WidgetInfo,
+};
+
+use super::{enabled_color, flat_overlay, focus_ring, on_fill};
+use crate::Tokens;
+
+/// Icons are drawn in a 16 px box.
+pub const ICON_SIZE: f32 = 16.0;
+
+/// The symbolic icons the chrome draws itself, as strokes in the current text color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Icon {
+    Close,
+    Minimize,
+    Maximize,
+    Menu,
+    ChevronRight,
+    ChevronDown,
+    Check,
+    Plus,
+    Copy,
+}
+
+impl Icon {
+    /// Every icon, for galleries and tests.
+    pub const ALL: [Icon; 9] = [
+        Icon::Close,
+        Icon::Minimize,
+        Icon::Maximize,
+        Icon::Menu,
+        Icon::ChevronRight,
+        Icon::ChevronDown,
+        Icon::Check,
+        Icon::Plus,
+        Icon::Copy,
+    ];
+
+    /// Draws the icon centered in `rect` in `color`.
+    pub fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
+        let r = Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE));
+        let p = |x: f32, y: f32| r.min + Vec2::new(x, y) * (r.width() / ICON_SIZE);
+        let stroke = Stroke::new(1.5, color);
+        let line = |points: Vec<Pos2>| painter.add(Shape::line(points, stroke));
+        match self {
+            Icon::Close => {
+                line(vec![p(4.0, 4.0), p(12.0, 12.0)]);
+                line(vec![p(12.0, 4.0), p(4.0, 12.0)]);
+            }
+            Icon::Minimize => {
+                line(vec![p(4.0, 11.5), p(12.0, 11.5)]);
+            }
+            Icon::Maximize => {
+                painter.rect_stroke(
+                    Rect::from_min_max(p(4.0, 4.0), p(12.0, 12.0)),
+                    CornerRadius::same(1),
+                    stroke,
+                    StrokeKind::Middle,
+                );
+            }
+            Icon::Menu => {
+                for y in [4.5, 8.0, 11.5] {
+                    line(vec![p(3.0, y), p(13.0, y)]);
+                }
+            }
+            Icon::ChevronRight => {
+                line(vec![p(6.0, 4.0), p(10.0, 8.0), p(6.0, 12.0)]);
+            }
+            Icon::ChevronDown => {
+                line(vec![p(4.0, 6.0), p(8.0, 10.0), p(12.0, 6.0)]);
+            }
+            Icon::Check => {
+                line(vec![p(3.5, 8.5), p(6.5, 11.5), p(12.5, 4.5)]);
+            }
+            Icon::Plus => {
+                line(vec![p(8.0, 3.0), p(8.0, 13.0)]);
+                line(vec![p(3.0, 8.0), p(13.0, 8.0)]);
+            }
+            Icon::Copy => {
+                painter.rect_stroke(
+                    Rect::from_min_max(p(6.0, 6.0), p(13.0, 13.0)),
+                    CornerRadius::same(2),
+                    stroke,
+                    StrokeKind::Middle,
+                );
+                line(vec![p(10.0, 3.0), p(3.0, 3.0), p(3.0, 10.0)]);
+            }
+        }
+    }
+}
+
+/// How a button is filled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ButtonKind {
+    /// No fill until hovered. Header bars, OSD pills and icon buttons.
+    Flat,
+    /// The foreground at 10% (15% hovered, 30% pressed). The default for text buttons.
+    Raised,
+    /// The accent fill. The one primary action of a view.
+    Accent,
+    /// The destructive fill. Discard and Delete.
+    Destructive,
+}
+
+/// Button metrics from the tokens (docs/ux-guidelines.md §4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ButtonMetrics {
+    /// Height, and the width of an icon-only button.
+    pub height: f32,
+    pub radius: u8,
+    /// Space left and right of the content.
+    pub padding_x: f32,
+    /// Space between an icon and its label.
+    pub gap: f32,
+}
+
+/// The metrics every button uses.
+pub fn metrics(tokens: &Tokens) -> ButtonMetrics {
+    ButtonMetrics {
+        height: tokens.spacing.control,
+        radius: tokens.radii.button,
+        padding_x: 3.0 * tokens.spacing.grid,
+        gap: 2.0 * tokens.spacing.grid,
+    }
+}
+
+/// A button. Build it with [`Button::new`] (a label) or [`Button::icon`] (an icon and a name),
+/// then add it with `ui.add`.
+#[must_use = "add the button with `ui.add`"]
+pub struct Button<'t> {
+    tokens: &'t Tokens,
+    label: Option<String>,
+    icon: Option<Icon>,
+    name: String,
+    shortcut: Option<String>,
+    kind: ButtonKind,
+    selected: bool,
+    min_width: f32,
+}
+
+impl<'t> Button<'t> {
+    /// A raised text button. Its label is its accessible name.
+    pub fn new(tokens: &'t Tokens, label: impl Into<String>) -> Button<'t> {
+        let label = label.into();
+        Button {
+            tokens,
+            name: label.clone(),
+            label: Some(label),
+            icon: None,
+            shortcut: None,
+            kind: ButtonKind::Raised,
+            selected: false,
+            min_width: 0.0,
+        }
+    }
+
+    /// A flat, square icon button. `name` is its accessible name and its tooltip, and should be
+    /// the label of the command it runs (docs/ux-guidelines.md §9).
+    pub fn icon(tokens: &'t Tokens, icon: Icon, name: impl Into<String>) -> Button<'t> {
+        Button {
+            tokens,
+            label: None,
+            icon: Some(icon),
+            name: name.into(),
+            shortcut: None,
+            kind: ButtonKind::Flat,
+            selected: false,
+            min_width: 0.0,
+        }
+    }
+
+    /// Adds a leading icon to a text button.
+    pub fn with_icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn kind(mut self, kind: ButtonKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn flat(self) -> Self {
+        self.kind(ButtonKind::Flat)
+    }
+
+    pub fn raised(self) -> Self {
+        self.kind(ButtonKind::Raised)
+    }
+
+    pub fn accent(self) -> Self {
+        self.kind(ButtonKind::Accent)
+    }
+
+    pub fn destructive(self) -> Self {
+        self.kind(ButtonKind::Destructive)
+    }
+
+    /// The key that runs the same command, shown in the tooltip after the name.
+    pub fn shortcut(mut self, keys: impl Into<String>) -> Self {
+        self.shortcut = Some(keys.into());
+        self
+    }
+
+    /// Draws a flat button as on (a toggle, such as the pin).
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Makes the button at least this wide (dialog responses share the width).
+    pub fn min_width(mut self, width: f32) -> Self {
+        self.min_width = width;
+        self
+    }
+
+    /// The tooltip: the name and shortcut of an icon button, or the shortcut of a text button.
+    pub fn tooltip(&self) -> Option<String> {
+        match (&self.label, &self.shortcut) {
+            (None, None) => Some(self.name.clone()),
+            (_, Some(keys)) => Some(format!("{}  {keys}", self.name)),
+            (Some(_), None) => None,
+        }
+    }
+
+    /// The text and icon color.
+    fn content_color(&self) -> Color32 {
+        match self.kind {
+            ButtonKind::Flat | ButtonKind::Raised => self.tokens.colors.fg,
+            ButtonKind::Accent | ButtonKind::Destructive => on_fill(self.tokens),
+        }
+    }
+
+    /// The fill for the button's current state.
+    fn fill(&self, response: &Response) -> Option<Color32> {
+        let c = &self.tokens.colors;
+        let pressed = response.is_pointer_button_down_on();
+        match self.kind {
+            ButtonKind::Flat if self.selected => {
+                Some(c.fg.gamma_multiply(if pressed { 0.30 } else { 0.15 }))
+            }
+            ButtonKind::Flat => flat_overlay(self.tokens, response),
+            ButtonKind::Raised => Some(c.fg.gamma_multiply(if pressed {
+                0.30
+            } else if response.hovered() {
+                0.15
+            } else {
+                0.10
+            })),
+            ButtonKind::Accent | ButtonKind::Destructive => {
+                let base = if self.kind == ButtonKind::Accent {
+                    c.accent_bg
+                } else {
+                    c.destructive_bg
+                };
+                let tint = on_fill(self.tokens);
+                Some(if pressed {
+                    blend(base, c.shadow, 0.3)
+                } else if response.hovered() {
+                    blend(base, tint, 0.1)
+                } else {
+                    base
+                })
+            }
+        }
+    }
+}
+
+/// `over` laid on `base` at `amount` (0 to 1), ignoring `over`'s own alpha.
+fn blend(base: Color32, over: Color32, amount: f32) -> Color32 {
+    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * amount).round() as u8;
+    Color32::from_rgba_unmultiplied(
+        mix(base.r(), over.r()),
+        mix(base.g(), over.g()),
+        mix(base.b(), over.b()),
+        base.a(),
+    )
+}
+
+impl Widget for Button<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let m = metrics(self.tokens);
+        let enabled = ui.is_enabled();
+        let color = enabled_color(self.content_color(), enabled);
+        let font: FontId = TextStyle::Button.resolve(ui.style());
+        let galley = self
+            .label
+            .as_ref()
+            .map(|label| ui.painter().layout_no_wrap(label.clone(), font, color));
+        let width = match &galley {
+            None => m.height,
+            Some(g) => {
+                let icon = if self.icon.is_some() {
+                    ICON_SIZE + m.gap
+                } else {
+                    0.0
+                };
+                (2.0 * m.padding_x + icon + g.size().x).ceil()
+            }
+        }
+        .max(self.min_width);
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, m.height), Sense::click());
+        let name = self.name.clone();
+        let selected = self.selected;
+        response.widget_info(|| {
+            if selected {
+                WidgetInfo::selected(Role::Button, enabled, true, &name)
+            } else {
+                WidgetInfo::labeled(Role::Button, enabled, &name)
+            }
+        });
+
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            let radius = CornerRadius::same(m.radius);
+            if let Some(fill) = self.fill(&response) {
+                painter.rect_filled(rect, radius, enabled_color(fill, enabled));
+            }
+            let content_w = galley.as_ref().map_or(ICON_SIZE, |g| {
+                g.size().x + self.icon.map_or(0.0, |_| ICON_SIZE + m.gap)
+            });
+            let mut x = rect.center().x - content_w / 2.0;
+            if let Some(icon) = self.icon {
+                let icon_rect = Rect::from_min_size(
+                    Pos2::new(x, rect.center().y - ICON_SIZE / 2.0),
+                    Vec2::splat(ICON_SIZE),
+                );
+                icon.paint(painter, icon_rect, color);
+                x += ICON_SIZE + m.gap;
+            }
+            if let Some(g) = galley {
+                let pos = Pos2::new(x, rect.center().y - g.size().y / 2.0);
+                painter.galley(pos, g, color);
+            }
+            focus_ring(painter, self.tokens, &response, rect, radius);
+        }
+
+        match self.tooltip() {
+            Some(tip) => response.on_hover_text(tip),
+            None => response,
+        }
+    }
+}

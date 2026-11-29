@@ -5,3 +5,6 @@ mod tokens;
 
 #[path = "ui-kit/color_widgets.rs"]
 mod color_widgets;
+
+#[path = "ui-kit/chrome.rs"]
+mod chrome;
