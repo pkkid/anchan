@@ -13,6 +13,7 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
 | `harmony` | `Harmony` (complement, analogous, triadic, split) and its colors. |
 | `parse` | `parse`: the lenient parser that finds a color in pasted text, and `ParseError`. |
 | `format` | `Format`, the copy-format registry (stable id, label, live example), and `Format::write`. |
+| `palette` | `Palette` and `PaletteEntry` (the data model), `PaletteFormat` (the file-format ids), and `palette::read` / `palette::write` on bytes. |
 
 ## Rules
 
@@ -105,6 +106,65 @@ Text over `MAX_INPUT` (4096) bytes fails with `TooLong`, blank text with `Empty`
 anything else without a color with `NotAColor`. `ParseError` converts to a `bad_params`
 `shade_core::Error`. The parser never panics; the property tests feed it arbitrary,
 non-ASCII and oversized strings.
+
+## Palettes
+
+`Palette` is pure data: a `name`, an ordered `colors` list of `PaletteEntry` (`name` and
+`color`), and on both an `extra` map of JSON fields Shade does not know, kept through a load
+and save. Its own serde form is a plain JSON value that embeds in a larger document (the
+config store keeps palettes that way), unknown fields included; Shade JSON is that value plus
+a `version`. The engine owns the store, palette ids and the
+active palette; this crate never touches files (`color` sits below `fs`), so the store reads
+the bytes and hands them to `palette::read`, and writes what `palette::write` returns.
+
+The format ids are stable: `palette.import` and `palette.export` take them as `format`, and
+`PaletteFormat` serializes as its id.
+
+| Id | Extension | Read | Write | Keeps |
+|---|---|---|---|---|
+| `gpl` | `.gpl` | yes | yes | names, 8-bit RGB (alpha dropped) |
+| `ase` | `.ase` | yes | yes | names, f32 RGB (alpha dropped) |
+| `json` | `.json` | yes | yes | everything, f64 colors, unknown fields |
+| `css` | `.css` | no | yes | names as `--var` names, hex |
+| `scss` | `.scss` | no | yes | names as `$var` names, hex |
+| `hex` | `.txt`, `.hex` | yes | yes | 8-bit RGBA (names read, not written) |
+
+`PaletteFormat::from_extension` maps a file extension to a format and `PaletteFormat::sniff`
+guesses a readable one from the bytes (`ASEF`, a `GIMP Palette` header, a `{`, else a hex
+list), for an import without `format`.
+
+- **Writers are deterministic**: the same palette always gives the same bytes, and reading
+  then writing a `.gpl` gives back the same bytes. The M1 acceptance test compares an exported
+  `.gpl` against a golden file.
+- **`.gpl`** is written as GIMP does: `GIMP Palette`, `Name:`, `Columns: 0`, `#`, then
+  `%3d %3d %3d`, a tab and the name, with `\n` line ends. Control characters in names become
+  spaces. The reader skips a BOM, comments, blank lines and unknown `Key:` lines, accepts CRLF,
+  reads non-UTF-8 names lossily, and reads `Channels: RGBA` files with a fourth alpha number.
+- **`.ase`** is written as one group named after the palette (no group when the name is
+  empty) holding RGB normal colors. The reader flattens groups in file order, takes the name of
+  the group when there is exactly one, skips unknown block types by their length, and reads RGB,
+  CMYK (naive), Gray (0 black, 1 white) and Lab (D50, Bradford adapted to sRGB; L as 0-1, or
+  0-100 when above 1). Each block body is read on its own, so a bad length inside one cannot
+  run into the next.
+- **Shade JSON** is `{"version": 1, "name", "colors": [{"name", "color": {r, g, b, a}}]}`,
+  pretty-printed with known fields first, unknown ones after in sorted order, and a final
+  newline. f64 colors round-trip exactly (`serde_json`'s `float_roundtrip`). A missing
+  `version` reads as 1; a newer one fails rather than guess.
+- **CSS and SCSS** name each variable from its color: lower case ASCII letters and digits,
+  other runs become `-`, an empty result is `color-<n>`, a leading digit gets `color-`, and
+  repeats get `-2`, `-3`. Values are hex with alpha when not opaque. The palette name is a
+  comment at the top.
+- **Hex lists** are written as one `#RRGGBB` or `#RRGGBBAA` per line, nothing else. The reader
+  takes 3, 4, 6 or 8 digits with `#`, `0x` or nothing, several per line split by spaces,
+  commas or semicolons, or one color then a name; `//` and `;` start comment lines.
+
+Caps, all public constants in `palette`: input over `MAX_BYTES` (16 MiB) fails with
+`TooLarge`, more than `MAX_COLORS` (10,000) colors fails with `TooManyColors` on read and
+write, names are cut to `MAX_NAME_CHARS` (256) characters, and an `.ase` name may declare at
+most `4 * MAX_NAME_CHARS + 1` UTF-16 units. Errors are `PaletteError`, which says the format and
+where (a line, byte offset or JSON position) and converts to a `bad_params` error. The `.ase`
+and `.gpl` readers are fuzzed with random bytes and with valid files mutated a few bytes at a
+time; every reader takes random text.
 
 Test it alone with `cargo test -p shade-color`. `SHADE_FULL_TESTS=1` runs the property tests
 with 1024 cases.

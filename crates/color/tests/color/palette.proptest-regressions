@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2f59e2f4bbc3806477e9e28f27d9bfba14ff2704db157da8327719d4e075facc # shrinks to p = Palette { name: "", colors: [PaletteEntry { name: "", color: Color { r: 0.0, g: 0.09019607843137255, b: 0.5019607843137255, a: 0.7294117647058823 }, extra: {} }], extra: {} }

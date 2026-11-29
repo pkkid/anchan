@@ -180,7 +180,7 @@ Behaviour:
 | `palette.color.remove` | Remove color | `{ palette?, index }` | W | planned |
 | `palette.color.rename` | Rename color | `{ palette?, index, name }` | W | planned |
 | `palette.color.move` | Move color | `{ palette?, index, to_index?, to_palette? }` | W | planned |
-| `palette.import` | Import | `{ path, format? }` | W | planned |
+| `palette.import` | Import | `{ path, format?: gpl \| ase \| json \| hex }` (default: from the extension, else sniffed from the content) | W | planned |
 | `palette.export` | Export | `{ name, path, format: gpl \| ase \| json \| css \| scss \| hex }` | W (D if overwriting) | planned |
 | `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W | available |
 
