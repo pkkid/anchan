@@ -8,6 +8,7 @@
 
 mod cmd;
 pub mod envelope;
+pub mod history;
 pub mod registry;
 pub mod session;
 pub mod spec;

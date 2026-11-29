@@ -115,7 +115,7 @@ pub struct CommandSpec {
     pub keys: &'static [(Context, &'static str)], // Context: Global, Snap, Pick, Ruler, TextInput
     pub params: ParamsSpec,             // ParamsSpec::of::<P>(): P's schema and a check
     pub effect: Effect,                 // Query | Write | System | Destructive
-    pub history: History,               // Doc | Palette | None
+    pub history: History,               // Doc | Pick | Palette | None
     pub needs: Needs,                   // Headless | Display | Window
     pub enabled: fn(&Session, &Value) -> Result<(), Disabled>,
     pub run: fn(&mut Session, &Value) -> Result<Value, CmdError>,
@@ -140,10 +140,24 @@ pub struct CommandSpec {
 
   `Destructive` commands fail with `needs_confirm` unless the params include
   `"confirm": true`. The UI shows a dialog first. The CLI needs `--confirm`.
-- **History.** Doc edits and palette edits each have an undo stack.
+- **History.** Doc edits, Pick color edits and palette edits each have their own undo stack
+  (`History::Doc`, `Pick`, `Palette`). `History::None` commands are not recorded.
+  - A recorded command's `run` calls `Session::record` with a `Change` for each change it
+    makes. A `Change` holds an inverse or before/after snapshots and knows how to undo and redo
+    itself. After `run` succeeds, the engine commits what was recorded as one step on the
+    spec's stack. A command that records nothing adds no step.
   - Interactive drags (moving a handle, a slider, a ruler end) send commands with a `coalesce`
-    key, so a whole drag is one undo step.
+    key, a string param. While the key matches the step on top of the stack, and nothing was
+    undone or redone since, the changes join that step, so a whole drag is one undo step.
   - An agent can make the same edit in one call.
+  - Every new step clears that stack's redo. Each stack keeps at most 200 steps (the cap,
+    `Session::undo_mut().set_cap`) and drops the oldest.
+  - If `run` fails or panics, the engine undoes what it recorded, newest first, and records
+    nothing. If that undo fails too, the command fails with `internal` and says so. If an undo
+    or redo fails or panics partway, the part already applied is put back and the step stays
+    where it was.
+  - `snap.undo`, `pick.undo` and `palette.undo` (and their redo) run one stack each, are
+    disabled when it is empty, and return `{ can_undo, can_redo }`.
 - **Needs.**
   - `Display` commands (capture, eyedropper, showing a window) need a desktop session.
   - Headless sessions use the Fixture platform, so `snap.capture` with `--screen fixture.png`
@@ -164,7 +178,7 @@ pub struct CommandSpec {
    (`unsupported`);
 4. checks `enabled` (`disabled`);
 5. enforces confirmation for `Destructive` commands (`needs_confirm`);
-6. runs the command, then records history. A panic in a command becomes `internal`.
+6. runs the command, then records history (above). A panic in a command becomes `internal`.
 
 Results are plain JSON-serialisable data from the model, never platform objects. It never
 panics to a surface. Every surface prints the same envelope, from `Session::execute_envelope`:

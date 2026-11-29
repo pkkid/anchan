@@ -17,6 +17,8 @@ macro_rules! areas {
 
 areas! {
     app,
+    pick,
+    palette,
 }
 
 /// Every built-in command, area by area.

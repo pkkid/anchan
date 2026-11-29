@@ -7,10 +7,12 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | Module | What it holds |
 |---|---|
 | `spec` | `CommandSpec` (docs/architecture.md §3), `Effect`, `History`, `Needs`, `Context`, `Disabled`, `ParamsSpec`, `parse`, `NoParams`. |
+| `history` | `Undo` (one stack per `History` target), the `Change` trait, coalescing, the cap. |
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs`, and later `settings`, `snap`, `pick`, `palette`, `ruler`. |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs`, `cmd/pick.rs` and `cmd/palette.rs` (undo and redo so far), and later
+`settings`, `snap`, `ruler`. |
 
 ## The execute contract
 
@@ -24,7 +26,8 @@ shared `shade_core::Error`, so the codes are those of docs/architecture.md §3.
    without a window fails with `unsupported`.
 4. Run `enabled(&Session, &params)`. Failure: `disabled`, with its reason as the message.
 5. For `Effect::Destructive`, require `"confirm": true` in the params, else `needs_confirm`.
-6. Run the command. Its own errors pass through unchanged. A panic becomes `internal`.
+6. Run the command and record its history (below). Its own errors pass through unchanged. A
+   panic becomes `internal`.
 
 `execute_envelope` wraps the outcome:
 
@@ -34,6 +37,23 @@ shared `shade_core::Error`, so the codes are those of docs/architecture.md §3.
 ```
 
 `suggestions` appears only for `unknown_command`. The CLI and MCP print this envelope as is.
+
+## Undo history
+
+A command with `history: History::Doc`, `Pick` or `Palette` makes its change undoable like
+this:
+
+1. In `run`, change the state, then call `session.record(Box::new(change))`, where `change`
+   implements `history::Change` (`undo` and `redo`, each taking `&mut Session`). Record one
+   change per thing changed; they are undone newest first.
+2. For drags, give the params struct `#[serde(default)] coalesce: Option<String>`. Commands
+   sent with the same key in a row merge into one step.
+
+The engine commits the recorded changes as one step after `run` succeeds, clears redo, and
+trims the stack to its cap (`Session::undo_mut().set_cap`, default 200). If `run` fails or
+panics, the recorded changes are undone. An area's undo and redo commands call
+`history::undo_command` / `redo_command` with `history::undo_enabled` / `redo_enabled`; see
+`cmd/pick.rs`. Tests: `src/history.rs` (order, coalescing, redo clearing, cap, rollback).
 
 ## Adding a command area
 
