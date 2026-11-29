@@ -346,29 +346,31 @@ impl Settings {
     pub fn set(&mut self, key: &str, value: &Value) -> Result<Value> {
         let spec = spec(key)?;
         let new = spec.check(value)?;
-        let previous = self.get(key)?;
-        self.edit(|doc| insert(doc, spec.key, new))?;
-        Ok(previous)
+        self.edit(|doc| {
+            let previous = current(doc, spec);
+            insert(doc, spec.key, new)?;
+            Ok(previous)
+        })
     }
 
     /// Removes `key` from the file so it reads as its default, and saves. Returns the value it
     /// had.
     pub fn reset(&mut self, key: &str) -> Result<Value> {
         let spec = spec(key)?;
-        let previous = self.get(key)?;
         self.edit(|doc| {
-            remove(doc, spec.key);
-            Ok(())
-        })?;
-        Ok(previous)
+            let previous = current(doc, spec);
+            remove(doc, spec.key)?;
+            Ok(previous)
+        })
     }
 
     fn stored(&self, spec: &KeySpec) -> Option<Value> {
-        lookup(self.doc.as_table(), spec.key).and_then(|item| spec.read_stored(item))
+        stored_in(&self.doc, spec)
     }
 
-    /// Re-reads the file, applies `change` and writes it back with the version read.
-    fn edit(&mut self, change: impl FnOnce(&mut DocumentMut) -> Result<()>) -> Result<()> {
+    /// Re-reads the file, applies `change` to what is on disk now and writes it back with the
+    /// version read.
+    fn edit<T>(&mut self, change: impl FnOnce(&mut DocumentMut) -> Result<T>) -> Result<T> {
         let Some(path) = self.path.clone() else {
             return change(&mut self.doc);
         };
@@ -379,14 +381,35 @@ impl Settings {
                 format!("{}; fix or move it, Shade will not overwrite it", e.message),
             )
         })?;
-        change(&mut doc)?;
+        let out = change(&mut doc)?;
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             shade_fs::create_dir_all(dir)?;
         }
         shade_fs::write(&path, doc.to_string().as_bytes(), &version)?;
         self.doc = doc;
         self.problem = None;
-        Ok(())
+        Ok(out)
+    }
+}
+
+fn stored_in(doc: &DocumentMut, spec: &KeySpec) -> Option<Value> {
+    lookup(doc.as_table(), spec.key).and_then(|item| spec.read_stored(item))
+}
+
+/// The value `spec` has in `doc`: what is stored, or the default.
+fn current(doc: &DocumentMut, spec: &KeySpec) -> Value {
+    stored_in(doc, spec).unwrap_or_else(|| spec.default.to_json())
+}
+
+/// Refuses to replace or remove a table at a setting's key: it may hold keys Shade does not
+/// know.
+fn not_a_table(item: Option<&Item>, key: &str) -> Result<()> {
+    match item {
+        Some(item) if item.is_table_like() || item.is_array_of_tables() => Err(Error::new(
+            ErrorCode::Io,
+            format!("the settings file has a table at `{key}`, not a value; not changing it"),
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -453,6 +476,7 @@ fn insert(doc: &mut DocumentMut, key: &str, value: toml_edit::Value) -> Result<(
                 )
             })?;
     }
+    not_a_table(table.get(last), key)?;
     match table.get_mut(last) {
         // Keep the decor (comments, spacing) of a value that is already there.
         Some(Item::Value(old)) => {
@@ -467,19 +491,21 @@ fn insert(doc: &mut DocumentMut, key: &str, value: toml_edit::Value) -> Result<(
     Ok(())
 }
 
-fn remove(doc: &mut DocumentMut, key: &str) {
+fn remove(doc: &mut DocumentMut, key: &str) -> Result<()> {
     let parts: Vec<&str> = key.split('.').collect();
     let Some((last, path)) = parts.split_last() else {
-        return;
+        return Ok(());
     };
     let mut table: &mut dyn TableLike = doc.as_table_mut();
     for part in path {
         match table.get_mut(part).and_then(Item::as_table_like_mut) {
             Some(t) => table = t,
-            None => return,
+            None => return Ok(()),
         }
     }
+    not_a_table(table.get(last), key)?;
     table.remove(last);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -698,6 +724,40 @@ copy = false
         assert_eq!(again.get("ruler.thickness").unwrap(), 80);
         assert_eq!(again.get("general.autostart").unwrap(), true);
         assert_eq!(again.get("general.tray").unwrap(), false);
+    }
+
+    #[test]
+    fn previous_is_what_was_on_disk_not_the_cached_value() {
+        let (_dir, path) = temp();
+        let mut s = Settings::open(&path).unwrap();
+        s.set("general.style", &json!("dark")).unwrap();
+        std::fs::write(&path, "[general]\nstyle = \"light\"\n").unwrap();
+        assert_eq!(s.set("general.style", &json!("system")).unwrap(), "light");
+        std::fs::write(&path, "[general]\nstyle = \"dark\"\n").unwrap();
+        assert_eq!(s.reset("general.style").unwrap(), "dark");
+    }
+
+    #[test]
+    fn a_table_at_a_settings_key_is_never_replaced_or_removed() {
+        let (_dir, path) = temp();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for text in [
+            "[general.style]\nfuture_option = true\n",
+            "general.style = { future_option = true }\n",
+            "[[general.style]]\nfuture_option = true\n",
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let mut s = Settings::open(&path).unwrap();
+            assert_eq!(s.get("general.style").unwrap(), "system");
+            let err = s.set("general.style", &json!("dark")).unwrap_err();
+            assert!(
+                err.message.contains("table at `general.style`"),
+                "{}",
+                err.message
+            );
+            assert_eq!(s.reset("general.style").unwrap_err().code, ErrorCode::Io);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
     }
 
     #[test]
