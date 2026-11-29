@@ -1,0 +1,10 @@
+//! Integration tests for shade-ui. Each area is a module in `tests/ui/`.
+
+// The shared helpers in `support` fail the test the same way a `#[test]` body does.
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+#[path = "ui/support.rs"]
+mod support;
+
+#[path = "ui/shell.rs"]
+mod shell;
