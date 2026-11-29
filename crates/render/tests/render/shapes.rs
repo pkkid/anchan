@@ -230,7 +230,16 @@ fn arrows_match_their_fingerprint() {
             ..line(3.0)
         },
     });
-    let p = render(320, 290, shapes);
+    // A wide elbow whose last segment is shorter than the head: the head stays on the bend.
+    shapes.push(Shape::Arrow {
+        start: pt(20.0, 295.0),
+        end: pt(300.0, 320.0),
+        control: Some(pt(288.0, 300.0)),
+        style: line(10.0),
+        heads: Heads::End,
+        route: Route::Elbow,
+    });
+    let p = render(320, 340, shapes);
     assert_fingerprint("shapes-arrows", &p);
 }
 
@@ -362,4 +371,49 @@ fn a_bad_width_is_refused() {
         let err = Renderer::new().render_pixmap(&scene, 1.0).unwrap_err();
         assert_eq!(err.code, ErrorCode::BadParams);
     }
+}
+
+#[test]
+fn a_shadow_outside_an_export_crop_still_casts_into_it() {
+    use shade_core::geometry::PixelRect;
+    let source = shot(120, 80);
+    let frame = Frame::default();
+    let items = [Item::Shape(Shape::Line {
+        start: pt(10.0, 20.0),
+        end: pt(110.0, 20.0),
+        style: LineStyle {
+            shadow: true,
+            ..line(12.0)
+        },
+    })];
+    let scene = |export_crop| Scene {
+        source: &source,
+        crop: None,
+        rotation: 0,
+        frame: &frame,
+        export_crop,
+        items: &items,
+    };
+    let full = Renderer::new().render_pixmap(&scene(None), 1.0).unwrap();
+    // The crop starts just below the stroke, where only its shadow reaches.
+    let crop = PixelRect {
+        x: 0,
+        y: 27,
+        width: 120,
+        height: 30,
+    };
+    let part = Renderer::new()
+        .render_pixmap(&scene(Some(crop)), 1.0)
+        .unwrap();
+    for y in 0..crop.height {
+        for x in 0..crop.width {
+            assert_eq!(
+                part.pixel(x, y),
+                full.pixel(x, y + crop.y as u32),
+                "({x}, {y})"
+            );
+        }
+    }
+    // And the shadow does reach it.
+    assert_ne!(px(&part, 60, 1), [238, 238, 238, 255]);
 }

@@ -31,7 +31,7 @@ use tiny_skia::{
     PremultipliedColorU8, Stroke, StrokeDash, Transform,
 };
 
-use crate::frame::{paint_color, rounded_rect};
+use crate::frame::{MAX_SHADOW_PIXELS, paint_color, rounded_rect};
 use crate::pipeline::DrawCtx;
 
 /// An arrowhead's length from tip to base, in stroke widths.
@@ -45,6 +45,9 @@ pub const OUTLINE_WIDTHS: f64 = 0.25;
 
 /// The shadow's opacity.
 pub const SHADOW_OPACITY: f64 = 0.4;
+
+/// The largest shadow blur radius, in output pixels.
+pub const MAX_SHADOW_BLUR: usize = 256;
 
 /// How a stroke is drawn along its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -194,7 +197,7 @@ pub fn draw(out: &mut PixmapMut<'_>, shape: &Shape, ctx: &mut DrawCtx<'_>) -> Re
                 shaft: polyline(&[*start, *end], to_out),
                 heads: Vec::new(),
             };
-            draw_line(out, &parts, style, w, scale);
+            draw_line(out, &parts, style, w, scale)?;
         }
         Shape::Arrow {
             start,
@@ -206,8 +209,9 @@ pub fn draw(out: &mut PixmapMut<'_>, shape: &Shape, ctx: &mut DrawCtx<'_>) -> Re
         } => {
             let w = checked_width(style.width)? * scale;
             let points = arrow::path(*start, *end, *control, *route);
-            let parts = arrow_parts(&points, *heads, style.width, to_out);
-            draw_line(out, &parts, style, w, scale);
+            let elbow = *route == Route::Elbow;
+            let parts = arrow_parts(&points, *heads, style.width, elbow, to_out);
+            draw_line(out, &parts, style, w, scale)?;
         }
         Shape::Rect {
             rect,
@@ -319,8 +323,15 @@ struct Parts {
     heads: Vec<Path>,
 }
 
-/// The shaft and heads of the arrow along `points` (source pixels), stroked `width` wide.
-fn arrow_parts(points: &[Point], heads: Heads, width: f64, to_out: Transform) -> Parts {
+/// The shaft and heads of the arrow along `points` (source pixels), stroked `width` wide. On
+/// an `elbow` the shaft is never trimmed past the bend next to a head, so the head stays on it.
+fn arrow_parts(
+    points: &[Point],
+    heads: Heads,
+    width: f64,
+    elbow: bool,
+    to_out: Transform,
+) -> Parts {
     let Some((before_end, after_start)) = arrow::tip_directions(points) else {
         return Parts {
             shaft: None,
@@ -335,17 +346,24 @@ fn arrow_parts(points: &[Point], heads: Heads, width: f64, to_out: Transform) ->
     };
     // The shaft stops this far before a tip with a head, so its cap stays under the head.
     let trim = width * HEAD_LENGTH * 0.7;
+    let trim_at = |tip: Point, next: Point| {
+        if elbow {
+            trim.min((tip.x() - next.x()).hypot(tip.y() - next.y()))
+        } else {
+            trim
+        }
+    };
     let mut shaft: Vec<(f64, f64)> = points.iter().map(|p| (p.x(), p.y())).collect();
     let mut out = Vec::new();
     let head =
         |tip: Point, from: Point| head_path(tip, from, width).and_then(|p| p.transform(to_out));
     if matches!(heads, Heads::End | Heads::Both) {
-        trim_end(&mut shaft, trim);
+        trim_end(&mut shaft, trim_at(end, before_end));
         out.extend(head(end, before_end));
     }
     if heads == Heads::Both {
         shaft.reverse();
-        trim_end(&mut shaft, trim);
+        trim_end(&mut shaft, trim_at(start, after_start));
         shaft.reverse();
         out.extend(head(start, after_start));
     }
@@ -405,13 +423,19 @@ fn contrast(c: Color) -> Color {
 }
 
 /// Draws a line or arrow: shadow, contrast outline, then the stroke and heads.
-fn draw_line(out: &mut PixmapMut<'_>, parts: &Parts, style: &LineStyle, w: f64, scale: f64) {
+fn draw_line(
+    out: &mut PixmapMut<'_>,
+    parts: &Parts,
+    style: &LineStyle,
+    w: f64,
+    scale: f64,
+) -> Result<(), Error> {
     if w <= 0.0 {
-        return;
+        return Ok(());
     }
     let body = stroke(w, style.dash, LineCap::Round, LineJoin::Round);
     if style.shadow {
-        draw_shadow(out, parts, &body, w, scale);
+        draw_shadow(out, parts, &body, w, scale)?;
     }
     if style.outline {
         let o = (style.width * OUTLINE_WIDTHS).max(1.0) * scale;
@@ -443,6 +467,7 @@ fn draw_line(out: &mut PixmapMut<'_>, parts: &Parts, style: &LineStyle, w: f64, 
     for h in &parts.heads {
         out.fill_path(h, &p, FillRule::Winding, Transform::identity(), None);
     }
+    Ok(())
 }
 
 /// Draws an optional fill, then the outline of `path` (output pixels).
@@ -470,11 +495,31 @@ fn draw_outline(
 }
 
 /// Draws a soft black shadow of `parts`, offset down and right by half the width (at least
-/// 1 px at 1x) and blurred by about the width. Only the part over the output is computed.
-fn draw_shadow(out: &mut PixmapMut<'_>, parts: &Parts, body: &Stroke, w: f64, scale: f64) {
+/// 1 px at 1x) and blurred by about the width (at most [`MAX_SHADOW_BLUR`] px). It is computed
+/// over the output plus a halo, so a shape outside an export crop still casts into it. Fails
+/// with `bad_params` when that buffer would be over [`MAX_SHADOW_PIXELS`].
+fn draw_shadow(
+    out: &mut PixmapMut<'_>,
+    parts: &Parts,
+    body: &Stroke,
+    w: f64,
+    scale: f64,
+) -> Result<(), Error> {
     let offset = (w / 2.0).max(scale) as f32;
-    let blur = ((w / 3.0).round() as usize).max(1);
-    let shaft = parts.shaft.as_ref().and_then(|p| p.stroke(body, 1.0));
+    let blur = ((w / 3.0).round() as usize).clamp(1, MAX_SHADOW_BLUR);
+    // `Path::stroke` ignores dashes, so dash the shaft first.
+    let solid = Stroke {
+        dash: None,
+        ..body.clone()
+    };
+    let shaft = parts
+        .shaft
+        .as_ref()
+        .and_then(|p| match &body.dash {
+            Some(d) => p.dash(d, 1.0),
+            None => Some(p.clone()),
+        })
+        .and_then(|p| p.stroke(&solid, 1.0));
     let shapes: Vec<&Path> = shaft.iter().chain(parts.heads.iter()).collect();
     let Some(bounds) = shapes.iter().map(|p| p.bounds()).reduce(|a, b| {
         tiny_skia::Rect::from_ltrb(
@@ -485,24 +530,29 @@ fn draw_shadow(out: &mut PixmapMut<'_>, parts: &Parts, body: &Stroke, w: f64, sc
         )
         .unwrap_or(a)
     }) else {
-        return;
+        return Ok(());
     };
     let margin = (3 * blur + 2) as f32;
-    let l = (bounds.left() + offset - margin).floor().max(0.0);
-    let t = (bounds.top() + offset - margin).floor().max(0.0);
+    let l = (bounds.left() + offset - margin).floor().max(-margin);
+    let t = (bounds.top() + offset - margin).floor().max(-margin);
     let r = (bounds.right() + offset + margin)
         .ceil()
-        .min(out.width() as f32);
+        .min(out.width() as f32 + margin);
     let b = (bounds.bottom() + offset + margin)
         .ceil()
-        .min(out.height() as f32);
+        .min(out.height() as f32 + margin);
     if r <= l || b <= t {
-        return;
+        return Ok(());
     }
-    // Within the output, which the pipeline has already size-checked.
+    if f64::from(r - l) * f64::from(b - t) > MAX_SHADOW_PIXELS as f64 {
+        return Err(Error::bad_params(format!(
+            "an annotation shadow would need over {MAX_SHADOW_PIXELS} px; use a smaller scale"
+        )));
+    }
+    // Checked above, so the casts cannot truncate.
     let (bw, bh) = ((r - l) as u32, (b - t) as u32);
     let Some(mut buf) = Pixmap::new(bw, bh) else {
-        return;
+        return Ok(());
     };
     let shift = Transform::from_translate(offset - l, offset - t);
     let black = paint(Color::from_rgba8(0, 0, 0, 255));
@@ -529,6 +579,7 @@ fn draw_shadow(out: &mut PixmapMut<'_>, parts: &Parts, body: &Stroke, w: f64, sc
         Transform::identity(),
         None,
     );
+    Ok(())
 }
 
 /// One pass of a box blur of radius `r` over `data` (`w` by `h`) into `tmp`; outside is zero.
