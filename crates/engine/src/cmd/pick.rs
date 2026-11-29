@@ -346,11 +346,13 @@ fn get(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 }
 
 /// Moves the current color to `next` as one undoable edit, and returns the new state. An
-/// edit that changes nothing records nothing.
+/// edit that changes nothing records nothing. Whether the edit joins a drag (and so keeps
+/// "Was") is the Pick undo stack's answer, so a cleared, undone or redone stack starts fresh.
 fn apply(session: &mut Session, next: ModelColor, key: Option<&str>) -> Result<Value, CmdError> {
     let before = session.pick().clone();
     if next != before.current() {
-        let after = before.edited(next, key);
+        let joins = session.undo().joins(History::Pick, key);
+        let after = before.edited(next, joins);
         *session.pick_mut() = after.clone();
         session.record(Box::new(PickChange { before, after }));
     }

@@ -3,8 +3,10 @@
 //! The current color is a [`ModelColor`], so it keeps the edited model's own values and never
 //! drifts (a hue survives zero saturation). "Was" is the color before the current edit
 //! (docs/product.md, Pick editor): every Pick edit sets it to the color the edit started
-//! from, except that a run of edits sent with the same `coalesce` key (one slider drag) keeps
-//! the value from the start of the run. `pick.revert` restores it.
+//! from, except that an edit that joins the step on top of the Pick undo stack (one slider drag,
+//! see [`Undo::joins`](crate::history::Undo::joins)) keeps the value from the start of the
+//! drag. Clearing, undoing or redoing the Pick stack ends the drag, so the next edit sets a
+//! fresh "Was" even with the old key. `pick.revert` restores it.
 //!
 //! The `pick.*` commands in `cmd/pick.rs` are the only writers; each edit records a
 //! [`PickChange`] holding the state before and after, so `pick.undo` puts back the color, the
@@ -26,9 +28,6 @@ pub const DEFAULT_COLOR: [u8; 4] = [0x35, 0x84, 0xE4, 0xFF];
 pub struct PickState {
     current: ModelColor,
     was: ModelColor,
-    /// The `coalesce` key of the edit run in progress, if any. Cleared by undo and redo,
-    /// which end a run in the history too.
-    run_key: Option<String>,
 }
 
 impl Default for PickState {
@@ -38,7 +37,6 @@ impl Default for PickState {
         PickState {
             current: color,
             was: color,
-            run_key: None,
         }
     }
 }
@@ -59,14 +57,13 @@ impl PickState {
         self.current.color()
     }
 
-    /// The state after an edit to `next`, sent with the given `coalesce` key. "Was" moves to
-    /// the color the edit started from, unless the edit continues the run in progress.
-    pub(crate) fn edited(&self, next: ModelColor, key: Option<&str>) -> PickState {
-        let continues = key.is_some() && self.run_key.as_deref() == key;
+    /// The state after an edit to `next`. "Was" moves to the color the edit started from,
+    /// unless the edit `joins` the drag in progress, as the Pick undo stack says
+    /// ([`Undo::joins`](crate::history::Undo::joins)).
+    pub(crate) fn edited(&self, next: ModelColor, joins: bool) -> PickState {
         PickState {
             current: next,
-            was: if continues { self.was } else { self.current },
-            run_key: key.map(str::to_owned),
+            was: if joins { self.was } else { self.current },
         }
     }
 
@@ -76,7 +73,6 @@ impl PickState {
         PickState {
             current: self.was.to_model(self.current.model()),
             was: self.was,
-            run_key: None,
         }
     }
 
@@ -98,11 +94,6 @@ impl PickState {
             map.insert("was".into(), color_json(self.was.color()));
         }
         out
-    }
-
-    fn settled(mut self) -> PickState {
-        self.run_key = None;
-        self
     }
 }
 
@@ -140,12 +131,12 @@ pub(crate) struct PickChange {
 
 impl Change for PickChange {
     fn undo(&mut self, session: &mut Session) -> Result<(), CmdError> {
-        *session.pick_mut() = self.before.clone().settled();
+        *session.pick_mut() = self.before.clone();
         Ok(())
     }
 
     fn redo(&mut self, session: &mut Session) -> Result<(), CmdError> {
-        *session.pick_mut() = self.after.clone().settled();
+        *session.pick_mut() = self.after.clone();
         Ok(())
     }
 }
@@ -159,24 +150,25 @@ mod tests {
     }
 
     #[test]
-    fn was_follows_edits_and_holds_through_a_run() {
+    fn was_follows_edits_and_holds_through_a_drag() {
         let s = PickState::default();
         let start = s.current();
-        let a = s.edited(mc([1, 2, 3]), Some("drag"));
+        let a = s.edited(mc([1, 2, 3]), false);
         assert_eq!(a.was(), start);
-        let b = a.edited(mc([4, 5, 6]), Some("drag"));
-        assert_eq!(b.was(), start, "same key keeps the run's start");
-        let c = b.edited(mc([7, 8, 9]), Some("other"));
-        assert_eq!(c.was(), mc([4, 5, 6]), "a new key starts a new run");
-        let d = c.edited(mc([0, 0, 0]), None);
-        assert_eq!(d.was(), mc([7, 8, 9]));
-        let e = d.edited(mc([1, 1, 1]), None);
-        assert_eq!(e.was(), mc([0, 0, 0]), "no key never continues a run");
+        let b = a.edited(mc([4, 5, 6]), true);
+        assert_eq!(b.was(), start, "joining the drag keeps its start");
+        let c = b.edited(mc([7, 8, 9]), false);
+        assert_eq!(
+            c.was(),
+            mc([4, 5, 6]),
+            "a new step starts from the current color"
+        );
     }
 
     #[test]
     fn revert_restores_was_in_the_current_model_and_is_idempotent() {
-        let s = PickState::default().edited(ModelColor::from_color(Model::Hsl, Color::BLACK), None);
+        let s =
+            PickState::default().edited(ModelColor::from_color(Model::Hsl, Color::BLACK), false);
         let r = s.reverted();
         assert_eq!(r.current().model(), Model::Hsl);
         assert_eq!(r.color().to_rgba8(), DEFAULT_COLOR);

@@ -8,6 +8,7 @@
 //! - **Coalescing.** If the params hold a string `coalesce` key equal to the key of the step on
 //!   top of the stack, and nothing was undone or redone since that step was committed, the new
 //!   changes join that step. A drag that sends 100 moves with the same key is one undo step.
+//!   [`Undo::joins`] answers the same question before the commit.
 //! - **Redo** is cleared by every new step.
 //! - **Cap.** Each stack keeps at most [`Undo::cap`] steps and drops the oldest.
 //! - **Failure.** If `run` fails or panics, the changes it recorded are undone, newest first,
@@ -125,6 +126,21 @@ impl Undo {
         self.stack(target).map_or(0, |s| s.redo.len())
     }
 
+    /// Whether a change committed now on `target` with the `coalesce` key `key` would join the
+    /// step on top of the stack: the key matches that step's key, and nothing was undone,
+    /// redone or cleared since it was committed. Always false with no key, on an empty stack
+    /// and for `History::None`. Commands that keep their own "start of the drag" state (Pick's
+    /// "Was") ask this instead of comparing keys themselves.
+    pub fn joins(&self, target: History, key: Option<&str>) -> bool {
+        let Some(stack) = self.stack(target) else {
+            return false;
+        };
+        match (key, stack.undo.back()) {
+            (Some(k), Some(top)) => stack.open && top.key.as_deref() == Some(k),
+            _ => false,
+        }
+    }
+
     /// Forgets every step on `target` (a new document, say).
     pub fn clear(&mut self, target: History) {
         if let Some(stack) = self.stack_mut(target) {
@@ -150,6 +166,7 @@ impl Undo {
 
     fn commit(&mut self, target: History, key: Option<String>, changes: Vec<Box<dyn Change>>) {
         let cap = self.cap;
+        let joins = self.joins(target, key.as_deref());
         let Some(stack) = self.stack_mut(target) else {
             return;
         };
@@ -157,9 +174,7 @@ impl Undo {
             return;
         }
         stack.redo.clear();
-        if let (true, Some(k), Some(top)) = (stack.open, &key, stack.undo.back_mut())
-            && top.key.as_ref() == Some(k)
-        {
+        if joins && let Some(top) = stack.undo.back_mut() {
             top.changes.extend(changes);
             return;
         }
@@ -837,6 +852,39 @@ mod tests {
         assert_eq!(s.execute("test.undo", json!({})).unwrap(), json!(true));
         assert_eq!(value(), 0);
         assert_eq!(s.undo().redo_len(History::Doc), 1);
+    }
+
+    #[test]
+    fn joins_says_whether_the_next_step_coalesces() {
+        let mut s = session();
+        let joins = |s: &Session, k: Option<&str>| s.undo().joins(History::Doc, k);
+        assert!(!joins(&s, Some("a")), "an empty stack joins nothing");
+        drag_to(&mut s, 1, "a");
+        assert!(joins(&s, Some("a")));
+        assert!(!joins(&s, Some("b")), "another key starts a new step");
+        assert!(!joins(&s, None), "no key never joins");
+        assert!(
+            !s.undo().joins(History::Palette, Some("a")),
+            "stacks are separate"
+        );
+        assert!(!s.undo().joins(History::None, Some("a")));
+
+        undo(&mut s, History::Doc).unwrap();
+        redo(&mut s, History::Doc).unwrap();
+        assert!(!joins(&s, Some("a")), "redo closes the step");
+        drag_to(&mut s, 2, "a");
+        assert!(joins(&s, Some("a")));
+        undo(&mut s, History::Doc).unwrap();
+        assert!(!joins(&s, Some("a")), "undo closes the step");
+
+        drag_to(&mut s, 3, "a");
+        assert!(joins(&s, Some("a")));
+        s.undo_mut().clear(History::Doc);
+        assert!(!joins(&s, Some("a")), "clear forgets the step");
+        drag_to(&mut s, 4, "a");
+        assert!(joins(&s, Some("a")));
+        set_to(&mut s, 5);
+        assert!(!joins(&s, Some("a")), "a keyless step sits on top");
     }
 
     #[test]
