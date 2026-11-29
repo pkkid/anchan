@@ -686,8 +686,8 @@ impl PickedColors {
     /// Applies the live ops (inverted for undo, newest first) and marks the ones whose
     /// color or palette is gone as no longer live.
     fn replay(&mut self, session: &mut Session, undo: bool) -> Result<()> {
-        let (ops, live) = (&self.ops, &mut self.live);
-        session.config_mut().edit_section(SECTION, |map| {
+        let (ops, live) = (&self.ops, &self.live);
+        let gone = session.config_mut().edit_section(SECTION, |map| {
             let mut store = Store::parse_strict(map)?;
             let mut order: Vec<usize> = (0..ops.len()).filter(|&i| live[i]).collect();
             if undo {
@@ -706,11 +706,13 @@ impl PickedColors {
                 }
             }
             store.write_into(map)?;
-            for i in gone {
-                live[i] = false;
-            }
-            Ok(())
-        })
+            Ok(gone)
+        })?;
+        // Only once the write has gone through, so a failed replay can be retried as it was.
+        for i in gone {
+            self.live[i] = false;
+        }
+        Ok(())
     }
 }
 
