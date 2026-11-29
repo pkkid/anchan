@@ -5,8 +5,10 @@
 #[path = "platform-linux/clipboard.rs"]
 mod clipboard;
 
+#[cfg(unix)]
 #[path = "platform-linux/screenshot.rs"]
 mod screenshot;
 
+#[cfg(unix)]
 #[path = "platform-linux/pick_color.rs"]
 mod pick_color;
