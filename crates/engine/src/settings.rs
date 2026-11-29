@@ -294,9 +294,7 @@ impl KeySpec {
             Kind::Color => {
                 let want = || bad("a color, such as #3584e4 or rgb(53, 132, 228)".into());
                 let text = value.as_str().ok_or_else(want)?;
-                if text.chars().count() > MAX_TEXT_CHARS {
-                    return Err(want());
-                }
+                // The parser refuses text over its own size limit.
                 let parsed = shade_color::parse(text).map_err(|_| want())?;
                 Ok(json!(Format::Hex.write(parsed.color)))
             }
@@ -434,6 +432,19 @@ impl<'a> SettingsMut<'a> {
                 insert(&mut next, spec.key, new)?;
             }
             *section = next;
+            Ok(previous)
+        })
+    }
+
+    /// Stores `next(current)` for `key` and saves, reading the current value from the file in
+    /// the same edit, so a change another process made meanwhile is what `next` sees. Returns
+    /// the value it replaced. Fails like [`SettingsMut::set`] when `next` gives a bad value.
+    pub fn update(&mut self, key: &str, next: impl FnOnce(&Value) -> Value) -> Result<Value> {
+        let spec = spec(key)?;
+        self.config.edit_section(SECTION, |section| {
+            let previous = current(Some(section), spec);
+            let new = spec.check(&next(&previous))?;
+            insert(section, spec.key, new)?;
             Ok(previous)
         })
     }

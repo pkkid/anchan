@@ -286,7 +286,10 @@ Behaviour:
 - `ruler.rotate` (R) swaps horizontal and vertical and keeps the length.
 - `ruler.length.set` calls sent with the same `coalesce` key in a row (one resize drag) are one
   change: each is saved, and `previous` is the length from before the drag. Any other ruler
-  command ends the drag.
+  change ends the drag, and so does a length set some other way (`settings.set`, another
+  process) between two steps.
+- `ruler.rotate` and the flips read the current value from `shade.json` in the same save, so
+  they act on what another process saved meanwhile.
 - `ruler.style.set` changes only the fields given, all or none: a bad value is `bad_params` and
   changes nothing. It does not change `ruler.preset`.
 - `ruler.preset.apply` sets every style field (background, foreground, opacity, thickness and

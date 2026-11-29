@@ -360,6 +360,63 @@ fn a_resize_drag_is_one_change_and_each_step_is_saved() {
 }
 
 #[test]
+fn rotate_and_flips_read_what_another_session_saved() {
+    let disk = Disk::new();
+    let mut one = disk.open();
+    let mut two = disk.open();
+    // Both sessions read the file before either changed it, as two `shade run` calls might.
+    run(&mut one, "ruler.rotate", json!({}));
+    let v = run(&mut two, "ruler.rotate", json!({}));
+    assert_eq!(v["previous"], json!({"orientation": "vertical"}));
+    assert_eq!(v["ruler"]["orientation"], "horizontal");
+    run(&mut one, "ruler.lock.set", json!({}));
+    let v = run(&mut two, "ruler.lock.set", json!({}));
+    assert_eq!(v["ruler"]["lock"], false);
+    run(&mut one, "ruler.readout.set", json!({}));
+    let v = run(&mut two, "ruler.readout.set", json!({}));
+    assert_eq!(v["ruler"]["readout"], true);
+    assert_eq!(ruler(&mut disk.open())["orientation"], "horizontal");
+}
+
+#[test]
+fn a_length_set_elsewhere_during_a_drag_starts_a_new_change() {
+    let mut s = Session::new().unwrap();
+    run(
+        &mut s,
+        "ruler.length.set",
+        json!({"px": 610, "coalesce": "end"}),
+    );
+    run(
+        &mut s,
+        "settings.set",
+        json!({"key": "ruler.length", "value": 700}),
+    );
+    let v = run(
+        &mut s,
+        "ruler.length.set",
+        json!({"px": 710, "coalesce": "end"}),
+    );
+    assert_eq!(v["previous"], json!({"length": 700}));
+    let v = run(
+        &mut s,
+        "ruler.length.set",
+        json!({"px": 720, "coalesce": "end"}),
+    );
+    assert_eq!(v["previous"], json!({"length": 700}));
+    // A rejected style change does not end the drag.
+    assert_eq!(
+        fails(&mut s, "ruler.style.set", json!({"opacity": 500})),
+        ErrorCode::BadParams
+    );
+    let v = run(
+        &mut s,
+        "ruler.length.set",
+        json!({"px": 730, "coalesce": "end"}),
+    );
+    assert_eq!(v["previous"], json!({"length": 700}));
+}
+
+#[test]
 fn lock_and_readout_flip_when_on_is_left_out() {
     let mut s = Session::new().unwrap();
     for (id, field, start) in [

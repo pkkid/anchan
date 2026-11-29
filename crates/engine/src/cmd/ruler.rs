@@ -200,8 +200,22 @@ struct OnParams {
 
 /// Sets ruler fields in one save and returns `{ ruler, previous }`. Ends any length drag.
 fn change(session: &mut Session, fields: Vec<(&str, Value)>) -> Result<Value, CmdError> {
+    let (out, _) = commit(session, fields)?;
     session.ruler_mut().end();
-    commit(session, fields).map(|(out, _)| out)
+    Ok(out)
+}
+
+/// Sets one ruler field to `next(current)`, reading the current value in the same save, and
+/// returns `{ ruler, previous }`. Ends any length drag.
+fn flip(
+    session: &mut Session,
+    field: &str,
+    next: impl FnOnce(&Value) -> Value,
+) -> Result<Value, CmdError> {
+    let previous = session.settings_mut().update(&ruler::key(field), next)?;
+    session.ruler_mut().end();
+    let state = ruler::state(&session.settings())?;
+    Ok(json!({ "ruler": state, "previous": { field: previous } }))
 }
 
 /// Sets ruler fields in one save. Returns `{ ruler, previous }` and the replaced values.
@@ -221,17 +235,12 @@ fn commit(session: &mut Session, fields: Vec<(&str, Value)>) -> Result<(Value, V
     Ok((json!({ "ruler": state, "previous": previous }), replaced))
 }
 
-/// The current value of a ruler field.
-fn get(session: &Session, field: &str) -> Result<Value, CmdError> {
-    session.settings().get(&ruler::key(field))
-}
-
 /// Swaps horizontal and vertical. The length stays.
 fn rotate(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let NoParams {} = parse(params)?;
-    let now = get(session, "orientation")?;
-    let next = ruler::rotated(now.as_str().unwrap_or("horizontal"));
-    change(session, vec![("orientation", json!(next))])
+    flip(session, "orientation", |now| {
+        json!(ruler::rotated(now.as_str().unwrap_or("horizontal")))
+    })
 }
 
 fn orientation_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
@@ -244,7 +253,10 @@ fn length_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> 
     let p: LengthParams = parse(params)?;
     let (mut out, replaced) = commit(session, vec![("length", json!(p.px))])?;
     let replaced = replaced.into_iter().next().unwrap_or(Value::Null);
-    let previous = session.ruler_mut().previous(p.coalesce.as_deref(), replaced);
+    let saved = out["ruler"]["length"].clone();
+    let previous = session
+        .ruler_mut()
+        .previous(p.coalesce.as_deref(), replaced, saved);
     out["previous"] = json!({ "length": previous });
     Ok(out)
 }
@@ -283,11 +295,10 @@ fn preset_apply(session: &mut Session, params: &Value) -> Result<Value, CmdError
 /// Sets a bool field, or flips it when `on` is left out.
 fn toggle(session: &mut Session, params: &Value, field: &'static str) -> Result<Value, CmdError> {
     let OnParams { on } = parse(params)?;
-    let on = match on {
-        Some(on) => on,
-        None => !get(session, field)?.as_bool().unwrap_or(false),
-    };
-    change(session, vec![(field, json!(on))])
+    match on {
+        Some(on) => change(session, vec![(field, json!(on))]),
+        None => flip(session, field, |now| json!(!now.as_bool().unwrap_or(false))),
+    }
 }
 
 fn lock_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {

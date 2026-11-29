@@ -146,17 +146,23 @@ impl Style {
 /// row are one change, so their `previous` is the length from before the drag.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RulerDrag {
-    current: Option<(String, Value)>,
+    /// The drag's `coalesce` key, the length before it, and the length it last saved.
+    current: Option<(String, Value, Value)>,
 }
 
 impl RulerDrag {
-    /// Called for each `ruler.length.set` with its `coalesce` key and the length it replaces.
-    /// Returns the length from before the change (or the whole drag, when it joins one).
-    pub fn previous(&mut self, key: Option<&str>, replaced: Value) -> Value {
-        match (key, &self.current) {
-            (Some(key), Some((open, start))) if open == key => start.clone(),
+    /// Called after each saved `ruler.length.set` with its `coalesce` key, the length it
+    /// replaced and the length it saved. Returns the length from before the change (or the
+    /// whole drag, when it joins one). A step joins only when nothing else changed the length
+    /// since the last one, such as `settings.set` or another process.
+    pub fn previous(&mut self, key: Option<&str>, replaced: Value, saved: Value) -> Value {
+        match (key, &mut self.current) {
+            (Some(key), Some((open, start, last))) if open == key && *last == replaced => {
+                *last = saved;
+                start.clone()
+            }
             (Some(key), _) => {
-                self.current = Some((key.to_owned(), replaced.clone()));
+                self.current = Some((key.to_owned(), replaced.clone(), saved));
                 replaced
             }
             (None, _) => {
@@ -237,14 +243,20 @@ mod tests {
     #[test]
     fn a_drag_keeps_its_start_until_the_key_changes() {
         let mut d = RulerDrag::default();
-        assert_eq!(d.previous(Some("a"), json!(600)), 600);
-        assert_eq!(d.previous(Some("a"), json!(610)), 600);
-        assert_eq!(d.previous(Some("a"), json!(620)), 600);
-        assert_eq!(d.previous(Some("b"), json!(630)), 630);
-        assert_eq!(d.previous(Some("b"), json!(640)), 630);
-        assert_eq!(d.previous(None, json!(650)), 650);
-        assert_eq!(d.previous(Some("b"), json!(660)), 660);
+        let mut step = |key: Option<&str>, from: i64, to: i64| -> Value {
+            d.previous(key, json!(from), json!(to))
+        };
+        assert_eq!(step(Some("a"), 600, 610), 600);
+        assert_eq!(step(Some("a"), 610, 620), 600);
+        assert_eq!(step(Some("a"), 620, 630), 600);
+        assert_eq!(step(Some("b"), 630, 640), 630);
+        assert_eq!(step(Some("b"), 640, 650), 630);
+        assert_eq!(step(None, 650, 660), 650);
+        assert_eq!(step(Some("b"), 660, 670), 660);
+        // Something else set the length to 700 between two steps: a new change starts.
+        assert_eq!(step(Some("b"), 700, 710), 700);
+        assert_eq!(step(Some("b"), 710, 720), 700);
         d.end();
-        assert_eq!(d.previous(Some("b"), json!(670)), 670);
+        assert_eq!(d.previous(Some("b"), json!(720), json!(730)), 720);
     }
 }
