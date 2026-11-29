@@ -130,6 +130,11 @@ impl Allow {
                     "licence" => {
                         let id = field("id")?;
                         check_not_copyleft(&id)?;
+                        if normalise(&id).eq_ignore_ascii_case("MPL-2.0") {
+                            return Err(format!(
+                                "{ALLOW_FILE}: MPL-2.0 is allowed per crate only, in [[crate-licence]]"
+                            ));
+                        }
                         allow.licences.insert(normalise(&id));
                     }
                     "crate-licence" => {
@@ -298,9 +303,7 @@ pub fn check(tree: &Tree, allow: &Allow) -> Report {
         {
             report.problems.push(format!("licence: {label}: {why}"));
         }
-        let Some(why) = native_reason(p) else {
-            continue;
-        };
+        let native = native_reason(p);
         let from: Vec<&str> = owners
             .get(id.as_str())
             .map(|s| s.iter().copied().collect())
@@ -311,12 +314,19 @@ pub fn check(tree: &Tree, allow: &Allow) -> Report {
             .enumerate()
             .filter(|(_, r)| matches(&r.krate, &p.name))
             .collect();
-        if rules.is_empty() {
-            report.problems.push(format!(
-                "native: {label} ({why}) is not on the [[native]] allow-list"
-            ));
-            continue;
-        }
+        // A matching entry scopes its crates even when they look pure Rust (most of the
+        // objc2 family has no `links` key), so the platform-only rule always holds.
+        let why = match (&native, rules.is_empty()) {
+            (None, true) => continue,
+            (Some(why), true) => {
+                report.problems.push(format!(
+                    "native: {label} ({why}) is not on the [[native]] allow-list"
+                ));
+                continue;
+            }
+            (Some(why), false) => why.clone(),
+            (None, false) => "on the [[native]] list".to_string(),
+        };
         let outside: Vec<&str> = from
             .iter()
             .copied()
@@ -690,6 +700,30 @@ mod tests {
     }
 
     #[test]
+    fn objc2_crates_without_links_are_still_scoped() {
+        let bad = meta(&[
+            ("shade-ui", MIT, None, &[("objc2-foundation", "")]),
+            ("objc2-foundation", MIT, None, &[]),
+        ]);
+        let p = problems(bad);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(
+            p[0].contains("objc2-foundation") && p[0].contains("shade-ui"),
+            "{p:?}"
+        );
+        let ok = meta(&[
+            (
+                "shade-platform-macos",
+                MIT,
+                None,
+                &[("objc2-foundation", "")],
+            ),
+            ("objc2-foundation", MIT, None, &[]),
+        ]);
+        assert_eq!(problems(ok), Vec::<String>::new());
+    }
+
+    #[test]
     fn allow_file_rejects_copyleft_and_missing_reasons() {
         assert!(Allow::parse("[[licence]]\nid = \"LGPL-2.1\"\nreason = \"x\"\n").is_err());
         assert!(Allow::parse("[[licence]]\nid = \"GPL-3.0-or-later\"\nreason = \"x\"\n").is_err());
@@ -697,6 +731,9 @@ mod tests {
         assert!(Allow::parse("[[native]]\ncrate = \"x\"\nreason = \" \"\n").is_err());
         assert!(Allow::parse("[[other]]\ncrate = \"x\"\nreason = \"y\"\n").is_err());
         assert!(Allow::parse("[[licence]]\nid = \"MIT\"\nreason = \"y\"\n").is_ok());
+        assert!(Allow::parse("[[licence]]\nid = \"MPL-2.0\"\nreason = \"y\"\n").is_err());
+        let mpl = "[[crate-licence]]\ncrate = \"m\"\nid = \"MPL-2.0\"\nreason = \"y\"\n";
+        assert!(Allow::parse(mpl).is_ok());
     }
 
     #[test]

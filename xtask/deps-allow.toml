@@ -48,6 +48,7 @@ reason = "Older name of the Unicode data licence. Permissive."
 # Crates that count as native (a `links` key, a `-sys` name, or a cc/cmake/bindgen/pkg-config
 # build dependency) but are allowed. `crate` may end in `*`. `under` lists the workspace crates
 # that may pull it in, directly or through third-party crates; leave it out to allow anywhere.
+# An entry scopes every crate it matches, even ones that look pure Rust (most of objc2).
 
 [[native]]
 crate = "windows-sys"
