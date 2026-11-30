@@ -1,8 +1,12 @@
 //! The wire: request lines, envelope lines, and lines that must be refused.
 
+use std::thread;
+use std::time::{Duration, Instant};
+
 use serde_json::json;
-use shade_control::{Client, MAX_LINE_BYTES, token};
+use shade_control::{Client, ControlInstance, MAX_LINE_BYTES, Server, TokenFile, token};
 use shade_fs::testing::TempDir;
+use shade_platform::{Instance, Role};
 
 use super::{Primary, code, local, parse};
 
@@ -181,4 +185,60 @@ fn a_full_server_still_answers_pings_so_it_is_not_taken_for_stale() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(ok);
+}
+
+#[test]
+fn dropping_the_server_waits_for_an_answer_already_in_flight() {
+    // A headless primary answers `pick.loupe.commit`, sees the loupe closed and exits at once.
+    // Its answer must reach the socket before the server is gone (issue #171).
+    let (server, requests) = Server::bind(token::generate().unwrap()).unwrap();
+    let file = TokenFile {
+        port: server.port(),
+        token: server.token().to_owned(),
+        pid: std::process::id(),
+    };
+    let client = thread::spawn(move || {
+        Client::connect_to(&file)
+            .unwrap()
+            .request("app.version", &json!({}))
+    });
+    let incoming = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    // The primary hands the answer back, but the connection thread is slow to write it.
+    let late = Duration::from_millis(300);
+    let replier = thread::spawn(move || {
+        thread::sleep(late);
+        incoming.reply(json!({"ok": true, "result": {"late": true}}).to_string());
+    });
+    let started = Instant::now();
+    drop(server);
+    assert!(
+        started.elapsed() >= late,
+        "drop did not wait for the answer"
+    );
+    replier.join().unwrap();
+    let answer = client.join().unwrap().unwrap();
+    assert_eq!(parse(&answer)["result"]["late"], true, "{answer}");
+}
+
+#[test]
+fn a_primary_that_stops_does_not_wait_on_requests_it_never_took() {
+    let dir = TempDir::new("M2.19-fix-untaken").unwrap();
+    let mut instance = ControlInstance::new(dir.path());
+    assert_eq!(instance.acquire().unwrap(), Role::Primary);
+    let data_dir = dir.path().to_owned();
+    let client = thread::spawn(move || {
+        Client::connect(&data_dir)
+            .unwrap()
+            .request("app.version", &json!({}))
+    });
+    // Let the request reach the queue, then stop without taking it.
+    thread::sleep(Duration::from_millis(200));
+    let started = Instant::now();
+    drop(instance);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "drop waited on it"
+    );
+    let answer = client.join().unwrap().unwrap();
+    assert_eq!(code(&answer).as_deref(), Some("io"), "{answer}");
 }

@@ -30,8 +30,11 @@ pub struct ControlInstance {
 enum State {
     Unclaimed,
     Primary {
-        server: Server,
+        // Dropped first (fields drop in order): queued requests no one will run are dropped,
+        // so their connections answer "shutting down" at once and `Server::drop`, which waits
+        // for in-flight answers, does not wait on them.
         requests: Receiver<Incoming>,
+        server: Server,
     },
     Secondary {
         target: TokenFile,
