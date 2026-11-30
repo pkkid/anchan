@@ -36,6 +36,11 @@ ownership stays the single-instance authority.
     ping (so a busy primary is never taken for a stale one) or `io` for anything else, then
     it is closed. Past 16 such extra connections, new ones are dropped unanswered.
 - Idle connections close after 60 s.
+- **Shutdown:** dropping the `Server` stops accepting, then waits up to 5 s for every request
+  a connection has registered (right after reading its line) to get its answer written, so a
+  primary that exits right after a command (the headless one after `pick.loupe.commit` or
+  `app.quit`) still delivers that answer.
+  Requests still queued that the primary never took are answered `io` at once.
 
 ## Single instance
 

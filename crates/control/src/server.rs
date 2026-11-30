@@ -3,11 +3,11 @@
 
 use std::io::{BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use shade_core::{Error, ErrorCode, Result};
@@ -29,14 +29,66 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a connection over the limit has to send its one line.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// A running control server. Dropping it stops accepting connections; ones already open end
-/// at their next request, which then fails with `io`.
+/// How long dropping a [`Server`] waits for answers it already has to reach their sockets.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A running control server. Dropping it stops accepting connections and waits (up to a few
+/// seconds) for every request a connection has registered (right after reading its line, and
+/// before handing it to the primary) to get its answer line written, so a primary
+/// that exits right after answering, as the headless one does after `pick.loupe.commit` or
+/// `app.quit`, still delivers that answer. Connections end at their next request, which then
+/// fails with `io`.
 #[derive(Debug)]
 pub struct Server {
     port: u16,
     token: String,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
+    in_flight: Arc<InFlight>,
+}
+
+/// Request lines read but not yet answered on their socket, and a way to wait for none.
+#[derive(Debug, Default)]
+struct InFlight {
+    count: Mutex<usize>,
+    idle: Condvar,
+}
+
+impl InFlight {
+    /// Counts one request until the returned guard drops.
+    fn start(self: &Arc<Self>) -> InFlightGuard {
+        *self.count.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        InFlightGuard(Arc::clone(self))
+    }
+
+    /// Waits until no request is in flight, or `timeout` passes.
+    fn wait_idle(&self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        let mut count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        while *count > 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            count = self
+                .idle
+                .wait_timeout(count, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+}
+
+struct InFlightGuard(Arc<InFlight>);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        let mut count = self.0.count.lock().unwrap_or_else(PoisonError::into_inner);
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            self.0.idle.notify_all();
+        }
+    }
 }
 
 impl Server {
@@ -60,7 +112,9 @@ impl Server {
             requests: tx,
             active: Arc::new(AtomicUsize::new(0)),
             busy: Arc::new(AtomicUsize::new(0)),
+            in_flight: Arc::new(InFlight::default()),
         };
+        let in_flight = Arc::clone(&shared.in_flight);
         let accept = {
             let stop = Arc::clone(&stop);
             thread::Builder::new()
@@ -78,6 +132,7 @@ impl Server {
             token,
             stop,
             accept: Some(accept),
+            in_flight,
         };
         Ok((server, rx))
     }
@@ -91,6 +146,16 @@ impl Server {
     pub fn token(&self) -> &str {
         &self.token
     }
+
+    /// Requests read and not yet answered on their socket.
+    #[cfg(test)]
+    pub(crate) fn in_flight(&self) -> usize {
+        *self
+            .in_flight
+            .count
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Drop for Server {
@@ -102,6 +167,9 @@ impl Drop for Server {
         if let Some(handle) = self.accept.take() {
             let _ = handle.join();
         }
+        // Answers already handed back by the primary are written by connection threads; do
+        // not let the process exit under them.
+        self.in_flight.wait_idle(DRAIN_TIMEOUT);
     }
 }
 
@@ -112,6 +180,7 @@ struct Shared {
     requests: Sender<Incoming>,
     active: Arc<AtomicUsize>,
     busy: Arc<AtomicUsize>,
+    in_flight: Arc<InFlight>,
 }
 
 fn accept_loop(listener: &TcpListener, stop: &AtomicBool, shared: &Shared) {
@@ -160,7 +229,10 @@ fn serve(stream: TcpStream, shared: &Shared, busy: bool) {
     let mut reader = BufReader::new(read_half);
     let mut writer = stream;
     loop {
-        let reply = match read_line(&mut reader, MAX_LINE_BYTES) {
+        let line = read_line(&mut reader, MAX_LINE_BYTES);
+        // From here until its answer is written, this request holds up `Server::drop`.
+        let _in_flight = shared.in_flight.start();
+        let reply = match line {
             Ok(Line::Eof) | Err(_) => return,
             Ok(Line::TooLong) => error_line(Error::bad_params(format!(
                 "request line is longer than {MAX_LINE_BYTES} bytes"

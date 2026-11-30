@@ -30,8 +30,11 @@ pub struct ControlInstance {
 enum State {
     Unclaimed,
     Primary {
-        server: Server,
+        // Dropped first (fields drop in order): queued requests no one will run are dropped,
+        // so their connections answer "shutting down" at once and `Server::drop`, which waits
+        // for in-flight answers, does not wait on them.
         requests: Receiver<Incoming>,
+        server: Server,
     },
     Secondary {
         target: TokenFile,
@@ -147,5 +150,42 @@ impl Instance for ControlInstance {
             State::Primary { requests, .. } => requests.try_iter().collect(),
             _ => Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use serde_json::json;
+    use shade_fs::testing::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn a_primary_that_stops_does_not_wait_on_requests_it_never_took() {
+        let dir = TempDir::new("M2.19-fix-untaken").unwrap();
+        let mut instance = ControlInstance::new(dir.path());
+        assert_eq!(instance.acquire().unwrap(), Role::Primary);
+        let data_dir = dir.path().to_owned();
+        let client = std::thread::spawn(move || {
+            Client::connect(&data_dir)
+                .unwrap()
+                .request("app.version", &json!({}))
+        });
+        // Wait until the server holds the request, then stop without taking it.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !matches!(&instance.state, State::Primary { server, .. } if server.in_flight() == 1) {
+            assert!(Instant::now() < deadline, "the request never arrived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let started = Instant::now();
+        drop(instance);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "drop waited on it"
+        );
+        let answer: Value = serde_json::from_str(&client.join().unwrap().unwrap()).unwrap();
+        assert_eq!(answer["error"]["code"], "io", "{answer}");
     }
 }
