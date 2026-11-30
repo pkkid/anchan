@@ -65,6 +65,18 @@ pub trait Screen {
     /// The inspector content of tab `tab` (an index into [`Screen::tabs`]).
     fn inspector(&mut self, ui: &mut Ui, cx: &mut Cx, tab: usize);
 
+    /// The window's close button (or the compositor) asked to close it. Returns true to close
+    /// now; false keeps it open, for a screen that asks first and closes later through
+    /// [`Screen::take_close`].
+    fn close_requested(&mut self, _cx: &mut Cx) -> bool {
+        true
+    }
+
+    /// Whether a close this screen held back may go ahead now. Polled every frame; true once.
+    fn take_close(&mut self) -> bool {
+        false
+    }
+
     /// The palette tray. `compact` is the narrow layout: the active palette only.
     fn tray(&mut self, ui: &mut Ui, cx: &mut Cx, compact: bool) {
         crate::palette_tray::show(ui, cx, compact, self.tool());

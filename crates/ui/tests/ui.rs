@@ -44,3 +44,6 @@ mod mini;
 
 #[path = "ui/snap_frame.rs"]
 mod snap_frame;
+
+#[path = "ui/snap_output.rs"]
+mod snap_output;

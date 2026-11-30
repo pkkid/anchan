@@ -40,8 +40,8 @@ draw with `cx.tokens`.
 | `snap/looks.rs` | `looks::show(ui, cx)` | The inspector's scroll area, Frame tab: the Looks, on top |
 | `snap/frame.rs` | `frame::show(ui, cx)` | The Frame tab, under `looks` |
 | `snap/layers.rs` | `layers::show(ui, cx)` | The inspector's scroll area, Layers tab |
-| `snap/export.rs` | `export::header(ui, cx, &mut state)` | The header's end (right to left) with an image: the Copy split button |
-| `snap/close.rs` | `close::show(ui, cx, &mut state)` | The stage, every frame: the "Keep this screenshot?" dialog while `state.asking` |
+| `snap/export.rs` | `export::header(ui, cx, &mut state)` | The header's end (right to left) with an image: the Copy split button and its Export popover; `SaveAs`, the Save as flow |
+| `snap/close.rs` | `close::show(ui, cx, &mut state)` | The stage, every frame: the "Keep this screenshot?" dialog while `state.asking`; `close::request` answers the window's close per `snap.close_behaviour` (via `Screen::close_requested`) |
 | `ruler/mod.rs` | `ruler::show(ui, rect, cx)` | The whole ruler window; keys in `ruler`. `show_in` takes whether the compositor sizes the window, for tests |
 | `ruler/draw.rs` | `draw::paint(painter, rect, style, pointer, tokens)` | The background, ticks and numbers from `shade_measure` in `ruler.foreground`, and the cursor readout in the accent color |
 | `ruler/menu.rs` | `menu::show(response, cx)`, `menu::body(ui, cx, fresh)` | The right-click menu: orientation radios, Background (preset swatches, + for settings), Opacity and Length submenus, Keep on Top… (its tooltip names GNOME's window menu), Lock Position, Show Cursor Readout, Settings… and Close, each a `ruler.*` command. It is the ui-kit popover in its own undecorated transparent viewport, since a popup cannot leave the 40 px ruler window |

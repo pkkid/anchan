@@ -150,6 +150,22 @@ impl ShadeApp {
         }
     }
 
+    /// Asks the main window's screen before closing it: Snap may keep it open to ask about
+    /// unsaved work, then close it later (see [`Screen::take_close`]).
+    pub fn close_main(&mut self) {
+        let Some(tool) = self.main else {
+            return;
+        };
+        let screen: &mut dyn Screen = match tool {
+            Tool::Snap => &mut self.snap,
+            _ => &mut self.pick,
+        };
+        let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
+        if screen.close_requested(&mut cx) {
+            self.main = None;
+        }
+    }
+
     fn any_open(&self) -> bool {
         [Window::Main, Window::Mini, Window::Ruler, Window::Loupe]
             .into_iter()
@@ -168,7 +184,7 @@ impl ShadeApp {
         match tool {
             Tool::Snap | Tool::Pick => {
                 if self.main == Some(tool) {
-                    self.main = None;
+                    self.close_main();
                 }
             }
             Tool::PickMini => self.mini = false,
@@ -233,7 +249,7 @@ impl ShadeApp {
         self.apply_requests(&ctx);
 
         if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
-            self.close(Window::Main);
+            self.close_main();
             if self.any_open() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
@@ -312,8 +328,11 @@ impl ShadeApp {
         if out.toggle_maximize {
             toggle_maximized(ctx);
         }
+        if screen.take_close() {
+            self.main = None;
+        }
         match out.window {
-            Some(WindowButton::Close) => self.close(Window::Main),
+            Some(WindowButton::Close) => self.close_main(),
             Some(WindowButton::Minimize) => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
             Some(WindowButton::Maximize) => toggle_maximized(ctx),
             None => {}
