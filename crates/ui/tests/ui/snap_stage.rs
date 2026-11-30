@@ -715,6 +715,16 @@ fn a_click_on_the_stage_shows_the_shape_in_style_or_highlights_its_layer() {
         "the rectangle's own style rows show"
     );
 
+    // Already selected: a click on it still brings Style back from Frame.
+    ui.click("Frame").unwrap();
+    assert!(ui.has("Frame tab"));
+    click_at(&mut ui, 180.0, 115.0);
+    assert_eq!(selection(&app), json!([rect]));
+    assert!(
+        ui.has("Style tab"),
+        "a click on the selected shape opens Style"
+    );
+
     // Layers open: it stays, and the clicked shape's row is the highlighted one.
     ui.click("Layers").unwrap();
     click_at(&mut ui, 40.0, 25.0);
