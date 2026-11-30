@@ -32,3 +32,6 @@ mod snap_style;
 
 #[path = "ui/formats.rs"]
 mod formats;
+
+#[path = "ui/ruler_menu.rs"]
+mod ruler_menu;
