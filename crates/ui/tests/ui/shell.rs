@@ -212,7 +212,7 @@ fn closing_one_of_two_windows_keeps_running() {
         .run("app.open", json!({ "tool": "pick-mini" }));
     ui.run().unwrap();
     assert!(app.borrow().is_open(Window::Mini));
-    assert!(ui.has("Mini picker: Adjust"));
+    assert!(ui.has(shade_ui::mini::PIN_NAME), "the mini picker is drawn");
 
     app.borrow_mut().close(Window::Main);
     ui.run().unwrap();

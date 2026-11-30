@@ -86,7 +86,13 @@ This file holds the rules behind them.
     - the active palette strip.
   - **Palettes tab:** search and new; the active palette expanded as a grid; the other palettes
     as cards with a color strip; Import and Export at the bottom.
-  - Right-click anywhere opens the context menu. Right-click on a swatch opens the swatch menu.
+  - Right-click anywhere, or the header's menu button, opens the context menu. Right-click on
+    a palette color opens the swatch menu (Use Color, Rename…, Move to Palette, Set as Active
+    Palette, Remove).
+  - Always on Top asks the compositor for the window level. GNOME on Wayland decides that
+    itself, so on Linux the menu says to press Alt+Space and choose Always on Top there.
+  - Color Format picks the format the value entry writes the color in; each entry shows the
+    current color in that format.
 - **Ruler:** an undecorated window. Its only chrome is its right-click menu and the settings
   dialog.
 
