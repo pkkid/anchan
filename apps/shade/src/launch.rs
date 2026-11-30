@@ -182,8 +182,8 @@ fn dirs() -> Result<AppDirs, Usage> {
     AppDirs::from_env().map_err(|e| Usage(format!("cannot start: {}", e.message)))
 }
 
-/// A session for a primary: the user's config, the system clock, and the desktop platform,
-/// or a Fixture whose screen is `screen` when given.
+/// A session for a primary: the user's config, the system clock, the screenshots dir for
+/// saves, and the desktop platform, or a Fixture whose screen is `screen` when given.
 fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usage> {
     let start = |e: Error| Usage(format!("cannot start: {}", e.message));
     let config = Config::open_in(dirs).map_err(start)?;
@@ -195,11 +195,16 @@ fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usa
         }
         None => desktop_platform(),
     };
-    Ok(Session::new()
+    let session = Session::new()
         .map_err(start)?
         .with_clock(Arc::new(SystemClock))
         .with_config(config)
-        .with_platform(platform))
+        .with_platform(platform);
+    // Where `snap.save` puts a document that has no file yet (`~/Pictures/Screenshots`).
+    Ok(match dirs.screenshots_dir() {
+        Some(dir) => session.with_save_dir(dir),
+        None => session,
+    })
 }
 
 #[cfg(unix)]

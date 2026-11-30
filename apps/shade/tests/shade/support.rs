@@ -129,6 +129,7 @@ impl Home {
             .args(args)
             .env(DATA_DIR_ENV, self.data_dir())
             .env(CONFIG_DIR_ENV, self.dir.path().join("config"))
+            .env(shade_fs::PICTURES_DIR_ENV, self.dir.path().join("pictures"))
             .env("SHADE_INSTANCE", "control")
             .env(
                 "DBUS_SESSION_BUS_ADDRESS",
