@@ -35,3 +35,6 @@ mod formats;
 
 #[path = "ui/ruler_menu.rs"]
 mod ruler_menu;
+
+#[path = "ui/palettes.rs"]
+mod palettes;
