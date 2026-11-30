@@ -366,6 +366,8 @@ fn draw(painter: &egui::Painter, t: &Tokens, map: &DocMap, item: &DisplayItem) {
         }
         DisplayItem::CropDim { bounds, keep } => crop_dim(painter, t, map, *bounds, *keep),
         DisplayItem::Preview(shape) => preview(painter, t, map, shape),
+        // The text caret and selection need the UI's text layout; not drawn yet.
+        DisplayItem::TextEdit(_) => {}
     }
 }
 
