@@ -1,4 +1,4 @@
-//! Launch: the shortcut lines (`shade pick`, later `shade snap` and `shade ruler`) and the
+//! Launch: the shortcut lines (`shade pick`, `shade snap`, later `shade ruler`) and the
 //! test-only headless primary `shade serve`.
 //!
 //! A launch is one command (`Launch`). Shade first settles which process is primary through
@@ -24,7 +24,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use shade_control::ControlInstance;
 use shade_core::{Error, ErrorCode, SystemClock};
-use shade_engine::{Config, Envelope, Session, Tool};
+use shade_engine::{Config, Envelope, Session, Tool, WindowRequest};
 use shade_fs::AppDirs;
 use shade_platform::{Fixture, Incoming, Instance, InstanceRequest, Platform, Role};
 
@@ -43,22 +43,30 @@ pub struct Launch {
     pub id: String,
     /// Its params (an object).
     pub params: Value,
-    /// The window a new UI primary starts with, or `None` when the command opens its own
-    /// (the loupe). With a tool, the command is that tool's `app.open`.
+    /// The window a new UI primary starts with, run right after it is made (`app.open`,
+    /// `snap.open`). `None` when the command opens what it needs itself: it runs before the
+    /// UI starts, and the UI starts with the windows it asked for (the loupe, the Snap editor
+    /// after a capture), so nothing shows while a capture is being taken.
     pub opens: Option<Tool>,
 }
 
 impl Launch {
     /// `app.open { tool }`: a new UI primary starts with that tool's window.
     pub fn open(tool: Tool) -> Launch {
+        Launch::in_window(tool, "app.open", json!({ "tool": tool }))
+    }
+
+    /// A command a new UI primary runs in `tool`'s window, just after making it
+    /// (`snap.open` in the Snap window).
+    pub fn in_window(tool: Tool, id: &str, params: Value) -> Launch {
         Launch {
-            id: "app.open".to_owned(),
-            params: json!({ "tool": tool }),
+            id: id.to_owned(),
+            params,
             opens: Some(tool),
         }
     }
 
-    /// A command that opens what it needs itself (`pick.loupe.open`).
+    /// A command that opens what it needs itself (`pick.loupe.open`, `snap.capture`).
     pub fn command(id: &str, params: Value) -> Launch {
         Launch {
             id: id.to_owned(),
@@ -320,18 +328,22 @@ fn ui(
     out: &mut dyn Write,
 ) -> Result<u8, Usage> {
     use shade_ui::Window;
-    let start = launch.opens.unwrap_or(Tool::Pick);
+    let mut main = launch.opens;
     if launch.opens.is_none() {
+        // The UI attaches right after, so the windows the command asks for are kept.
+        session.set_has_window(true);
         let envelope = session.execute_envelope(&launch.id, launch.params.clone());
         if !envelope.is_ok() {
             let _ = write_line(out, &envelope);
             return Ok(EXIT_FAILED);
         }
+        main = main_window(&session.take_window_requests());
     }
+    let start = main.unwrap_or(Tool::Pick);
     let mut app = shade_ui::ShadeApp::new(session, start)
         .map_err(|e| Usage(format!("cannot start: {}", e.message)))?;
     let mut options = shade_ui::app::native_options(start);
-    if launch.opens.is_none() {
+    if main.is_none() {
         // Only what the command opened (the loupe): the main window stays closed and hidden.
         app.close(Window::Main);
         options.viewport = options.viewport.with_visible(false);
@@ -348,6 +360,17 @@ fn ui(
         Ok(()) => Ok(EXIT_OK),
         Err(e) => Err(Usage(format!("cannot open a window: {e}"))),
     }
+}
+
+/// The main window a command asked a new UI primary for (`snap.capture` opens the Snap
+/// editor), if any. The UI starts with it shown; the other requests are for a running UI.
+fn main_window(requests: &[WindowRequest]) -> Option<Tool> {
+    requests.iter().rev().find_map(|request| match request {
+        WindowRequest::OpenTool {
+            tool: tool @ (Tool::Snap | Tool::Pick),
+        } => Some(*tool),
+        _ => None,
+    })
 }
 
 /// The eframe app of a UI primary: [`shade_ui::ShadeApp`] plus the forwarded requests.
@@ -542,6 +565,35 @@ mod tests {
             shade_ui::Run::Started(ticket) => ticket,
             other => panic!("pick.loupe.open should queue: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_new_ui_primary_starts_with_the_main_window_a_command_asked_for() {
+        assert_eq!(main_window(&[]), None);
+        let toast = WindowRequest::Toast {
+            message: "hi".to_owned(),
+        };
+        assert_eq!(main_window(std::slice::from_ref(&toast)), None);
+        let ruler = WindowRequest::OpenTool { tool: Tool::Ruler };
+        assert_eq!(main_window(&[ruler]), None);
+        let snap = WindowRequest::OpenTool { tool: Tool::Snap };
+        assert_eq!(main_window(&[toast, snap]), Some(Tool::Snap));
+    }
+
+    #[test]
+    fn a_capture_for_a_new_ui_primary_asks_for_the_snap_editor() {
+        // What `ui` does before the UI starts: attach, run the capture, read the requests.
+        let fixture = Fixture::with_screen(
+            shade_platform::RgbaImage::new(2, 1, vec![255; 8]).unwrap(),
+        );
+        let mut session = Session::new()
+            .unwrap()
+            .with_platform(Platform::fixture(&fixture));
+        session.set_has_window(true);
+        let launch = Launch::command("snap.capture", json!({"mode": "area"}));
+        let envelope = session.execute_envelope(&launch.id, launch.params.clone());
+        assert!(envelope.is_ok());
+        assert_eq!(main_window(&session.take_window_requests()), Some(Tool::Snap));
     }
 
     #[test]

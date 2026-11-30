@@ -11,6 +11,8 @@ shade run <id> [--params <json>] [--confirm] [--screen <png>]
 shade run <script.jsonl | -> [--keep-going] [--screen <png>]
 shade mcp [--screen <png>]            # MCP server on stdin and stdout
 shade pick [--window | --mini] [--screen <png>]   # the shortcut line (src/launch.rs)
+shade snap [--area | --window | --screen] [--delay <s>] [--pointer]   # capture
+shade snap --open <file>              # open a file in Snap
 shade serve [--screen <png>]          # headless primary for tests
 ```
 
@@ -60,7 +62,13 @@ A shortcut line is one command, a `Launch`: `shade pick` is `pick.loupe.open`, `
 - `shade serve` is a headless primary that keeps serving until `app.quit` (see
   docs/development.md).
 
-`shade snap` and `shade ruler` are usage errors until their tools land. A new shortcut line is
+`shade snap --area | --window | --screen` is `snap.capture` (`--delay` seconds become
+`delay_ms`), run before a new UI primary shows anything; the UI then starts with the windows
+the capture asked for (the Snap editor, per `snap.after_capture.open_editor`).
+`shade snap --open FILE` is `snap.open` with the path made absolute, run in a new primary's
+Snap window. `shade snap` alone is `app.open { tool: snap }`. Its `--screen` is the capture
+mode, so a headless Snap runs on `shade serve --screen <png>`. `shade ruler` is a usage error
+until its tool lands. A new shortcut line is
 one arm in `cli::parse` that builds a `Launch` (`Launch::open(tool)` or
 `Launch::command(id, params)`); `cli::dispatch` already runs every `Action::Launch`. A new
 plain subcommand is one arm in `cli::parse` and one in `cli::dispatch`, as `shade mcp` is.
@@ -78,6 +86,11 @@ the golden file with `SHADE_BLESS=1 cargo test -p shade --test shade acceptance`
 the diff; without `SHADE_BLESS` the test only compares. `tests/shade/packaging.rs` checks `packaging/linux/`
 against `shade_core::app`. `tests/shade/pick.rs` is the M2 exit check across real processes:
 `shade serve --screen`, a forwarded `shade pick`, a commit through the control channel, then
-the Fixture clipboard (`pick.paste`) and "Picked today" in `shade.json`.
+the Fixture clipboard (`pick.paste`) and "Picked today" in `shade.json`. `tests/shade/snap.rs` is the M3 exit check: a default Look made through `shade run`,
+`shade serve --screen`, a forwarded `shade snap --area`, annotations and `snap.copy` through
+the control channel, the clipboard pasted back and compared with `snap.save`, and `shade run`
+exporting the same document as a `.shade` file byte for byte equal to that save. The saved
+image is compared with `tests/shade/golden/snap-exit.png` (`SHADE_BLESS=1 cargo test -p shade
+--test shade snap::` regenerates it).
 `tests/shade/launch.rs` checks there is never a second primary and that a dead one is
 replaced. Both run every child through `support::Home`, which keeps it off the desktop.

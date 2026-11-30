@@ -18,5 +18,7 @@ mod pick;
 mod run;
 #[path = "shade/script.rs"]
 mod script;
+#[path = "shade/snap.rs"]
+mod snap;
 #[path = "shade/support.rs"]
 mod support;
