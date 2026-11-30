@@ -11,8 +11,7 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Pos2, Rect, Response, RichText,
-    Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand, ViewportId,
-    WidgetInfo,
+    Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand, WidgetInfo,
 };
 use serde_json::{Value, json};
 use shade_ui_kit::Tokens;
@@ -141,26 +140,25 @@ impl StartState {
                 show_windows(ui.ctx());
             } else {
                 // A hidden window still needs frames to run the capture and come back.
-                ui.ctx().send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::RequestPaintWhileHidden,
-                );
+                ui.ctx()
+                    .send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             }
         }
     }
 }
 
-/// Hides the main window for a capture.
+/// Hides the main window for a capture. It is the viewport being drawn: the root, or its own
+/// viewport when the process started with another window.
 fn hide_windows(ctx: &egui::Context) {
-    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
-    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
+    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+    ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
     ctx.request_repaint();
 }
 
 /// Shows the main window again after a capture.
 fn show_windows(ctx: &egui::Context) {
-    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(ViewportCommand::Focus);
 }
 
 /// Draws the start screen on the stage.

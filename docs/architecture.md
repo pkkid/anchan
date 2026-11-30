@@ -221,6 +221,33 @@ Error codes:
 | MCP | `shade mcp [--screen <png>]` (stdio, one JSON-RPC message per line, logs on stderr), on one session. Speaks MCP 2026-07-28 (`server/discover`, version in each request's `_meta`) and the `initialize` handshake of 2025-11-25 and 2025-06-18. Helpers are `command_list`, `command_run`, `command_batch`, `doc_inspect` (runs `snap.inspect`) and `render_preview` (runs `snap.render` scaled so the longest side is at most `max_size`, default 1024, at most 2048, and returns the PNG as MCP image content), plus one tool per command, named from its id with `.` as `_` (`palette_add`), with its params schema as `inputSchema`. Hints come from `effect`: `Query` is read-only and idempotent, `Destructive` is destructive and its schema requires `confirm`. Each result carries the execute envelope as `structuredContent` and as text (for `render_preview`, without the base64 `png`). See `crates/mcp/README.md`. |
 | Control channel | A loopback socket with a token file, used for single-instance hand-off and for driving a running app from tests or agents. |
 
+### Windows
+
+Shade's windows are the main window (the Snap or Pick screen), the mini picker, the ruler and
+the loupe. They are egui viewports of one eframe app (`crates/ui/src/app.rs`). eframe's root
+viewport is always one of these real windows, never a hidden helper: Wayland cannot hide a
+window, so a hidden root would still show as an empty toplevel (and in the overview and
+Alt+Tab).
+
+- The root hosts the window the process starts with: `shade pick --mini` makes the mini picker
+  the root, `shade ruler` the ruler, `shade pick` the loupe.
+- The root hosts the main window whenever it is open. The other windows are immediate
+  viewports drawn from the root's frame, and a compositor stops giving frames to a fully
+  covered window, so the window that covers the others must not be a child of one of them.
+- When the root's window closes and others stay open, the root takes one of them over (main,
+  mini, ruler, loupe order). The root is reshaped into that window (title, flags, then its size
+  once the compositor has the root out of the maximized or full screen state) and that
+  window's own viewport closes. The window that moved gets a new toplevel, so on Wayland
+  the compositor places it again.
+- A launch that opens no window (a capture that only copies or saves) starts no UI at all.
+
+The remaining limit: when the person covers the root with another app's window, Shade's other
+windows stop updating until it is uncovered (eframe gives them no frames). Fixing that needs
+deferred viewports.
+
+`scripts/headless-windows.sh` checks this on a headless mutter: it runs launch steps under
+`WAYLAND_DEBUG=client` and asserts which toplevels have a buffer after each step.
+
 ### Single instance and launch
 
 `apps/shade` is both the GUI and the CLI.

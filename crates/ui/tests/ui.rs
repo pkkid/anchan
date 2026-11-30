@@ -50,3 +50,6 @@ mod snap_output;
 
 #[path = "ui/ruler_settings.rs"]
 mod ruler_settings;
+
+#[path = "ui/windows.rs"]
+mod windows;

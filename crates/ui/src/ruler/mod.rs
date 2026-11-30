@@ -210,6 +210,23 @@ pub fn size_sync(geometry: &Geometry, state: &mut SizeState, actual: Vec2, ppp: 
     SizeSync::Resize(want)
 }
 
+fn size_id() -> Id {
+    Id::unique("shade-ruler-size")
+}
+
+/// Forgets the window size the ruler saw last, so the next one is not taken for a resize drag
+/// and saved. Call it when the ruler moves to another window: the root viewport took it over
+/// or gave it back, and that window still has its old size for a frame or two.
+pub fn forget_size(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        let state = d.get_temp_mut_or_default::<SizeState>(size_id());
+        *state = SizeState {
+            drags: state.drags,
+            ..SizeState::default()
+        };
+    });
+}
+
 /// Draws the ruler over `rect` and handles its pointer input.
 pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
     // An embedded viewport (the headless harness) is not a window the compositor resizes.
@@ -223,7 +240,7 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
 pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
     let geometry = Geometry::read(cx.session());
     let ctx = ui.ctx().clone();
-    let size_id = Id::unique("shade-ruler-size");
+    let size_id = size_id();
     let mut size = ctx.data(|d| d.get_temp::<SizeState>(size_id).unwrap_or_default());
     if managed {
         sync_size(&ctx, &geometry, &mut size, rect.size(), cx);
@@ -375,6 +392,30 @@ mod tests {
         };
         assert_eq!(v.size(1.0), Vec2::new(40.0, 600.0));
         assert_eq!(v.length_of(Vec2::new(40.0, 351.4), 2.0), 703.0);
+    }
+
+    #[test]
+    fn a_ruler_that_changes_windows_forgets_the_size_it_saw() {
+        let ctx = egui::Context::default();
+        let seen = SizeState {
+            last: Some(Vec2::new(600.0, 40.0)),
+            asked: Some(Vec2::new(600.0, 40.0)),
+            pending: true,
+            drags: 3,
+        };
+        ctx.data_mut(|d| d.insert_temp(size_id(), seen));
+        forget_size(&ctx);
+        let state = ctx.data(|d| d.get_temp::<SizeState>(size_id())).unwrap();
+        assert_eq!(state.drags, 3, "drag keys stay distinct");
+        // The editor-sized window the ruler lands in first is not a resize drag: it is asked
+        // to take the ruler's size.
+        let mut state = state;
+        assert_eq!(state.last, None);
+        let g = Geometry::default();
+        assert_eq!(
+            size_sync(&g, &mut state, Vec2::new(1280.0, 800.0), 1.0),
+            SizeSync::Resize(Vec2::new(600.0, 40.0))
+        );
     }
 
     #[test]
