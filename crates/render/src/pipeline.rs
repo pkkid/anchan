@@ -150,22 +150,24 @@ impl Renderer {
     /// exact straight-alpha bytes, which a premultiplied round trip would lose when translucent.
     pub fn render(&mut self, scene: &Scene<'_>, scale: f64) -> Result<RgbaImage, Error> {
         let out = self.render_pixmap(scene, scale)?;
-        let layout = Renderer::layout(scene)?;
-        let (w, h) = (out.width(), out.height());
-        let mut bytes = out.take();
-        // Recover exact bytes from the redacted source, never from what a redact covers.
-        let redacted = if scale == 1.0 {
-            crate::hide::redact_image(scene.source, scene.items)?
-        } else {
-            None
-        };
-        let source = redacted.as_ref().unwrap_or(scene.source);
-        demultiply(&mut bytes, w, (scale == 1.0).then_some((source, &layout)));
-        RgbaImage::new(w, h, bytes)
+        straight(out, scene, scale)
     }
 
     /// Renders `scene` at `scale` into a premultiplied pixmap.
     pub fn render_pixmap(&mut self, scene: &Scene<'_>, scale: f64) -> Result<Pixmap, Error> {
+        let base = Renderer::base(scene, scale)?;
+        let mut out = base.out.clone();
+        self.draw_items(&mut out, &base, scene)?;
+        Ok(out)
+    }
+
+    /// The part of a render of `scene` at `scale` that its annotations do not draw: the
+    /// frame, shadow, shot and border, and the redacted source that hides sample. Only the
+    /// scene's redacts change it (they paint over the source first).
+    ///
+    /// Keep it while those inputs stay the same and pass it to [`Renderer::render_on`] with
+    /// each new set of annotations: a drag then redraws only the annotations.
+    pub fn base(scene: &Scene<'_>, scale: f64) -> Result<Base, Error> {
         let layout = Renderer::layout(scene)?;
         let (w, h) = output_size(&layout, scale)?;
         frame::shadow_region(scene.frame, &layout, scale, (w, h))?;
@@ -195,23 +197,100 @@ impl Renderer {
             scale,
         );
         frame::draw_border(&mut out, scene.frame, &layout, scale);
+        let radius = frame::clamped_radius(scene.frame.radius, &layout);
+        Ok(Base {
+            scale,
+            layout,
+            source,
+            out,
+            radius,
+        })
+    }
 
+    /// Renders `scene` onto `out` from its `base`: the base's pixels, then the annotations.
+    /// `out` is reused when it already has the base's size. The pixels are those
+    /// [`Renderer::render_pixmap`] gives, as long as `base` was made from the same scene with
+    /// the same redacts.
+    pub fn render_on(
+        &mut self,
+        out: &mut Pixmap,
+        base: &Base,
+        scene: &Scene<'_>,
+    ) -> Result<(), Error> {
+        if (out.width(), out.height()) == (base.out.width(), base.out.height()) {
+            out.data_mut().copy_from_slice(base.out.data());
+        } else {
+            *out = base.out.clone();
+        }
+        self.draw_items(out, base, scene)
+    }
+
+    /// Draws `scene`'s annotations onto `out`, bottom to top.
+    fn draw_items(
+        &mut self,
+        out: &mut Pixmap,
+        base: &Base,
+        scene: &Scene<'_>,
+    ) -> Result<(), Error> {
+        let scale = base.scale;
         let mut ctx = DrawCtx {
-            to_output: layout
+            to_output: base
+                .layout
                 .source_to_canvas()
-                .post_concat(layout.canvas_to_output(scale)),
+                .post_concat(base.layout.canvas_to_output(scale)),
             scale: scale as f32,
-            source: source.as_ref(),
-            layout: &layout,
-            radius: frame::clamped_radius(scene.frame.radius, &layout),
+            source: base.source.as_ref(),
+            layout: &base.layout,
+            radius: base.radius,
             text: &mut self.text,
         };
         let mut target = out.as_mut();
         for item in scene.items {
             draw_item(&mut target, item, &mut ctx)?;
         }
-        Ok(out)
+        Ok(())
     }
+}
+
+/// What [`Renderer::base`] draws once for many renders of the same frame and screenshot.
+#[derive(Debug, Clone)]
+pub struct Base {
+    scale: f64,
+    layout: Layout,
+    /// The source, premultiplied and redacted.
+    source: Pixmap,
+    /// The frame, shadow, shot and border.
+    out: Pixmap,
+    radius: f32,
+}
+
+impl Base {
+    /// The scale it was drawn at.
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    /// The output size.
+    pub fn size(&self) -> (u32, u32) {
+        (self.out.width(), self.out.height())
+    }
+}
+
+/// `out`, a premultiplied render of `scene` at `scale`, in straight alpha, as
+/// [`Renderer::render`] gives it.
+pub fn straight(out: Pixmap, scene: &Scene<'_>, scale: f64) -> Result<RgbaImage, Error> {
+    let layout = Renderer::layout(scene)?;
+    let (w, h) = (out.width(), out.height());
+    let mut bytes = out.take();
+    // Recover exact bytes from the redacted source, never from what a redact covers.
+    let redacted = if scale == 1.0 {
+        crate::hide::redact_image(scene.source, scene.items)?
+    } else {
+        None
+    };
+    let source = redacted.as_ref().unwrap_or(scene.source);
+    demultiply(&mut bytes, w, (scale == 1.0).then_some((source, &layout)));
+    RgbaImage::new(w, h, bytes)
 }
 
 /// The premultiplied form of a straight-alpha pixel, rounded as [`to_pixmap`] rounds it.

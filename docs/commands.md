@@ -109,7 +109,7 @@ changes fail with `io` until it is fixed.
 | `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp | available |
 | `snap.upload` | Upload with command | `{}` | S | H | available |
 | `snap.open_with` | Open with | `{}` | S | Dp | available |
-| `snap.render` | Render preview | `{ scale?, path? }` | Q | H | available |
+| `snap.render` | Render preview | `{ scale?, path?, preview? }` | Q | H | available |
 | `snap.inspect` | Describe document | `{}` | Q | H | available |
 | `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H | available |
 | `snap.crop.set` | Crop | `{ target: shot \| image, rect?, aspect? }` | W | H | available |
@@ -149,6 +149,13 @@ changes fail with `io` until it is fixed.
   source pixels (where annotations live) to render pixels: `x' = a*x + c*y + e`,
   `y' = b*x + d*y + f`. It folds in the crop, rotation and frame, so a UI can place overlays
   on the preview and turn pointer positions back into document coordinates.
+- `snap.render` with `preview: true` (for in-process callers such as the stage) keeps the
+  pixels on the session instead, premultiplied RGBA in `Session::snap_preview`, and returns
+  `{ width, height, scale, transform, changed }`: `changed` is the `{ x, y, width, height }`
+  box that differs from the last preview (empty when nothing did), or `null` when that one had
+  another size or there was none. It reuses the frame, shadow and screenshot while only the
+  annotations (other than redacts) change, so a drag redraws only them. The pixels are those of
+  a plain `snap.render`, premultiplied. It cannot take `path`.
 - `snap.export` writes PNG, JPEG or WebP (`format`, else from the extension: `.png`, `.jpg`,
   `.jpeg`, `.webp`). PNG and WebP are lossless with alpha; JPEG (`quality` 1 to 100, default
   90) is laid over white. WebP is at most 16384 px a side, JPEG 65535. Replacing a file

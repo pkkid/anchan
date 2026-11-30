@@ -13,6 +13,7 @@ use crate::envelope::Envelope;
 use crate::history::{self, Change, Undo};
 use crate::loupe::Loupe;
 use crate::pick::PickState;
+use crate::preview::{Preview, PreviewCache};
 use crate::registry::Registry;
 use crate::ruler::RulerDrag;
 use crate::settings::{Settings, SettingsMut};
@@ -36,6 +37,7 @@ pub struct Session {
     pick: PickState,
     loupe: Option<Loupe>,
     snap: SnapState,
+    preview: PreviewCache,
     save_dir: Option<std::path::PathBuf>,
     clock: SharedClock,
     outbox: Outbox,
@@ -71,6 +73,7 @@ impl Session {
             pick: PickState::default(),
             loupe: None,
             snap: SnapState::default(),
+            preview: PreviewCache::default(),
             save_dir: None,
             clock: SharedClock(Arc::new(ManualClock::default())),
             outbox: Outbox::default(),
@@ -160,6 +163,17 @@ impl Session {
 
     pub(crate) fn snap_mut(&mut self) -> &mut SnapState {
         &mut self.snap
+    }
+
+    /// The last `snap.render` with `preview`: the stage's pixels, kept here so in-process
+    /// callers skip the PNG (`crate::preview`).
+    pub fn snap_preview(&self) -> Option<&Preview> {
+        self.preview.shown()
+    }
+
+    /// The open document and the preview cache, borrowed together.
+    pub(crate) fn snap_and_preview(&mut self) -> (&SnapState, &mut PreviewCache) {
+        (&self.snap, &mut self.preview)
     }
 
     /// Sets where `snap.save` puts a document that has no file yet, such as

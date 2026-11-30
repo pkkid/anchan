@@ -10,6 +10,8 @@ mod codec;
 mod frame;
 #[path = "render/hide.rs"]
 mod hide;
+#[path = "render/pipeline.rs"]
+mod pipeline;
 #[path = "render/shapes.rs"]
 mod shapes;
 #[path = "render/support.rs"]
