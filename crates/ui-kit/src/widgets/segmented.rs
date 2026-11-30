@@ -1,7 +1,7 @@
 //! The segmented control (docs/ux-guidelines.md §5): 2 to 5 exclusive choices in a track, the
 //! active one raised in `segment_active_bg` with a soft shadow and a medium label, the others in
-//! dim text. Click a segment to choose it; with a segment focused,
-//! Left and Right (and Home and End) move the choice and the focus together.
+//! dim text. Click a segment to choose it; with a segment focused, Left and Right (and Home and
+//! End) move the choice and the focus together.
 
 use egui::{
     CornerRadius, FontId, Id, IdSalt, Key, Modifiers, Pos2, Rect, Response, Role, Sense, TextStyle,

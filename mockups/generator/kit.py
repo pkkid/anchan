@@ -230,9 +230,9 @@ def segmented(par, x, y, items, active=0, h=32, w=None, icons=False, labels_with
             tw = len(it) * 13 * 0.58
             sx = 2 + i * iw + (iw - tw - 22) / 2
             icon(seg, ic, sx, (h - 16) / 2, 16, FG if i == active else DIM)
-            vtext(seg, sx + 22, 0, h, it, 13, FG if i == active else DIM, "Medium")
+            vtext(seg, sx + 22, 0, h, it, 13, FG if i == active else DIM, "Medium" if i == active else "Regular")
         else:
-            ctext(seg, 2 + i * iw, 0, iw, h, it, 13, FG if i == active else DIM, "Medium")
+            ctext(seg, 2 + i * iw, 0, iw, h, it, 13, FG if i == active else DIM, "Medium" if i == active else "Regular")
     return seg
 
 def switch(par, x, y, on=True):

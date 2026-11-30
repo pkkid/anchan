@@ -194,7 +194,7 @@ fn contrast(a: Color32, b: Color32) -> f32 {
 fn active_segment_stands_out_from_its_track() {
     for scheme in [Scheme::Dark, Scheme::Light] {
         let c = Tokens::adwaita(scheme, ADWAITA_BLUE).colors;
-        for surface in [c.window_bg, c.headerbar_bg, c.sidebar_bg] {
+        for surface in [c.window_bg, c.headerbar_bg, c.sidebar_bg, c.popover_bg] {
             let track = over(c.segment_track_bg, surface);
             let active = over(c.segment_active_bg, track);
             let ratio = contrast(active, track);
