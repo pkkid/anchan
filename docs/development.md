@@ -98,6 +98,29 @@ SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit swatch_sheet
 
 Widgets and tests take every color from `Tokens`; none writes one of its own.
 
+### Adding an icon
+
+The tool, layer and OSD icons are a subset of Material Symbols Rounded (Apache-2.0) in
+`crates/ui-kit/assets/icons/MaterialSymbolsRounded-Subset.ttf`, pinned to weight 400, fill 0,
+grade 0 and optical size 20. The subset holds only the glyphs named in
+`crates/ui-kit/assets/icons/icons.txt`. To add one:
+
+1. Find the symbol's name at https://fonts.google.com/icons and add it as a line to `icons.txt`.
+2. Regenerate the subset. `scripts/icon-subset.py` is a dev tool, not a build step: it downloads
+   the variable font at a pinned commit, instances and subsets it, and prints each name with its
+   code point.
+
+   ```sh
+   uv run --with fonttools python scripts/icon-subset.py
+   ```
+
+3. Add a variant named by meaning to `Icon` in `crates/ui-kit/src/widgets/button.rs`, with its
+   code point in `Icon::symbol` and in `Icon::ALL`.
+4. Accept the `icons-dark` and `icons-light` baselines
+   (`SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit icons_match`). The test
+   `every_font_icon_is_in_the_subset` fails if `icons.txt` and the enum disagree, or if the
+   font grows past 100 KB.
+
 ### Render fingerprints
 
 `render` output is checked against PNG baselines ("fingerprints") through the harness in

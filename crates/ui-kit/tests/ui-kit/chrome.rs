@@ -673,3 +673,66 @@ fn submenus_share_the_popover_frame() {
     assert_eq!(frame.stroke.width, 0.0, "no outline, like the root popover");
     assert_eq!(item.min.x - frame.rect.min.x, menu::metrics(&t).padding);
 }
+
+// Icons: the Material Symbols subset (docs/development.md, "Adding an icon").
+
+/// Every icon as a named icon button, in rows of eleven.
+fn icon_gallery(t: Tokens) -> impl FnMut(&mut egui::Ui) {
+    move |ui| {
+        for row in Icon::ALL.chunks(11) {
+            ui.horizontal(|ui| {
+                for icon in row {
+                    let _ = ui.add(Button::icon(&t, *icon, format!("{icon:?}")));
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn icons_match_baselines() {
+    for (scheme, name) in [(Scheme::Dark, "icons-dark"), (Scheme::Light, "icons-light")] {
+        let t = tokens(scheme);
+        let mut ui = TestUi::new(t, Vec2::new(480.0, 130.0), icon_gallery(t)).unwrap();
+        for icon in Icon::ALL {
+            assert!(
+                ui.has(&format!("{icon:?}")),
+                "{icon:?} is found by its name"
+            );
+        }
+        let image = ui.render().unwrap();
+        assert_snapshot!(name, &image);
+    }
+}
+
+#[test]
+fn every_font_icon_is_in_the_subset() {
+    let ctx = egui::Context::default();
+    shade_ui_kit::apply(&ctx, &tokens(Scheme::Dark));
+    ctx.run_ui(Default::default(), |_| {})
+        .textures_delta
+        .clear();
+    let font = egui::FontId::new(
+        button::ICON_SIZE,
+        egui::FontFamily::Name(shade_ui_kit::fonts::ICONS.into()),
+    );
+    let symbols: Vec<char> = Icon::ALL.iter().filter_map(|i| i.symbol()).collect();
+    for c in &symbols {
+        assert!(
+            ctx.fonts_mut(|f| f.has_glyph(&font, *c)),
+            "U+{:04X} is missing from the icon font: rerun scripts/icon-subset.py",
+            *c as u32
+        );
+    }
+    // icons.txt names exactly the glyphs the enum uses, so the subset holds nothing extra.
+    let names = include_str!("../../assets/icons/icons.txt")
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .count();
+    assert_eq!(names, symbols.len(), "icons.txt and Icon::symbol disagree");
+    let mut unique = symbols.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), symbols.len(), "two icons share a code point");
+    assert!(shade_ui_kit::fonts::MATERIAL_SYMBOLS.len() < 100 * 1024);
+}

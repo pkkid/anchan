@@ -14,7 +14,7 @@ pub mod stage;
 use egui::Ui;
 use serde_json::json;
 use shade_engine::{Context, Tool};
-use shade_ui_kit::widgets::Button;
+use shade_ui_kit::widgets::{Button, Icon};
 
 use crate::dispatch::Cx;
 use crate::screen::{RailItem, Screen};
@@ -93,14 +93,14 @@ impl Screen for PickScreen {
         vec![
             RailItem {
                 name: "Editor",
-                glyph: "E",
+                icon: Icon::Adjust,
                 key: None,
                 active: self.view == PickView::Editor,
                 separator_before: false,
             },
             RailItem {
                 name: "Palettes",
-                glyph: "P",
+                icon: Icon::Palettes,
                 key: None,
                 active: self.view == PickView::Library,
                 separator_before: false,

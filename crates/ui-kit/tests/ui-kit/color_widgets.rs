@@ -9,6 +9,7 @@ use shade_color::{Model, ModelColor};
 use shade_core::Color;
 use shade_ui_kit::testing::{TestError, TestUi};
 use shade_ui_kit::tokens::{ADWAITA_BLUE, label_style};
+use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::widgets::pill::{Hint, HintBar, OsdButton, OsdPill, ValuePill};
 use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
 use shade_ui_kit::widgets::swatch::{
@@ -45,20 +46,20 @@ const OSD: [&[OsdButton<'static>]; 2] = [
     &[
         OsdButton {
             id: "zoom-out",
-            icon: "-",
+            icon: Icon::ZoomOut,
             label: "Zoom Out",
             active: false,
         },
         OsdButton {
             id: "zoom-in",
-            icon: "+",
+            icon: Icon::ZoomIn,
             label: "Zoom In",
             active: false,
         },
     ],
     &[OsdButton {
         id: "fit",
-        icon: "1:1",
+        icon: Icon::ZoomFit,
         label: "Fit",
         active: true,
     }],

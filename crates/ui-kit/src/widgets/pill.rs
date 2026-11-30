@@ -10,13 +10,14 @@
 //! [`paper`] colors in both schemes, like libadwaita's OSD style.
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo,
+    Color32, CornerRadius, FontId, Galley, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind,
+    Ui, Vec2, WidgetInfo,
 };
 use shade_core::Color;
 use std::sync::Arc;
 
 use crate::tokens::Tokens;
+use crate::widgets::Icon;
 use crate::widgets::checker::{color32, ink, paper};
 
 /// Height of value pills and hint bars.
@@ -216,8 +217,8 @@ impl<'a> HintBar<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OsdButton<'a> {
     pub id: &'a str,
-    /// The icon glyph or short text drawn in the button.
-    pub icon: &'a str,
+    /// The icon drawn in the button.
+    pub icon: Icon,
     /// Accessible name and tooltip; the command label (docs/ux-guidelines.md §9).
     pub label: &'a str,
     /// Drawn pressed, as for a toggled mode.
@@ -308,13 +309,7 @@ impl<'t, 'a> OsdPill<'t, 'a> {
                     );
                 }
                 let fg = if button.active { paper(t) } else { t.colors.fg };
-                painter.text(
-                    r.center(),
-                    Align2::CENTER_CENTER,
-                    button.icon,
-                    FontId::proportional(t.type_scale.title),
-                    fg,
-                );
+                button.icon.paint(painter, r, fg);
                 if response.clicked() {
                     clicked = Some(button.id);
                 }

@@ -4,6 +4,11 @@
 //!
 //! Adwaita Sans ships as one variable font, so the medium and bold faces are the same file at
 //! another `wght`. Bundling them keeps text the same on every platform and in snapshots.
+//!
+//! The [`ICONS`] family is a subset of Material Symbols Rounded (Apache-2.0,
+//! `assets/icons/LICENSE`) pinned to weight 400, fill 0 and optical size 20, holding only the
+//! glyphs [`crate::widgets::Icon`] draws. `scripts/icon-subset.py` regenerates it from
+//! `assets/icons/icons.txt`. It is not a fallback for text.
 
 use std::sync::Arc;
 
@@ -17,6 +22,12 @@ pub const SANS: &str = "Adwaita Sans";
 pub const SANS_MEDIUM: &str = "Adwaita Sans Medium";
 pub const SANS_BOLD: &str = "Adwaita Sans Bold";
 pub const MONO: &str = "Adwaita Mono";
+/// The icon font's data and family name.
+pub const ICONS: &str = "Material Symbols Rounded";
+
+/// The Material Symbols Rounded subset (static, weight 400, fill 0, optical size 20).
+pub const MATERIAL_SYMBOLS: &[u8] =
+    include_bytes!("../assets/icons/MaterialSymbolsRounded-Subset.ttf");
 
 /// The family for medium text (labels).
 pub fn medium() -> FontFamily {
@@ -37,8 +48,8 @@ fn sans(weight: f32) -> FontData {
     data
 }
 
-/// The font set: Adwaita Sans for `Proportional`, Adwaita Mono for `Monospace`, and the
-/// [`medium`] and [`bold`] families. Each family falls back to the other faces for glyphs it
+/// The font set: Adwaita Sans for `Proportional`, Adwaita Mono for `Monospace`, the
+/// [`medium`] and [`bold`] families, and the [`ICONS`] family on its own. Each family falls back to the other faces for glyphs it
 /// lacks.
 pub fn definitions() -> FontDefinitions {
     let mut defs = FontDefinitions::empty();
@@ -64,6 +75,12 @@ pub fn definitions() -> FontDefinitions {
     defs.families.insert(FontFamily::Monospace, family(MONO));
     defs.families.insert(medium(), family(SANS_MEDIUM));
     defs.families.insert(bold(), family(SANS_BOLD));
+    defs.font_data.insert(
+        ICONS.to_string(),
+        Arc::new(FontData::from_static(MATERIAL_SYMBOLS)),
+    );
+    defs.families
+        .insert(FontFamily::Name(ICONS.into()), vec![ICONS.to_string()]);
     defs
 }
 

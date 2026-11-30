@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use shade_canvas::Pos;
 use shade_core::{Point, RgbaImage};
 use shade_doc::{CropTarget, Document, Op};
+use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::widgets::pill::{OsdButton, OsdPill, ValuePill};
 
 use super::overlay::Canvas;
@@ -393,25 +394,25 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     let zoom = [
         OsdButton {
             id: osd_id::ZOOM_OUT,
-            icon: "−",
+            icon: Icon::ZoomOut,
             label: "Zoom out",
             active: false,
         },
         OsdButton {
             id: osd_id::FIT,
-            icon: "Fit",
+            icon: Icon::ZoomFit,
             label: "Fit",
             active: view.zoom.is_none(),
         },
         OsdButton {
             id: osd_id::ACTUAL,
-            icon: "1:1",
+            icon: Icon::ZoomActual,
             label: "Actual size",
             active: false,
         },
         OsdButton {
             id: osd_id::ZOOM_IN,
-            icon: "+",
+            icon: Icon::ZoomIn,
             label: "Zoom in",
             active: false,
         },
@@ -419,20 +420,20 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     let history = [
         OsdButton {
             id: osd_id::UNDO,
-            icon: "↶",
+            icon: Icon::Undo,
             label: "Undo",
             active: false,
         },
         OsdButton {
             id: osd_id::REDO,
-            icon: "↷",
+            icon: Icon::Redo,
             label: "Redo",
             active: false,
         },
     ];
     let edit = [OsdButton {
         id: osd_id::DELETE,
-        icon: "✕",
+        icon: Icon::Delete,
         label: "Delete selection",
         active: false,
     }];
@@ -450,19 +451,19 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     let crop = [
         OsdButton {
             id: osd_id::EXPORT,
-            icon: "⬚",
+            icon: Icon::CropExport,
             label: "Crop the whole export",
             active: whole,
         },
         OsdButton {
             id: osd_id::APPLY,
-            icon: "✓",
+            icon: Icon::Apply,
             label: "Apply",
             active: false,
         },
         OsdButton {
             id: osd_id::RESET,
-            icon: "↺",
+            icon: Icon::Reset,
             label: "Reset",
             active: false,
         },
