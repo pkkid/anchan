@@ -5,6 +5,7 @@ blur_on
 check
 circle
 colorize
+content_copy
 counter_1
 crop
 crop_free

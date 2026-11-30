@@ -112,6 +112,8 @@ mockups:
 | `card_bg` | `#ffffff0f` | Cards, list rows |
 | `card_bg_raised` | `#ffffff17` | Expanded or emphasised cards |
 | `popover_bg` | `#38383d` | Popovers, menus, dialogs |
+| `segment_track_bg` | `#ffffff14` (light `#0000062a`) | Segmented control track |
+| `segment_active_bg` | `#5e5e64` (light `#ffffff`) | Active segment, raised on the track |
 | `border` | `#ffffff1a` | Separators, outlines |
 | `fg` | `#ffffff` | Primary text |
 | `fg_dim` | `#ffffff99` | Secondary text, labels |
@@ -150,13 +152,13 @@ mockups:
 
 | Component | Rules |
 |---|---|
-| Segmented control | For 2 to 5 exclusive choices. The active item is raised with a soft shadow. Icons only when every icon is unambiguous, otherwise labels. |
+| Segmented control | For 2 to 5 exclusive choices, in a `segment_track_bg` track. The active item is raised in `segment_active_bg` with a soft shadow and a medium label; the others use dim labels. The raised fill keeps at least 1.4:1 luminance contrast against the track in both styles. Icons only when every icon is unambiguous, otherwise labels. |
 | Color slider | 14 px pill track whose fill is the live gradient for that channel. The 20 px knob is filled with the current color and has a white ring. A numeric entry sits to its right, and a mono channel letter to its left. Alpha sits over a checkerboard. Shift-drag locks hue. Double-click the knob to reset to the "Was" value. |
 | Swatch | Rounded square or circle with a faint ring. Selected gets a 2 px foreground ring outside a 3 px gap. A tooltip shows the name and hex. Draggable between the tray, palettes and annotations. |
 | Card of rows | Adwaita-style boxed list. Title left, optional subtitle, trailing switch, value, button or chevron. |
 | Popover menu | Items are 32 px tall, with accelerators right-aligned and dim. Radio and check marks are in a leading column, and submenus get a trailing chevron. Format menus show live values as item labels. |
 | OSD pill | Floating, rounded 14, icon buttons in groups with thin separators. |
-| Icons | 16 px, in the current text color. Tool, layer, OSD and view icons come from Google's Material Symbols Rounded (weight 400, fill 0, optical size 20), bundled as a small subset; the window and menu chrome (close, minimize, maximize, menu, chevrons, check, plus, copy) is drawn as strokes. Pick each icon by meaning, never a letter or a Unicode stand-in. |
+| Icons | 16 px, in the current text color. Tool, layer, OSD and view icons, and Copy (`content_copy`), come from Google's Material Symbols Rounded (weight 400, fill 0, optical size 20), bundled as a small subset; the window and menu chrome (close, minimize, maximize, menu, chevrons, check, plus) is drawn as strokes. Pick each icon by meaning, never a letter or a Unicode stand-in. |
 | Value pill | Dark translucent capsule for readouts over content: loupe value, ruler readout, multi-pick bar, hint bar. |
 | Hint bar | Bottom-center pill listing keys as small key caps followed by dim verbs. Shown in full-screen modes (loupe, crop, measure). |
 | Handles | Selection: dashed accent outline, 10 px white round handles with an accent ring, plus a filled accent handle for bend or special points. |

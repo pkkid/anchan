@@ -13,8 +13,8 @@ use crate::Tokens;
 /// Icons are drawn in a 16 px box.
 pub const ICON_SIZE: f32 = 16.0;
 
-/// The symbolic icons. The window and menu chrome (`Close` to `Copy`) is drawn as strokes; the
-/// tool, layer and OSD icons come from the bundled Material Symbols Rounded subset
+/// The symbolic icons. The window and menu chrome (`Close` to `Plus`) is drawn as strokes; the
+/// tool, layer and OSD icons and `Copy` come from the bundled Material Symbols Rounded subset
 /// ([`crate::fonts::ICONS`]). Both draw in the current text color in a 16 px box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -26,6 +26,7 @@ pub enum Icon {
     ChevronDown,
     Check,
     Plus,
+    /// Copy (`content_copy`).
     Copy,
     /// The select tool (`arrow_selector_tool`).
     Select,
@@ -126,8 +127,8 @@ impl Icon {
             | Icon::ChevronRight
             | Icon::ChevronDown
             | Icon::Check
-            | Icon::Plus
-            | Icon::Copy => return None,
+            | Icon::Plus => return None,
+            Icon::Copy => '\u{e14d}',
             Icon::Select => '\u{f82f}',
             Icon::Pen => '\u{f604}',
             Icon::Highlighter => '\u{e6d1}',
@@ -206,15 +207,6 @@ impl Icon {
             Icon::Plus => {
                 line(vec![p(8.0, 3.0), p(8.0, 13.0)]);
                 line(vec![p(3.0, 8.0), p(13.0, 8.0)]);
-            }
-            Icon::Copy => {
-                painter.rect_stroke(
-                    Rect::from_min_max(p(6.0, 6.0), p(13.0, 13.0)),
-                    CornerRadius::same(2),
-                    stroke,
-                    StrokeKind::Middle,
-                );
-                line(vec![p(10.0, 3.0), p(3.0, 3.0), p(3.0, 10.0)]);
             }
             // Drawn from the font above.
             _ => {}

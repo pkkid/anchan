@@ -121,7 +121,7 @@ ICONS = {
     "redo": ("M10.5 3.5 L13.5 6.5 L10.5 9.5 M13.5 6.5 H6 C3.8 6.5 2.5 8 2.5 10 C2.5 12 3.8 13.5 6 13.5 H8.5", "s"),
     "trash": ("M2.5 4.5 H13.5 M6 4.5 V2.5 H10 V4.5 M4 4.5 L4.8 14 H11.2 L12 4.5", "s"),
     "save": ("M8 2 V10 M4.5 6.8 L8 10.3 L11.5 6.8 M2.5 13.5 H13.5", "s"),
-    "copy": ("M5.5 5.5 H13.5 V13.5 H5.5 Z M10.5 5.5 V2.5 H2.5 V10.5 H5.5", "s"),
+    "copy": ("M6.5 2.5 H12.5 V10.5 H6.5 Z M3.5 5.5 V13.5 H9.5", "s"),
     "share": ("M8 10 V2.2 M4.6 5.4 L8 2 L11.4 5.4 M2.5 9 V13.5 H13.5 V9", "s"),
     "menu": ("M2.5 4 H13.5 M2.5 8 H13.5 M2.5 12 H13.5", "s"),
     "folder": ("M1.8 3.2 H6.2 L7.8 5 H14.2 V13.2 H1.8 Z", "s"),
@@ -214,7 +214,7 @@ def button(par, x, y, w, h, label=None, ic=None, style="flat", r=None, size=13, 
         icon(b, ic, (w - 16) / 2, (h - 16) / 2, 16, col)
     return b
 
-def segmented(par, x, y, items, active=0, h=32, w=None, icons=False, labels_with_icons=None, bg="#ffffff12"):
+def segmented(par, x, y, items, active=0, h=32, w=None, icons=False, labels_with_icons=None, bg="#ffffff14"):
     """items: list of labels or icon names."""
     n = len(items)
     if w is None: w = n * 72
@@ -222,7 +222,7 @@ def segmented(par, x, y, items, active=0, h=32, w=None, icons=False, labels_with
     iw = (w - 4) / n
     for i, it in enumerate(items):
         if i == active:
-            rect(seg, 2 + i * iw, 2, iw, h - 4, fill="#ffffff2e", r=7, fx=SOFT)
+            rect(seg, 2 + i * iw, 2, iw, h - 4, fill="#5e5e64", r=7, fx=SOFT)
         if icons:
             icon(seg, it, 2 + i * iw + (iw - 16) / 2, (h - 16) / 2, 16, FG if i == active else DIM)
         elif labels_with_icons:
@@ -230,9 +230,9 @@ def segmented(par, x, y, items, active=0, h=32, w=None, icons=False, labels_with
             tw = len(it) * 13 * 0.58
             sx = 2 + i * iw + (iw - tw - 22) / 2
             icon(seg, ic, sx, (h - 16) / 2, 16, FG if i == active else DIM)
-            vtext(seg, sx + 22, 0, h, it, 13, FG if i == active else DIM, "Medium")
+            vtext(seg, sx + 22, 0, h, it, 13, FG if i == active else DIM, "Medium" if i == active else "Regular")
         else:
-            ctext(seg, 2 + i * iw, 0, iw, h, it, 13, FG if i == active else DIM, "Medium")
+            ctext(seg, 2 + i * iw, 0, iw, h, it, 13, FG if i == active else DIM, "Medium" if i == active else "Regular")
     return seg
 
 def switch(par, x, y, on=True):

@@ -42,7 +42,7 @@ fn swatch_sheet(tokens: Tokens) -> impl FnMut(&mut egui::Ui) {
 
 fn sheet(scheme: Scheme) -> Result<TestUi<'static>, TestError> {
     let tokens = Tokens::adwaita(scheme, ADWAITA_BLUE);
-    TestUi::new(tokens, Vec2::new(320.0, 800.0), swatch_sheet(tokens))
+    TestUi::new(tokens, Vec2::new(320.0, 880.0), swatch_sheet(tokens))
 }
 
 #[test]
@@ -167,4 +167,43 @@ fn apply_sets_the_scheme_and_fonts() {
         families.contains(&shade_ui_kit::fonts::bold()),
         "{families:?}"
     );
+}
+
+/// `top` over the opaque `bottom`, blended in gamma space as egui paints.
+fn over(top: Color32, bottom: Color32) -> Color32 {
+    let a = f32::from(top.a()) / 255.0;
+    let mix = |t: u8, b: u8| (f32::from(t) + f32::from(b) * (1.0 - a)).round() as u8;
+    Color32::from_rgb(
+        mix(top.r(), bottom.r()),
+        mix(top.g(), bottom.g()),
+        mix(top.b(), bottom.b()),
+    )
+}
+
+/// WCAG contrast ratio of two opaque colors.
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let lum = |c: Color32| {
+        let l = egui::Rgba::from(c);
+        0.2126 * l.r() + 0.7152 * l.g() + 0.0722 * l.b()
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+#[test]
+fn active_segment_stands_out_from_its_track() {
+    for scheme in [Scheme::Dark, Scheme::Light] {
+        let c = Tokens::adwaita(scheme, ADWAITA_BLUE).colors;
+        for surface in [c.window_bg, c.headerbar_bg, c.sidebar_bg, c.popover_bg] {
+            let track = over(c.segment_track_bg, surface);
+            let active = over(c.segment_active_bg, track);
+            let ratio = contrast(active, track);
+            assert!(
+                ratio >= 1.4,
+                "{scheme:?}: active segment {active:?} on track {track:?} is only {ratio:.2}:1"
+            );
+            // The label on the raised fill stays easy to read.
+            assert!(contrast(over(c.fg, active), active) >= 4.5);
+        }
+    }
 }
