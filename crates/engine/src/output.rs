@@ -5,20 +5,20 @@
 //! bridge. Save, export, copy, upload, open with and `snap.render` all call [`render`], so
 //! they give the same pixels at the same scale.
 //!
-//! Annotations: [`items`] maps each annotation onto a render [`Item`], field by field. Strokes
-//! and shapes (M3.7), text and numbers (M3.8) are mapped; hides (M3.9) are skipped until
-//! render can draw them, and that story adds them to the `match` in [`item`]. A number badge
-//! gets its number here: its position among the document's badges (`Document::number_of`).
+//! Annotations: [`items`] maps each annotation onto a render [`Item`], field by field: strokes
+//! and shapes, text and numbers, and hides. A number badge gets its number here: its position
+//! among the document's badges (`Document::number_of`).
 
 use shade_core::arrow::Route;
-use shade_core::{Error, Point, RgbaImage};
+use shade_core::{Error, Point, Rect, RgbaImage};
 use shade_doc::style::{
-    ArrowHeads, ArrowPath, Dash, LineStyle, ShapeStyle, TextAlign, TextBackground, TextStyle,
+    ArrowHeads, ArrowPath, Dash, HideMode, HideShape, HideStyle, LineStyle, ShapeStyle, TextAlign,
+    TextBackground, TextStyle,
 };
 use shade_doc::{Annotation, Aspect, Background, Document, FrameSettings, GradientKind, Shape};
 use shade_render::frame::{self as rframe, Frame};
 use shade_render::{Item, Renderer, Scene};
-use shade_render::{annot_text, shapes, text as rtext};
+use shade_render::{annot_text, hide, shapes, text as rtext};
 
 /// The renderer's frame for `settings`. Borrows the background image, if any.
 pub fn frame(settings: &FrameSettings) -> Frame<'_> {
@@ -69,7 +69,7 @@ pub fn items(doc: &Document) -> Vec<Item> {
     let mut badges = 0;
     doc.annotations()
         .iter()
-        .filter_map(|a| {
+        .map(|a| {
             if matches!(a.shape, Shape::Number { .. }) {
                 badges += 1;
             }
@@ -78,9 +78,9 @@ pub fn items(doc: &Document) -> Vec<Item> {
         .collect()
 }
 
-/// One annotation as a render item, or `None` while its kind has no draw function yet.
-/// `badges` is the number of badges up to and including this one.
-fn item(annotation: &Annotation, badges: usize) -> Option<Item> {
+/// One annotation as a render item. `badges` is the number of badges up to and including
+/// this one.
+fn item(annotation: &Annotation, badges: usize) -> Item {
     use shade_render::shapes::Shape as R;
     let shape = match &annotation.shape {
         Shape::Pen { points, style } => R::Pen {
@@ -132,20 +132,37 @@ fn item(annotation: &Annotation, badges: usize) -> Option<Item> {
             origin,
             text,
             style,
-        } => return Some(Item::Text(text_item(*origin, text.as_str(), style))),
+        } => return Item::Text(text_item(*origin, text.as_str(), style)),
         Shape::Number { center, style } => {
-            return Some(Item::Text(annot_text::Text::Number {
+            return Item::Text(annot_text::Text::Number {
                 center: *center,
                 number: badges,
                 diameter: style.size.get(),
                 color: style.color,
                 text_color: style.text_color,
-            }));
+            });
         }
-        // Hook for M3.9 (hides): map them onto their `Item`s here once render can draw them.
-        Shape::Hide { .. } => return None,
+        Shape::Hide { rect, style } => return Item::Hide(hide_item(*rect, style)),
     };
-    Some(Item::Shape(shape))
+    Item::Shape(shape)
+}
+
+fn hide_item(rect: Rect, s: &HideStyle) -> hide::Hide {
+    hide::Hide {
+        rect,
+        mode: match s.mode {
+            HideMode::Blur => hide::Mode::Blur,
+            HideMode::Pixelate => hide::Mode::Pixelate,
+            HideMode::Redact => hide::Mode::Redact,
+        },
+        strength: s.strength.get(),
+        outline: match s.shape {
+            HideShape::Rect => hide::Outline::Rect,
+            HideShape::Rounded => hide::Outline::Rounded,
+            HideShape::Ellipse => hide::Outline::Ellipse,
+        },
+        color: s.color,
+    }
 }
 
 fn text_item(origin: Point, text: &str, s: &TextStyle) -> annot_text::Text {
@@ -312,10 +329,87 @@ mod tests {
             end: Point::new(20.0, 1.0).unwrap(),
             style: LineStyle::default(),
         };
-        assert!(item(&Annotation { id, shape: line }, 0).is_some());
+        assert!(matches!(
+            item(&Annotation { id, shape: line }, 0),
+            Item::Shape(_)
+        ));
         let out = render(&mut Renderer::new(), &doc, 1.0).unwrap();
         assert_eq!(out.pixel(10, 10), Some(Color::from_rgba8(0, 0, 255, 255)));
         assert_eq!(out.pixel(0, 19), Some(Color::WHITE));
+    }
+
+    #[test]
+    fn hides_map_field_by_field_and_are_drawn_into_the_render() {
+        use shade_core::Rect;
+        use shade_doc::Op;
+        use shade_doc::style::Percent;
+        // Distinct pixels, so a redact that let any through would show.
+        let mut px = Vec::new();
+        for y in 0..20u8 {
+            for x in 0..30u8 {
+                px.extend_from_slice(&[x * 8, y * 12, 200, 255]);
+            }
+        }
+        let image = RgbaImage::new(30, 20, px).unwrap();
+        let mut doc = Document::new(image.clone()).unwrap();
+        let rect = Rect::new(2.0, 3.0, 10.0, 8.0).unwrap();
+        let style = HideStyle {
+            mode: HideMode::Redact,
+            strength: Percent::new(70.0).unwrap(),
+            shape: HideShape::Ellipse,
+            color: Color::from_rgba8(9, 8, 7, 255),
+        };
+        let mapped = hide_item(rect, &style);
+        assert_eq!(
+            mapped,
+            hide::Hide {
+                rect,
+                mode: hide::Mode::Redact,
+                strength: 70.0,
+                outline: hide::Outline::Ellipse,
+                color: Color::from_rgba8(9, 8, 7, 255),
+            }
+        );
+        for (mode, want) in [
+            (HideMode::Blur, hide::Mode::Blur),
+            (HideMode::Pixelate, hide::Mode::Pixelate),
+        ] {
+            assert_eq!(hide_item(rect, &HideStyle { mode, ..style }).mode, want);
+        }
+        let shapes = [
+            (HideShape::Rect, hide::Outline::Rect),
+            (HideShape::Rounded, hide::Outline::Rounded),
+        ];
+        for (shape, want) in shapes {
+            assert_eq!(hide_item(rect, &HideStyle { shape, ..style }).outline, want);
+        }
+
+        let id = doc.next_annotation_id().unwrap();
+        let shape = Shape::Hide {
+            rect,
+            style: HideStyle {
+                shape: HideShape::Rect,
+                ..style
+            },
+        };
+        doc.apply(Op::Add {
+            index: 0,
+            annotation: Annotation { id, shape },
+        })
+        .unwrap();
+        assert!(matches!(items(&doc)[..], [Item::Hide(_)]));
+        let out = render(&mut Renderer::new(), &doc, 1.0).unwrap();
+        for y in 0..20 {
+            for x in 0..30 {
+                let inside = (2..12).contains(&x) && (3..11).contains(&y);
+                let want = if inside {
+                    Color::from_rgba8(9, 8, 7, 255)
+                } else {
+                    image.pixel(x, y).unwrap()
+                };
+                assert_eq!(out.pixel(x, y), Some(want), "({x}, {y})");
+            }
+        }
     }
 
     #[test]

@@ -8,6 +8,8 @@ mod annot_text;
 mod codec;
 #[path = "render/frame.rs"]
 mod frame;
+#[path = "render/hide.rs"]
+mod hide;
 #[path = "render/shapes.rs"]
 mod shapes;
 #[path = "render/support.rs"]

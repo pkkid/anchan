@@ -8,6 +8,9 @@
 //! 3. the annotations, bottom to top, each through the draw function of its kind:
 //!    [`crate::shapes`], [`crate::annot_text`] and [`crate::hide`].
 //!
+//! Before step 1, every source pixel under a redact is painted over in the redact's color
+//! ([`crate::hide::redact_source`]), so no draw step can ever read what a redact covers.
+//!
 //! Preview and full-resolution export share this code; only the scale differs. At 1x the
 //! screenshot's pixels are copied exactly. Every size is checked before anything is
 //! allocated: an output wider or taller than [`crate::frame::MAX_SIDE`] or with more than
@@ -162,7 +165,9 @@ impl Renderer {
         frame::shadow_region(scene.frame, &layout, scale, (w, h))?;
         let mut out =
             Pixmap::new(w, h).ok_or_else(|| Error::bad_params("the render size is not valid"))?;
-        let source = to_pixmap(scene.source)?;
+        let mut source = to_pixmap(scene.source)?;
+        // Before anything reads the source, so no pixel under a redact reaches the output.
+        crate::hide::redact_source(&mut source, scene.items);
         let crop = layout.crop;
         let shot = if (crop.width, crop.height) == (source.width(), source.height()) {
             None
