@@ -20,6 +20,7 @@ shade-engine = { path = "crates/engine" }
 shade-fs = { path = "crates/fs" }
 shade-platform = { path = "crates/platform" }
 shade-mcp = { path = "crates/mcp" }
+shade-measure = { path = "crates/measure" }
 shade-render = { path = "crates/render" }
 shade-ui-kit = { path = "crates/ui-kit" }
 # `open_uri` for "Open with..." (crates/platform-linux/src/launcher.rs).
