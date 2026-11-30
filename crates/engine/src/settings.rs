@@ -14,6 +14,10 @@
 use serde_json::{Map, Value, json};
 use shade_color::Format;
 use shade_core::{Error, ErrorCode, Result};
+use shade_doc::AnnotationKind;
+use shade_doc::style::{
+    ArrowStyle, HideStyle, LineStyle, NumberStyle, ShapeStyle, StrokeStyle, TextStyle,
+};
 
 use crate::config::Config;
 
@@ -46,6 +50,19 @@ pub enum Kind {
         /// The most entries.
         max: usize,
     },
+    /// A color in any format the color parser reads (`#3584e4`, `rgb(53, 132, 228)`, a color
+    /// copied from a palette). It is stored as uppercase hex, `#RRGGBB` or `#RRGGBBAA`.
+    Color,
+    /// A screen position `[x, y]` with each coordinate in `min..=max`, or `null` for none.
+    Point {
+        /// The smallest coordinate.
+        min: i64,
+        /// The largest coordinate.
+        max: i64,
+    },
+    /// An annotation tool's style: an object of that kind's style type (`shade_doc::style`),
+    /// every field given. Stored as the style serializes.
+    Style(AnnotationKind),
 }
 
 /// A setting's default.
@@ -53,12 +70,16 @@ pub enum Kind {
 pub enum DefaultValue {
     /// For [`Kind::Bool`].
     Bool(bool),
-    /// For [`Kind::Choice`] and [`Kind::Text`].
+    /// For [`Kind::Choice`], [`Kind::Text`] and [`Kind::Color`] (which must be uppercase hex).
     Str(&'static str),
     /// For [`Kind::Int`].
     Int(i64),
     /// For [`Kind::List`].
     List(&'static [&'static str]),
+    /// `null`, for [`Kind::Point`]: no value.
+    Null,
+    /// For [`Kind::Style`]: the built-in style of that kind.
+    Style(AnnotationKind),
 }
 
 impl DefaultValue {
@@ -68,6 +89,8 @@ impl DefaultValue {
             DefaultValue::Str(s) => json!(s),
             DefaultValue::Int(n) => json!(n),
             DefaultValue::List(l) => json!(l),
+            DefaultValue::Null => Value::Null,
+            DefaultValue::Style(kind) => default_style(kind),
         }
     }
 }
@@ -100,11 +123,89 @@ const fn format_ids() -> [&'static str; Format::ALL.len()] {
     }
     ids
 }
-const ORIENTATIONS: &[&str] = &["horizontal", "vertical"];
-const RULER_PRESETS: &[&str] = &["paper", "ink", "highlighter", "glass"];
+/// The ruler orientations, as `ruler.orientation` stores them.
+pub const ORIENTATIONS: &[&str] = &["horizontal", "vertical"];
+/// The ruler preset ids, as `ruler.preset` stores them.
+pub const RULER_PRESETS: &[&str] = &["paper", "ink", "highlighter", "glass"];
+/// How far from the origin a stored ruler position may be, in px, either way.
+pub const MAX_POSITION: i64 = 65_536;
+
+/// The Snap tools, as `snap.tool` stores them and `snap.tool.set` takes them.
+pub const SNAP_TOOLS: &[&str] = &[
+    "select",
+    "pen",
+    "highlighter",
+    "line",
+    "arrow",
+    "rect",
+    "oval",
+    "text",
+    "number",
+    "hide",
+    "crop",
+    "eyedropper",
+];
 
 const fn key(key: &'static str, kind: Kind, default: DefaultValue) -> KeySpec {
     KeySpec { key, kind, default }
+}
+
+const fn style_key(key: &'static str, kind: AnnotationKind) -> KeySpec {
+    KeySpec {
+        key,
+        kind: Kind::Style(kind),
+        default: DefaultValue::Style(kind),
+    }
+}
+
+/// The settings key that holds `kind`'s tool style: `snap.style.<kind>`.
+pub fn style_key_of(kind: AnnotationKind) -> &'static str {
+    match kind {
+        AnnotationKind::Pen => "snap.style.pen",
+        AnnotationKind::Highlighter => "snap.style.highlighter",
+        AnnotationKind::Line => "snap.style.line",
+        AnnotationKind::Arrow => "snap.style.arrow",
+        AnnotationKind::Rect => "snap.style.rect",
+        AnnotationKind::Oval => "snap.style.oval",
+        AnnotationKind::Text => "snap.style.text",
+        AnnotationKind::Number => "snap.style.number",
+        AnnotationKind::Hide => "snap.style.hide",
+    }
+}
+
+/// The built-in style of `kind`, as JSON.
+pub fn default_style(kind: AnnotationKind) -> Value {
+    let v = match kind {
+        AnnotationKind::Pen => serde_json::to_value(StrokeStyle::pen()),
+        AnnotationKind::Highlighter => serde_json::to_value(StrokeStyle::highlighter()),
+        AnnotationKind::Line => serde_json::to_value(LineStyle::default()),
+        AnnotationKind::Arrow => serde_json::to_value(ArrowStyle::default()),
+        AnnotationKind::Rect | AnnotationKind::Oval => serde_json::to_value(ShapeStyle::default()),
+        AnnotationKind::Text => serde_json::to_value(TextStyle::default()),
+        AnnotationKind::Number => serde_json::to_value(NumberStyle::default()),
+        AnnotationKind::Hide => serde_json::to_value(HideStyle::default()),
+    };
+    // The style types serialize to plain objects; this cannot fail.
+    v.unwrap_or(Value::Null)
+}
+
+/// `value` read as a `kind` style and written back in its canonical form, or why not.
+pub fn check_style(kind: AnnotationKind, value: &Value) -> std::result::Result<Value, String> {
+    fn round<T: serde::de::DeserializeOwned + serde::Serialize>(
+        v: &Value,
+    ) -> std::result::Result<Value, String> {
+        let typed: T = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+        serde_json::to_value(typed).map_err(|e| e.to_string())
+    }
+    match kind {
+        AnnotationKind::Pen | AnnotationKind::Highlighter => round::<StrokeStyle>(value),
+        AnnotationKind::Line => round::<LineStyle>(value),
+        AnnotationKind::Arrow => round::<ArrowStyle>(value),
+        AnnotationKind::Rect | AnnotationKind::Oval => round::<ShapeStyle>(value),
+        AnnotationKind::Text => round::<TextStyle>(value),
+        AnnotationKind::Number => round::<NumberStyle>(value),
+        AnnotationKind::Hide => round::<HideStyle>(value),
+    }
 }
 
 /// Every setting, in the order docs/commands.md lists them.
@@ -175,6 +276,56 @@ pub static KEYS: &[KeySpec] = &[
         Kind::Choice(RULER_PRESETS),
         DefaultValue::Str("paper"),
     ),
+    // The ruler style defaults are the Paper preset (`crate::ruler::Preset::Paper`).
+    key(
+        "ruler.background",
+        Kind::Color,
+        DefaultValue::Str("#FFFFFF"),
+    ),
+    key(
+        "ruler.foreground",
+        Kind::Color,
+        DefaultValue::Str("#000000"),
+    ),
+    key(
+        "ruler.opacity",
+        Kind::Int { min: 0, max: 100 },
+        DefaultValue::Int(85),
+    ),
+    key(
+        "ruler.font_size",
+        Kind::Int { min: 6, max: 48 },
+        DefaultValue::Int(11),
+    ),
+    key("ruler.lock", Kind::Bool, DefaultValue::Bool(false)),
+    key("ruler.readout", Kind::Bool, DefaultValue::Bool(true)),
+    key(
+        "ruler.position",
+        Kind::Point {
+            min: -MAX_POSITION,
+            max: MAX_POSITION,
+        },
+        DefaultValue::Null,
+    ),
+    key(
+        "snap.tool",
+        Kind::Choice(SNAP_TOOLS),
+        DefaultValue::Str("select"),
+    ),
+    key(
+        "snap.remember_default",
+        Kind::Bool,
+        DefaultValue::Bool(true),
+    ),
+    style_key("snap.style.pen", AnnotationKind::Pen),
+    style_key("snap.style.highlighter", AnnotationKind::Highlighter),
+    style_key("snap.style.line", AnnotationKind::Line),
+    style_key("snap.style.arrow", AnnotationKind::Arrow),
+    style_key("snap.style.rect", AnnotationKind::Rect),
+    style_key("snap.style.oval", AnnotationKind::Oval),
+    style_key("snap.style.text", AnnotationKind::Text),
+    style_key("snap.style.number", AnnotationKind::Number),
+    style_key("snap.style.hide", AnnotationKind::Hide),
 ];
 
 /// The spec for `key`, or `not_found` naming the keys in the same area.
@@ -243,6 +394,37 @@ impl KeySpec {
                 }
                 Ok(json!(words))
             }
+            Kind::Color => {
+                let want = || bad("a color, such as #3584e4 or rgb(53, 132, 228)".into());
+                let text = value.as_str().ok_or_else(want)?;
+                // The parser refuses text over its own size limit.
+                let parsed = shade_color::parse(text).map_err(|_| want())?;
+                Ok(json!(Format::Hex.write(parsed.color)))
+            }
+            Kind::Point { min, max } => {
+                if value.is_null() {
+                    return Ok(Value::Null);
+                }
+                let want = || {
+                    bad(format!(
+                        "null or [x, y] with whole numbers from {min} to {max}"
+                    ))
+                };
+                match value.as_array().map(Vec::as_slice) {
+                    Some([x, y]) => match (x.as_i64(), y.as_i64()) {
+                        (Some(x), Some(y))
+                            if (min..=max).contains(&x) && (min..=max).contains(&y) =>
+                        {
+                            Ok(json!([x, y]))
+                        }
+                        _ => Err(want()),
+                    },
+                    _ => Err(want()),
+                }
+            }
+            Kind::Style(kind) => {
+                check_style(kind, value).map_err(|e| bad(format!("a {kind:?} style ({e})")))
+            }
         }
     }
 
@@ -260,6 +442,9 @@ impl KeySpec {
             Kind::Text => json!({ "type": "text", "max": MAX_TEXT_CHARS }),
             Kind::Int { min, max } => json!({ "type": "int", "min": min, "max": max }),
             Kind::List { of, max } => json!({ "type": "list", "values": of, "max": max }),
+            Kind::Color => json!({ "type": "color" }),
+            Kind::Point { min, max } => json!({ "type": "point", "min": min, "max": max }),
+            Kind::Style(kind) => json!({ "type": "style", "kind": kind }),
         }
     }
 }
@@ -332,7 +517,41 @@ impl<'a> SettingsMut<'a> {
         let new = spec.check(value)?;
         self.config.edit_section(SECTION, |section| {
             let previous = current(Some(section), spec);
-            insert(section, spec.key, new)?;
+            insert(section, spec, new)?;
+            Ok(previous)
+        })
+    }
+
+    /// Stores several values in one save, all or none. Returns the value each replaced, in
+    /// order. Fails like [`SettingsMut::set`] on the first bad key or value, changing nothing.
+    pub fn set_many(&mut self, values: &[(&str, Value)]) -> Result<Vec<Value>> {
+        let mut checked = Vec::with_capacity(values.len());
+        for (key, value) in values {
+            let spec = spec(key)?;
+            checked.push((spec, spec.check(value)?));
+        }
+        self.config.edit_section(SECTION, |section| {
+            // Change a copy, so a failure partway leaves the section as it was.
+            let mut next = section.clone();
+            let mut previous = Vec::with_capacity(checked.len());
+            for (spec, new) in checked {
+                previous.push(current(Some(&next), spec));
+                insert(&mut next, spec, new)?;
+            }
+            *section = next;
+            Ok(previous)
+        })
+    }
+
+    /// Stores `next(current)` for `key` and saves, reading the current value from the file in
+    /// the same edit, so a change another process made meanwhile is what `next` sees. Returns
+    /// the value it replaced. Fails like [`SettingsMut::set`] when `next` gives a bad value.
+    pub fn update(&mut self, key: &str, next: impl FnOnce(&Value) -> Value) -> Result<Value> {
+        let spec = spec(key)?;
+        self.config.edit_section(SECTION, |section| {
+            let previous = current(Some(section), spec);
+            let new = spec.check(&next(&previous))?;
+            insert(section, spec, new)?;
             Ok(previous)
         })
     }
@@ -342,7 +561,7 @@ impl<'a> SettingsMut<'a> {
         let spec = spec(key)?;
         self.config.edit_section(SECTION, |section| {
             let previous = current(Some(section), spec);
-            remove(section, spec.key)?;
+            remove(section, spec)?;
             Ok(previous)
         })
     }
@@ -369,6 +588,12 @@ fn not_an_object(value: Option<&Value>, key: &str) -> Result<()> {
     }
 }
 
+/// Whether `spec`'s value is itself an object (a style), so the object at its key is the
+/// value and not a group of unknown keys.
+fn holds_object(spec: &KeySpec) -> bool {
+    matches!(spec.kind, Kind::Style(_))
+}
+
 fn lookup<'a>(section: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     let mut parts = key.split('.');
     let mut value = section.get(parts.next()?)?;
@@ -380,7 +605,8 @@ fn lookup<'a>(section: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
 
 /// Sets `key` (dotted) to `value`, making objects on the way. Fails, changing nothing, when a
 /// part of the path already holds something that is not an object.
-fn insert(section: &mut Map<String, Value>, key: &str, value: Value) -> Result<()> {
+fn insert(section: &mut Map<String, Value>, spec: &KeySpec, value: Value) -> Result<()> {
+    let key = spec.key;
     let parts: Vec<&str> = key.split('.').collect();
     let Some((last, path)) = parts.split_last() else {
         return Err(Error::internal("empty settings key"));
@@ -403,7 +629,9 @@ fn insert(section: &mut Map<String, Value>, key: &str, value: Value) -> Result<(
             }
         }
     }
-    not_an_object(at.and_then(|m| m.get(*last)), key)?;
+    if !holds_object(spec) {
+        not_an_object(at.and_then(|m| m.get(*last)), key)?;
+    }
     let mut map = section;
     for part in path {
         let entry = map
@@ -423,7 +651,8 @@ fn insert(section: &mut Map<String, Value>, key: &str, value: Value) -> Result<(
     Ok(())
 }
 
-fn remove(section: &mut Map<String, Value>, key: &str) -> Result<()> {
+fn remove(section: &mut Map<String, Value>, spec: &KeySpec) -> Result<()> {
+    let key = spec.key;
     let parts: Vec<&str> = key.split('.').collect();
     let Some((last, path)) = parts.split_last() else {
         return Ok(());
@@ -435,7 +664,9 @@ fn remove(section: &mut Map<String, Value>, key: &str) -> Result<()> {
             None => return Ok(()),
         }
     }
-    not_an_object(map.get(*last), key)?;
+    if !holds_object(spec) {
+        not_an_object(map.get(*last), key)?;
+    }
     // `shift_remove` keeps the order of the keys that remain.
     map.shift_remove(*last);
     Ok(())
@@ -851,6 +1082,114 @@ mod tests {
         assert_eq!(s.reset("snap.close_behaviour").unwrap(), "ask");
         s.set("general.tray", &json!(false)).unwrap();
         assert_eq!(on_disk(&path)["settings"]["snap"], 3);
+    }
+
+    #[test]
+    fn colors_are_parsed_and_stored_as_uppercase_hex() {
+        let mut c = Config::in_memory();
+        let mut s = SettingsMut::of(&mut c);
+        for (text, hex) in [
+            ("#3584e4", "#3584E4"),
+            ("rgb(53, 132, 228)", "#3584E4"),
+            (" fff ", "#FFFFFF"),
+            ("rgba(0, 0, 0, 0.5)", "#00000080"),
+        ] {
+            s.set("ruler.background", &json!(text)).unwrap();
+            assert_eq!(s.read().get("ruler.background").unwrap(), hex, "{text}");
+        }
+        for bad in [
+            json!(""),
+            json!("nope"),
+            json!(3),
+            json!(null),
+            json!(["#fff"]),
+        ] {
+            let err = s.set("ruler.background", &bad).unwrap_err();
+            assert_eq!(err.code, ErrorCode::BadParams, "{bad}");
+            assert!(err.message.contains("ruler.background"), "{}", err.message);
+        }
+    }
+
+    #[test]
+    fn points_take_two_whole_numbers_in_range_or_null() {
+        let mut c = Config::in_memory();
+        let mut s = SettingsMut::of(&mut c);
+        assert_eq!(s.read().get("ruler.position").unwrap(), Value::Null);
+        assert_eq!(
+            s.set("ruler.position", &json!([MAX_POSITION, -MAX_POSITION]))
+                .unwrap(),
+            Value::Null
+        );
+        assert_eq!(
+            s.read().get("ruler.position").unwrap(),
+            json!([MAX_POSITION, -MAX_POSITION])
+        );
+        assert_eq!(
+            s.read().entry("ruler.position").unwrap()["is_default"],
+            false
+        );
+        for bad in [
+            json!([MAX_POSITION + 1, 0]),
+            json!([0]),
+            json!([0, 0, 0]),
+            json!([0, 1.5]),
+            json!({"x": 0, "y": 0}),
+            json!(0),
+        ] {
+            let err = s.set("ruler.position", &bad).unwrap_err();
+            assert_eq!(err.code, ErrorCode::BadParams, "{bad}");
+        }
+        s.set("ruler.position", &Value::Null).unwrap();
+        assert_eq!(
+            s.read().entry("ruler.position").unwrap()["is_default"],
+            true
+        );
+    }
+
+    #[test]
+    fn set_many_saves_all_or_nothing() {
+        let (_dir, path) = temp();
+        let mut c = open(&path);
+        let mut s = SettingsMut::of(&mut c);
+        let previous = s
+            .set_many(&[
+                ("ruler.opacity", json!(50)),
+                ("ruler.background", json!("#000")),
+            ])
+            .unwrap();
+        assert_eq!(previous, vec![json!(85), json!("#FFFFFF")]);
+        assert_eq!(
+            on_disk(&path)["settings"]["ruler"],
+            json!({"opacity": 50, "background": "#000000"})
+        );
+        // A bad value anywhere stores nothing.
+        let err = s
+            .set_many(&[("ruler.opacity", json!(60)), ("ruler.lock", json!("yes"))])
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadParams);
+        let err = s
+            .set_many(&[("ruler.opacity", json!(60)), ("ruler.nope", json!(1))])
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::NotFound);
+        assert_eq!(get(&open(&path), "ruler.opacity"), 50);
+        // So does a key the file blocks, even after an earlier key was applied.
+        let text = r#"{"settings": {"ruler": {"lock": {"future": 1}}}}"#;
+        write(&path, text);
+        let mut c = open(&path);
+        let err = SettingsMut::of(&mut c)
+            .set_many(&[("ruler.opacity", json!(60)), ("ruler.lock", json!(true))])
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Io);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        // In memory too.
+        let mut m = Config::in_memory();
+        let mut s = SettingsMut::of(&mut m);
+        s.set_many(&[("snap.upload_command", json!("x"))]).unwrap();
+        assert!(
+            s.set_many(&[("ruler.opacity", json!(1)), ("ruler.lock", json!(2))])
+                .is_err()
+        );
+        assert_eq!(s.read().get("ruler.opacity").unwrap(), 85);
     }
 
     #[test]

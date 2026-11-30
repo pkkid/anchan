@@ -13,19 +13,54 @@ publish = false
 # Shared versions, for internal crates and third-party ones. Add an entry when a crate first
 # uses it (Cargo warns on unused entries); crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
+shade-canvas = { path = "crates/canvas" }
 shade-color = { path = "crates/color" }
+shade-control = { path = "crates/control" }
 shade-core = { path = "crates/core" }
+shade-doc = { path = "crates/doc" }
 shade-engine = { path = "crates/engine" }
 shade-fs = { path = "crates/fs" }
 shade-platform = { path = "crates/platform" }
+shade-platform-linux = { path = "crates/platform-linux" }
 shade-mcp = { path = "crates/mcp" }
+shade-measure = { path = "crates/measure" }
+shade-render = { path = "crates/render" }
+shade-ui = { path = "crates/ui" }
+shade-ui-kit = { path = "crates/ui-kit" }
+# `open_uri` for "Open with..." (crates/platform-linux/src/launcher.rs).
+ashpd = { version = "0.13", default-features = false, features = ["open_uri"] }
+async-io = "2"
+futures-lite = { version = "2", default-features = false }
+base64 = "0.22"
+# Runs a blocking wait off zbus's executor (already in the tree through zbus's async-io).
+blocking = "1.7"
+getrandom = "0.4"
+image-webp = "0.2"
+# JPEG encode for Snap export (pure Rust; its IJG notice is in ATTRIBUTION.md).
+jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
 png = "0.18"
+# The UI stack (docs/architecture.md §2): wgpu renderer only (no glow), Wayland and X11, and
+# AccessKit. egui_kittest drives headless UI tests without its wgpu feature; tiny-skia
+# rasterises egui's tessellated output on the CPU for snapshots.
+egui = { version = "0.37", default-features = false }
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayland", "x11", "accesskit"] }
+egui_kittest = { version = "0.37", default-features = false }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 schemars = "1.2"
+# Text shaping and raster for render (docs/architecture.md §6): no system fonts (fontconfig
+# off), only the bundled faces, so text is the same on every machine.
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 proptest = { version = "1.11", default-features = false, features = ["std"] }
 sha2 = { version = "0.10", default-features = false }
+zune-core = "0.5"
+zune-jpeg = "0.5"
 toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }
+x11rb-protocol = { version = "0.13", default-features = false, features = ["std"] }
+# D-Bus for the portals: zbus on its own async-io executor, no tokio. ashpd 0.13 is the newest
+# on zbus 5, the version AccessKit already brings in.
+zbus = { version = "5.13", default-features = false }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
@@ -36,3 +71,9 @@ unimplemented = "deny"
 
 [profile.release]
 lto = "thin"
+
+# Dev builds optimize third-party crates (png, tiny-skia, egui, ...), so `cargo run` draws and
+# decodes at a usable speed; our own crates stay quick to rebuild and debug
+# (docs/development.md).
+[profile.dev.package."*"]
+opt-level = 2

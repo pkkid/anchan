@@ -45,3 +45,9 @@ platform. Windows and macOS follow.
     parent issue ("M0: Decide and scaffold", "M1: Headless core", ...) and its stories are
     sub-issues of that parent.
 12. Write without em dashes.
+13. **Headless first.** Agents and tests never use the live desktop session: no windows, no
+    portal dialogs, no real clipboard, screenshots or session bus. Prove UI with the `ui-kit`
+    test harness and snapshots. When the real app must run, use `scripts/headless-run.sh`,
+    which gives it a private headless compositor and bus (`docs/development.md`, "Headless
+    runs"). `#[ignore]` is no shield, since `cargo xtask ci` runs ignored tests: a test that
+    could reach the session points itself at a dead or private bus and display.

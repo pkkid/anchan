@@ -1,0 +1,26 @@
+# Material Symbols Rounded names bundled in MaterialSymbolsRounded-Subset.ttf, one per line.
+# Add a name, run scripts/icon-subset.py, then add the `Icon` variant (docs/development.md).
+arrow_selector_tool
+blur_on
+check
+circle
+colorize
+counter_1
+crop
+crop_free
+delete
+fit_screen
+ink_highlighter
+north_east
+palette
+pen_size_2
+photo_size_select_actual
+rectangle
+redo
+restart_alt
+stylus
+title
+tune
+undo
+zoom_in
+zoom_out

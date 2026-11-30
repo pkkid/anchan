@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 
 mod cli;
+mod launch;
 
 fn main() -> ExitCode {
     let stdin = std::io::stdin();

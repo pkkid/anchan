@@ -9,7 +9,8 @@ agent can therefore do exactly the same things, and they get the same pixels out
 surfaces   ui (egui, all platforms) · shade CLI · MCP · control channel
 engine     Session, command registry, undo history, keymap, jobs, settings, palette store
 core       doc (markup model) · render · canvas (editor behaviour) · color · measure
-platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier
+platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier,
+           Appearance, FileChooser, Instance, Launcher
 backends   linux (portals via ashpd) · windows · macos · fixture (tests, headless)
 ```
 
@@ -36,8 +37,9 @@ shade/
                         handles, snapping. Takes abstract pointer and key events, emits
                         commands and a display list for overlays
     platform            traits only, plus the Fixture implementation
-    platform-linux      ashpd portals (Screenshot, PickColor, Background, Settings), clipboard,
-                        tray via StatusNotifierItem (ksni)
+    platform-linux      ashpd portals (Screenshot, PickColor, Settings, FileChooser, OpenURI),
+                        X11 clipboard, D-Bus single instance, the upload command launcher;
+                        later the Background portal and the tray via StatusNotifierItem (ksni)
     platform-windows    later
     platform-macos      later
     engine              Session, registry (cmd/<area>.rs), undo, keymap, settings, palettes
@@ -93,12 +95,20 @@ and macOS.
 - **Plumbing we build ourselves**, all in pure Rust:
   - single instance over D-Bus with `zbus`
   - portals with `ashpd`
-  - file dialogs with `rfd` using its portal backend
+  - file dialogs through the FileChooser portal with `ashpd`
   - the tray with `ksni` on Linux and `tray-icon` elsewhere
   - our own header bar on GNOME, as client-side decorations
 - **No C dependencies.** There is no C/C++ build step, no C-linked system UI library, and no
-  GPL/LGPL code. `xtask deps` enforces an allow-list, with the OS binding crates (`windows-sys`,
-  `objc2`) allowed only in `platform-*`.
+  GPL/LGPL code. `xtask deps` enforces an allow-list. The OS binding crates (`windows-sys`,
+  `objc2`) are allowed in `platform-*`, and in `ui` and `ui-kit` because eframe and winit use
+  them. The Linux window system and GPU loaders that eframe brings (`wayland-sys`, `x11-dl`,
+  `khronos-egl` and friends) load their libraries at run time and compile no C; their entries
+  pin the features that keep it so. Crates for targets Shade never builds (Android, wasm) are
+  listed with that reason.
+- **The stack.** `eframe` with the wgpu renderer (no glow), Wayland, X11 and AccessKit, and no
+  default fonts or system clipboard; `ui-kit` bundles Adwaita Sans and Adwaita Mono instead.
+  `egui_kittest` (without its wgpu feature) runs UI tests headless, and `tiny-skia` holds the
+  CPU rasterizer that draws their snapshots.
 - **Trade-off accepted.** On GNOME the widgets imitate Adwaita closely but are not libadwaita
   itself, and accessibility comes through AccessKit. `docs/ux-guidelines.md` sets the bar for how
   close they must be.
@@ -208,7 +218,7 @@ Error codes:
 |---|---|
 | UI | Every button, menu item, key and gesture maps to a command id. `canvas` turns pointer events into commands. |
 | CLI | `shade commands [--filter]` lists the registry with its schemas (it runs `app.commands`). `shade run <id> --params '{...}' [--confirm]` runs one command and prints its envelope as one JSON line. `shade run script.jsonl` (or `-` for stdin) runs one `{ "id", "params" }` per line on one session and prints one envelope line each, stopping at the first failure unless `--keep-going`. `--screen <png>` gives the session a Fixture screen. Exit codes: 0 all steps succeeded, 1 a command failed, 2 usage error. Shortcut lines like `shade snap --area` are sugar for `run`. |
-| MCP | `shade mcp [--screen <png>]` (stdio, one JSON-RPC message per line, logs on stderr), on one session. Speaks MCP 2026-07-28 (`server/discover`, version in each request's `_meta`) and the `initialize` handshake of 2025-11-25 and 2025-06-18. Helpers are `command_list`, `command_run` and `command_batch` (later `doc_inspect` and `render_preview`), plus one tool per command, named from its id with `.` as `_` (`palette_add`), with its params schema as `inputSchema`. Hints come from `effect`: `Query` is read-only and idempotent, `Destructive` is destructive and its schema requires `confirm`. Each result carries the execute envelope as `structuredContent` and as text. See `crates/mcp/README.md`. |
+| MCP | `shade mcp [--screen <png>]` (stdio, one JSON-RPC message per line, logs on stderr), on one session. Speaks MCP 2026-07-28 (`server/discover`, version in each request's `_meta`) and the `initialize` handshake of 2025-11-25 and 2025-06-18. Helpers are `command_list`, `command_run`, `command_batch`, `doc_inspect` (runs `snap.inspect`) and `render_preview` (runs `snap.render` scaled so the longest side is at most `max_size`, default 1024, at most 2048, and returns the PNG as MCP image content), plus one tool per command, named from its id with `.` as `_` (`palette_add`), with its params schema as `inputSchema`. Hints come from `effect`: `Query` is read-only and idempotent, `Destructive` is destructive and its schema requires `confirm`. Each result carries the execute envelope as `structuredContent` and as text (for `render_preview`, without the base64 `png`). See `crates/mcp/README.md`. |
 | Control channel | A loopback socket with a token file, used for single-instance hand-off and for driving a running app from tests or agents. |
 
 ### Single instance and launch
@@ -228,10 +238,19 @@ Error codes:
 |---|---|---|---|
 | Capture | Screenshot portal (interactive for area and window, non-interactive for screen) | Graphics Capture | ScreenCaptureKit |
 | Eyedropper source | Non-interactive portal screenshot, frozen under Shade's loupe overlay; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
-| Clipboard | GDK clipboard (image and file) | Win32 | NSPasteboard |
+| Clipboard | X11 `CLIPBOARD` selection over Xwayland, bridged to Wayland by Mutter (text, image and files) | Win32 | NSPasteboard |
 | Global keys | User-bound GNOME shortcuts calling the CLI; GlobalShortcuts portal optional | RegisterHotKey | Carbon or event tap |
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
-| Ruler window | Undecorated, translucent; move and resize via compositor drag; on-top via GNOME's window menu | Topmost layered window | Floating NSWindow |
+| Ruler window | Undecorated, translucent; move and resize via compositor drag; on top only through GNOME's window menu (Alt+Space), which the app names in a toast | Topmost layered window | Floating NSWindow |
+| Appearance | Settings portal (`color-scheme`, `accent-color`) | Registry and UISettings | NSAppearance |
+| File dialogs | FileChooser portal | IFileDialog | NSOpenPanel, NSSavePanel |
+| Upload and Open with | Upload command through `/bin/sh`; Open with through the OpenURI portal's app chooser | Later | Later |
+| Single instance | D-Bus name ownership | Loopback control channel | Loopback control channel |
+
+On Linux, the portals go through `ashpd` on `zbus` (pure Rust, no tokio) behind a
+`PortalBackend` seam, so tests run with a fake portal and no bus
+(crates/platform-linux/README.md). `shade_platform_linux::platform()` builds the Linux
+`Platform` from the services built so far and fills the rest with Fixture services.
 
 The traits live in `platform` (crates/platform/README.md has the details):
 
@@ -243,6 +262,10 @@ The traits live in `platform` (crates/platform/README.md has the details):
 | `Shortcuts` | `bind`, `unbind`, `bindings`, and `take_activations` for pressed shortcuts |
 | `Tray` | `show(TrayMenu)`, `hide`, and `take_clicks` for chosen menu entries |
 | `Notifier` | `notify(Notification { title, body })` |
+| `Appearance` | `color_scheme()` (`Light`, `Dark` or `NoPreference`) and `accent()` (an optional color) |
+| `FileChooser` | `open(FileRequest)` and `save(FileRequest)` return the chosen path, or `cancelled` |
+| `Instance` | `acquire()` returns `Primary` or `Secondary`; `forward(InstanceRequest)` from a secondary, `take_requests()` in the primary |
+| `Launcher` | `run_command(cmdline, file)` runs the upload command and returns its output; `open_with(file)` hands a file to another app |
 
 The `Session` holds one `Platform`, a boxed service per trait, set with
 `Session::with_platform`. Calls fail with the shared error codes: `unsupported`, `cancelled`,
@@ -263,15 +286,22 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   3. annotations in order.
 
   Hides (blur, pixelate, redact) sample the source pixels under them at render time, so they are
-  always live.
+  always live. Before step 1 the renderer paints every source pixel under a redact in the
+  redact's color, so no later step (resampling, a nearby blur) can read what a redact covers.
 - The editor shows a preview rendered at screen resolution. Export renders at full resolution
-  through the same code.
+  through the same code. The preview (`snap.render` with `preview`, `engine/src/preview.rs`)
+  keeps the render's base (`Renderer::base`: background, shadow, shot and border, and the
+  redacted source) on the session while the screenshot, frame, crops, rotation, redacts and
+  scale stay the same, and draws only the annotations on a copy of it
+  (`Renderer::render_on`) for each edit. Its premultiplied pixels stay on the session for the
+  UI (`Session::snap_preview`, no PNG), with the box that changed since the last one, so the
+  stage uploads only that part of its texture.
 - Building blocks:
 
   | Need | Crate |
   |---|---|
   | Paths and fills | `tiny-skia` |
-  | Text shaping and raster | `cosmic-text` or `parley` + `swash` |
+  | Text shaping and raster | `cosmic-text` (with `swash`), bundled fonts only |
   | Codecs | `image` and `png` |
   | Blur and pixelate | our own code in `render` |
 
@@ -321,17 +351,24 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   {
     "version": 1,
     "settings": { "general": { "style": "dark" }, "pick": { "starred_formats": ["hex"] } },
-    "palettes": { "active": 1, "next_id": 2, "items": [ ... ] }
+    "palettes": { "active": 1, "next_id": 2, "items": [ ... ] },
+    "looks": { "items": [ { "name": "Ocean", "frame": { ... } } ] }
   }
   ```
 
   `version` is the file format; a file with a higher one (from a newer Shade) is read but never
   written. Each other top level key is a section owned by one module (`settings` by
-  `shade_engine::settings`, `palettes` by the palette store), all going through
+  `shade_engine::settings`, `palettes` by the palette store, `looks` by
+  `shade_engine::looks`), all going through
   `shade_engine::config::Config`, which reads a section and edits and saves one. The file is
   pretty-printed with a trailing newline so people can edit it.
 - Per-tool defaults (each annotation tool's last style, the default Look, the ruler's colors,
   length and orientation) are settings too.
+- A Look is a name and a whole `FrameSettings`. Looks have no undo stack: replacing one needs
+  `confirm` and deleting one is destructive. A Look Shade cannot read is reported and skipped,
+  never dropped from the file. `snap.default_look` names the Look a capture, paste or opened
+  image starts with; it is part of that document's first undo step, and an opened or pasted `.shade`
+  keeps its own frame.
 - Keys are typed, with defaults, in `shade_engine::settings::KEYS` (listed in commands.md).
   A missing or ill-typed value reads as the default.
 - Keys Shade does not know, at any depth, survive a save with their values and order (serde_json

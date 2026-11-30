@@ -154,6 +154,59 @@ fn adjust_drag_coalesces_into_one_undo_step() {
     assert_eq!(s.pick().to_json()["was"]["hex"], "#3584E4");
 }
 
+fn drag_v(s: &mut Session, value: f64, key: &str) {
+    run(
+        s,
+        "pick.adjust",
+        json!({ "model": "hsv", "channel": "v", "value": value, "coalesce": key }),
+    );
+}
+
+fn was(s: &Session) -> String {
+    s.pick().to_json()["was"]["hex"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_drag_after_clearing_the_pick_stack_sets_a_fresh_was() {
+    let mut s = session();
+    drag_v(&mut s, 0.5, "drag-1");
+    drag_v(&mut s, 0.3, "drag-1");
+    assert_eq!(was(&s), "#3584E4");
+    let dragged = hex(&s);
+    s.undo_mut().clear(shade_engine::History::Pick);
+    drag_v(&mut s, 0.1, "drag-1");
+    assert_eq!(
+        was(&s),
+        dragged,
+        "the old key starts a new drag after a clear"
+    );
+    drag_v(&mut s, 0.2, "drag-1");
+    assert_eq!(was(&s), dragged, "and that drag keeps its own start");
+    assert_eq!(s.undo().undo_len(shade_engine::History::Pick), 1);
+}
+
+#[test]
+fn a_drag_after_undo_or_redo_sets_a_fresh_was() {
+    let mut s = session();
+    drag_v(&mut s, 0.5, "drag-1");
+    let first = hex(&s);
+    drag_v(&mut s, 0.3, "drag-2");
+    run(&mut s, "pick.undo", json!({}));
+    assert_eq!(hex(&s), first);
+    // "drag-1" is the key of the step now on top, but the undo closed it.
+    drag_v(&mut s, 0.4, "drag-1");
+    assert_eq!(was(&s), first, "undo ends the drag");
+    let second = hex(&s);
+    run(&mut s, "pick.undo", json!({}));
+    run(&mut s, "pick.redo", json!({}));
+    assert_eq!(hex(&s), second);
+    drag_v(&mut s, 0.2, "drag-1");
+    assert_eq!(was(&s), second, "redo ends the drag too");
+}
+
 #[test]
 fn adjust_errors() {
     let mut s = session();
@@ -493,4 +546,100 @@ fn sample_image_errors() {
         json!({ "path": junk, "x": 0, "y": 0 }),
     );
     assert_eq!(code, ErrorCode::BadParams);
+}
+
+// ---------------------------------------------------------------------------------------------
+// pick.copy and pick.paste through the Fixture clipboard.
+
+use shade_platform::{ClipboardData, Fixture, Platform, Service};
+
+fn with_fixture() -> (Fixture, Session) {
+    let fx = Fixture::new();
+    let s = session().with_platform(Platform::fixture(&fx));
+    (fx, s)
+}
+
+fn clipboard_text(fx: &Fixture) -> Option<String> {
+    match fx.clipboard() {
+        Some(ClipboardData::Text(t)) => Some(t),
+        _ => None,
+    }
+}
+
+#[test]
+fn copy_uses_a_format_a_starred_slot_or_the_first_starred() {
+    let (fx, mut s) = with_fixture();
+    run(
+        &mut s,
+        "settings.set",
+        json!({ "key": "pick.starred_formats", "value": ["hex", "rgb"] }),
+    );
+    let v = run(&mut s, "pick.copy", json!({}));
+    assert_eq!(v, json!({ "format": "hex", "text": "#3584E4" }));
+    assert_eq!(clipboard_text(&fx).as_deref(), Some("#3584E4"));
+
+    let v = run(&mut s, "pick.copy", json!({ "starred": 2 }));
+    assert_eq!(v["format"], "rgb");
+    assert_eq!(clipboard_text(&fx).as_deref(), Some("rgb(53, 132, 228)"));
+
+    run(&mut s, "pick.copy", json!({ "format": "hsl" }));
+    assert!(clipboard_text(&fx).unwrap().starts_with("hsl("));
+
+    assert_eq!(
+        fails(&mut s, "pick.copy", json!({ "starred": 3 })),
+        ErrorCode::Disabled,
+        "slot 3 is empty"
+    );
+    for bad in [
+        json!({ "starred": 0 }),
+        json!({ "starred": 4 }),
+        json!({ "format": "hex", "starred": 1 }),
+        json!({ "format": "css" }),
+    ] {
+        assert_eq!(
+            fails(&mut s, "pick.copy", bad.clone()),
+            ErrorCode::BadParams,
+            "{bad}"
+        );
+    }
+    assert!(
+        !s.undo().can_undo(shade_engine::History::Pick),
+        "copy is no edit"
+    );
+}
+
+#[test]
+fn ctrl_digits_copy_the_starred_formats() {
+    let keymap = shade_engine::Keymap::builtin().unwrap();
+    for n in 1..=3 {
+        let b = keymap
+            .resolve(shade_engine::Context::Pick, &format!("Ctrl+{n}"))
+            .unwrap();
+        assert_eq!(b.id, "pick.copy");
+        assert_eq!(b.params, json!({ "starred": n }));
+    }
+}
+
+#[test]
+fn paste_sets_the_color_from_clipboard_text() {
+    let (fx, mut s) = with_fixture();
+    fx.set_clipboard(Some(ClipboardData::Text("color: rgb(255 0 0)".into())));
+    let v = run(&mut s, "pick.paste", json!({}));
+    assert_eq!(v["hex"], "#FF0000");
+    assert_eq!(v["was"]["hex"], "#3584E4");
+    run(&mut s, "pick.undo", json!({}));
+    assert_eq!(hex(&s), "#3584E4");
+
+    fx.set_clipboard(Some(ClipboardData::Text("no color here".into())));
+    assert_eq!(fails(&mut s, "pick.paste", json!({})), ErrorCode::BadParams);
+    fx.set_clipboard(None);
+    assert_eq!(fails(&mut s, "pick.paste", json!({})), ErrorCode::NotFound);
+    fx.set_clipboard(Some(ClipboardData::Files(vec![])));
+    assert_eq!(fails(&mut s, "pick.paste", json!({})), ErrorCode::NotFound);
+    fx.fail_next(Service::Clipboard, ErrorCode::PermissionDenied);
+    assert_eq!(
+        fails(&mut s, "pick.paste", json!({})),
+        ErrorCode::PermissionDenied
+    );
+    assert_eq!(hex(&s), "#3584E4");
 }

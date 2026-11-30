@@ -7,7 +7,8 @@ lives here (docs/architecture.md §9), so every other crate reads and writes thr
 |---|---|
 | `read`, `read_limited`, `version` | Read a whole file (capped, 256 MiB by default) and get its `Version`: absent, or present with a SHA-256 `ContentHash`. `version` streams the hash, so it has no cap. |
 | `write` | Atomic replace: temp file beside the target, fsync, compare, rename, fsync the directory. Takes the `Version` the caller read and refuses if the file changed on disk. |
-| `AppDirs` | Platform data and config dirs, plus `config_file` (`<config>/shade.json`, settings and palettes) and `backups_dir` (`<config>/backups`). `AppDirs::new` points them anywhere. |
+| `AppDirs` | Platform data and config dirs, plus `config_file` (`<config>/shade.json`, settings and palettes) and `backups_dir` (`<config>/backups`). `AppDirs::new` points them anywhere. `pictures_dir` and `screenshots_dir` (`<Pictures>/Screenshots`, where Snap saves) come from `from_env` or `with_pictures_dir`. |
+| `screenshot_file_name` | The dated name of a new screenshot, `Screenshot YYYY-MM-DD HH-MM-SS.png`, in UTC. |
 | `Trash` | Moves files to the OS trash, never deletes. |
 | `Backups` | Rolling copies of a file, keeping the newest N. |
 | `testing::TempDir` | Self-removing scratch dirs, for any crate's tests. |
@@ -51,6 +52,11 @@ The config dir holds `shade.json` and `backups/`. The file name is the same ever
 
 `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` (absolute paths) override both, for tests that run the
 binary and for portable installs.
+
+The Pictures dir is `XDG_PICTURES_DIR` from `$XDG_CONFIG_HOME/user-dirs.dirs` on Linux (only
+the `"$HOME/..."` and absolute forms; anything else falls back to `~/Pictures`), `~/Pictures`
+on macOS and `%USERPROFILE%\Pictures` on Windows (folder redirection is not followed yet).
+`SHADE_PICTURES_DIR` overrides it. `AppDirs::new` has no Pictures dir.
 
 ## Testing
 

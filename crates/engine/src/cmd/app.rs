@@ -1,14 +1,18 @@
-//! The `app` area: listing commands, about and quit.
+//! The `app` area: listing commands, about and quit, opening tools, the desktop's appearance
+//! and the file chooser.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use shade_core::app;
+use shade_core::{app, Error, ErrorCode};
+use shade_platform::{ColorScheme, FileFilter, FileRequest};
 
+use crate::pick::color_json;
 use crate::session::Session;
 use crate::spec::{
     always, parse, CmdError, CommandSpec, Context, Effect, History, Needs, NoParams, ParamsSpec,
 };
+use crate::view::{Tool, WindowRequest};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
     CommandSpec {
@@ -47,7 +51,196 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
         enabled: always,
         run: commands,
     },
+    CommandSpec {
+        id: "app.open",
+        label: "Open tool",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<OpenParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Window,
+        enabled: always,
+        run: open,
+    },
+    CommandSpec {
+        id: "app.appearance",
+        label: "Appearance",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<NoParams>(),
+        effect: Effect::Query,
+        history: History::None,
+        needs: Needs::Headless,
+        enabled: always,
+        run: appearance,
+    },
+    CommandSpec {
+        id: "app.choose_file",
+        label: "Choose file",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<ChooseFileParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Display,
+        enabled: always,
+        run: choose_file,
+    },
 ];
+
+/// Params for `app.open`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct OpenParams {
+    /// The window to open or raise.
+    tool: Tool,
+}
+
+/// Asks the UI to open (or raise) a tool's window. Returns `{ tool }`.
+fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let OpenParams { tool } = parse(params)?;
+    session.push_window_request(WindowRequest::OpenTool { tool });
+    Ok(json!({ "tool": tool }))
+}
+
+/// `{ style: light | dark, accent: color | null }`: `general.style` when it is `light` or
+/// `dark`, else the desktop's preference (light when it states none); the desktop's accent
+/// color. A desktop that cannot say reads as no preference and no accent, so this never fails
+/// on the platform.
+fn appearance(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let NoParams {} = parse(params)?;
+    let setting = session.settings().get("general.style")?;
+    let style = match setting.as_str() {
+        Some(s @ ("light" | "dark")) => s,
+        _ => match session.platform().appearance().color_scheme() {
+            Ok(ColorScheme::Dark) => "dark",
+            Ok(ColorScheme::Light | ColorScheme::NoPreference) | Err(_) => "light",
+        },
+    };
+    let accent = session.platform().appearance().accent().ok().flatten();
+    Ok(json!({ "style": style, "accent": accent.map(color_json) }))
+}
+
+/// Whether the chooser opens an existing file or picks where to save one.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum FileMode {
+    /// Choose an existing file.
+    Open,
+    /// Choose where to save.
+    Save,
+}
+
+/// One file-type filter.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FilterParams {
+    /// The label shown, such as "GIMP palette".
+    name: String,
+    /// Glob patterns, such as "*.gpl".
+    patterns: Vec<String>,
+}
+
+/// Params for `app.choose_file`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ChooseFileParams {
+    /// Open an existing file, or choose where to save.
+    mode: FileMode,
+    /// The dialog title.
+    title: String,
+    /// File-type filters, the first one selected. None means every file.
+    #[serde(default)]
+    filters: Vec<FilterParams>,
+    /// The file name suggested when saving.
+    #[serde(default)]
+    suggested_name: Option<String>,
+}
+
+/// The longest title, filter name or suggested name, in characters.
+const MAX_TEXT: usize = 256;
+/// The most filters, and the most patterns in one filter.
+const MAX_FILTERS: usize = 32;
+/// The longest glob pattern, in characters.
+const MAX_PATTERN: usize = 64;
+
+fn check_text(what: &str, text: &str, max: usize) -> Result<(), CmdError> {
+    if text.chars().count() > max {
+        return Err(Error::bad_params(format!(
+            "{what} is longer than {max} characters"
+        )));
+    }
+    if text.chars().any(char::is_control) {
+        return Err(Error::bad_params(format!("{what} holds a control character")));
+    }
+    Ok(())
+}
+
+impl ChooseFileParams {
+    fn request(self) -> Result<FileRequest, CmdError> {
+        check_text("title", &self.title, MAX_TEXT)?;
+        if self.filters.len() > MAX_FILTERS {
+            return Err(Error::bad_params(format!(
+                "at most {MAX_FILTERS} filters"
+            )));
+        }
+        let mut filters = Vec::with_capacity(self.filters.len());
+        for f in self.filters {
+            check_text("a filter name", &f.name, MAX_TEXT)?;
+            if f.patterns.is_empty() || f.patterns.len() > MAX_FILTERS {
+                return Err(Error::bad_params(format!(
+                    "filter `{}` needs 1 to {MAX_FILTERS} patterns",
+                    f.name
+                )));
+            }
+            for p in &f.patterns {
+                check_text("a filter pattern", p, MAX_PATTERN)?;
+                if p.is_empty() {
+                    return Err(Error::bad_params("a filter pattern is empty"));
+                }
+            }
+            filters.push(FileFilter {
+                name: f.name,
+                patterns: f.patterns,
+            });
+        }
+        if let Some(name) = &self.suggested_name {
+            check_text("suggested_name", name, MAX_TEXT)?;
+            if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
+                return Err(Error::bad_params(
+                    "suggested_name must be a plain file name, without folders",
+                ));
+            }
+        }
+        Ok(FileRequest {
+            title: self.title,
+            filters,
+            suggested_name: self.suggested_name,
+        })
+    }
+}
+
+/// Runs the desktop's file chooser and returns `{ path }`, the chosen file. A dismissed dialog
+/// is `cancelled`. Nothing is read or written; the caller passes `path` to the command that
+/// opens or saves.
+fn choose_file(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let p: ChooseFileParams = parse(params)?;
+    let mode = p.mode;
+    let request = p.request()?;
+    let files = session.platform().files();
+    let path = match mode {
+        FileMode::Open => files.open(request)?,
+        FileMode::Save => files.save(request)?,
+    };
+    let Some(text) = path.to_str() else {
+        return Err(Error::new(
+            ErrorCode::Io,
+            format!("the chosen path {} is not valid UTF-8", path.display()),
+        ));
+    };
+    Ok(json!({ "path": text }))
+}
 
 /// Asks every surface to shut down. Returns `{}`; surfaces then see
 /// [`Session::quit_requested`].

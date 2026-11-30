@@ -9,9 +9,11 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use shade_core::{Error, app};
-use shade_engine::{Config, Envelope, Session};
+use shade_engine::{Config, Envelope, Session, Tool};
 use shade_fs::AppDirs;
 use shade_platform::{Fixture, Platform};
+
+use crate::launch::{self, Launch};
 
 /// Exit code when every step succeeded.
 pub const EXIT_OK: u8 = 0;
@@ -27,7 +29,16 @@ Usage: shade [--version | --help]
        shade run <id> [--params <json>] [--confirm] [--screen <png>]
        shade run <script.jsonl | -> [--keep-going] [--screen <png>]
        shade mcp [--screen <png>]
+       shade pick [--window | --mini] [--screen <png>]
+       shade snap [--area | --window | --screen] [--delay <seconds>] [--pointer]
+       shade snap --open <file>
+       shade ruler [--horizontal | --vertical]
+       shade serve [--screen <png>]
 
+`shade pick` opens the loupe (--window the Pick editor, --mini the mini picker) and
+`shade snap` takes a screenshot (--open opens a file; no option opens the Snap window), and
+`shade ruler` shows the ruler (in its saved orientation unless one is given), in the running
+Shade, or starts one. `shade serve` is a headless primary for tests.
 Every command prints one JSON envelope per line: {\"ok\": true, \"result\": ...} or
 {\"ok\": false, \"error\": {\"code\", \"message\", \"suggestions\"?}}.
 `shade mcp` serves the commands as MCP tools over stdin and stdout until stdin closes.
@@ -49,6 +60,18 @@ pub enum Action {
     Run(RunArgs),
     /// `mcp [--screen <png>]`: the MCP server on stdin and stdout.
     Mcp {
+        /// A PNG to use as the fixture screen.
+        screen: Option<PathBuf>,
+    },
+    /// A shortcut line (`pick ...`, `snap ...`, `ruler ...`): forwarded to the running Shade, or run by a new one.
+    Launch {
+        /// The command and the window a new primary starts with.
+        launch: Launch,
+        /// A PNG to use as the fixture screen; runs headless, with no window.
+        screen: Option<PathBuf>,
+    },
+    /// `serve [--screen <png>]`: a headless primary with no window, for tests.
+    Serve {
         /// A PNG to use as the fixture screen.
         screen: Option<PathBuf>,
     },
@@ -106,8 +129,10 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Action, Usage>
         "commands" => parse_commands(rest),
         "run" => parse_run(rest),
         "mcp" => parse_mcp(rest),
-        // The shortcut lines (`snap --area`, `pick`, `ruler`) add arms
-        // here.
+        "pick" => parse_pick(rest),
+        "snap" => parse_snap(rest),
+        "ruler" => parse_ruler(rest),
+        "serve" => parse_screen_only("serve", rest).map(|screen| Action::Serve { screen }),
         other if other.starts_with('-') => usage(format!("unknown option '{other}'")),
         other => usage(format!("unknown command '{other}'")),
     }
@@ -188,6 +213,11 @@ fn parse_commands(rest: Vec<OsString>) -> Result<Action, Usage> {
 }
 
 fn parse_mcp(rest: Vec<OsString>) -> Result<Action, Usage> {
+    parse_screen_only("mcp", rest).map(|screen| Action::Mcp { screen })
+}
+
+/// A subcommand whose only option is `--screen <png>`.
+fn parse_screen_only(command: &str, rest: Vec<OsString>) -> Result<Option<PathBuf>, Usage> {
     let mut screen = None;
     let mut rest = rest.into_iter();
     while let Some(arg) = rest.next() {
@@ -195,11 +225,172 @@ fn parse_mcp(rest: Vec<OsString>) -> Result<Action, Usage> {
             Arg::Flag(name, inline) if name == "--screen" => {
                 screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
             }
-            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for mcp")),
+            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for {command}")),
             Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
         }
     }
-    Ok(Action::Mcp { screen })
+    Ok(screen)
+}
+
+/// `pick` opens the loupe (`pick.loupe.open`); `--window` the Pick editor and `--mini` the
+/// mini picker (`app.open`).
+fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut screen = None;
+    let mut window: Option<Tool> = None;
+    let mut rest = rest.into_iter();
+    while let Some(arg) = rest.next() {
+        let (name, inline) = match classify(arg)? {
+            Arg::Flag(name, inline) => (name, inline),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        };
+        let tool = match name.as_str() {
+            "--screen" => {
+                screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
+                continue;
+            }
+            "--window" => Tool::Pick,
+            "--mini" => Tool::PickMini,
+            _ => return usage(format!("unknown option '{name}' for pick")),
+        };
+        switch(&name, inline)?;
+        if window.is_some_and(|w| w != tool) {
+            return usage("--window and --mini cannot be used together");
+        }
+        window = Some(tool);
+    }
+    let launch = match window {
+        Some(tool) => Launch::open(tool),
+        None => Launch::command("pick.loupe.open", json!({})),
+    };
+    Ok(Action::Launch { launch, screen })
+}
+
+/// The longest `shade snap --delay`, in seconds: `snap.capture`'s one hour.
+const MAX_DELAY_SECONDS: f64 = 3600.0;
+
+/// `snap --area | --window | --screen` is `snap.capture` in that mode, with `--delay`
+/// (seconds, may be fractional) as `delay_ms` and `--pointer`. `snap --open FILE` is
+/// `snap.open` with the file made absolute, since the running Shade has its own working dir.
+/// `snap` alone opens the Snap window (`app.open`). `--screen` here is the capture mode, so
+/// a headless Snap runs on `shade serve --screen <png>`.
+fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut mode: Option<&str> = None;
+    let mut delay: Option<f64> = None;
+    let mut pointer = false;
+    let mut open: Option<PathBuf> = None;
+    let mut rest = rest.into_iter();
+    while let Some(arg) = rest.next() {
+        let (name, inline) = match classify(arg)? {
+            Arg::Flag(name, inline) => (name, inline),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        };
+        let picked = match name.as_str() {
+            "--area" => "area",
+            "--window" => "window",
+            "--screen" => "screen",
+            "--delay" => {
+                let text = text_value(&name, value_of(&name, inline, &mut rest)?)?;
+                delay = Some(delay_seconds(&text)?);
+                continue;
+            }
+            "--pointer" => {
+                pointer = switch(&name, inline)?;
+                continue;
+            }
+            "--open" => {
+                let path = PathBuf::from(value_of(&name, inline, &mut rest)?);
+                if open.is_some() {
+                    return usage("--open takes one file");
+                }
+                open = Some(
+                    std::path::absolute(&path)
+                        .or_else(|e| usage(format!("--open: {}: {e}", path.display())))?,
+                );
+                continue;
+            }
+            _ => return usage(format!("unknown option '{name}' for snap")),
+        };
+        switch(&name, inline)?;
+        if mode.is_some_and(|m| m != picked) {
+            return usage("--area, --window and --screen cannot be used together");
+        }
+        mode = Some(picked);
+    }
+    let launch = match (open, mode) {
+        (Some(_), Some(_)) => {
+            return usage("--open cannot be used with --area, --window or --screen");
+        }
+        (Some(_), None) if delay.is_some() || pointer => {
+            return usage("--delay and --pointer are for a capture, not --open");
+        }
+        (Some(path), None) => Launch::in_window(
+            Tool::Snap,
+            "snap.open",
+            json!({ "path": path.to_string_lossy() }),
+        ),
+        (None, Some(mode)) => {
+            let mut params = json!({ "mode": mode });
+            if let Some(seconds) = delay {
+                // At most 3 600 000, so the cast is exact.
+                params["delay_ms"] = json!((seconds * 1000.0).round() as u64);
+            }
+            if pointer {
+                params["pointer"] = json!(true);
+            }
+            Launch::command("snap.capture", params)
+        }
+        (None, None) if delay.is_some() || pointer => {
+            return usage("--delay and --pointer need --area, --window or --screen");
+        }
+        (None, None) => Launch::open(Tool::Snap),
+    };
+    Ok(Action::Launch {
+        launch,
+        screen: None,
+    })
+}
+
+/// `ruler` shows the ruler (`ruler.show`) in a new primary's ruler window. `--horizontal` or
+/// `--vertical` saves that orientation first; with neither the ruler keeps its saved one.
+/// The ruler needs the UI, so there is no `--screen`: a headless primary answers
+/// `unsupported`.
+fn parse_ruler(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut orientation: Option<&str> = None;
+    for arg in rest {
+        let (name, inline) = match classify(arg)? {
+            Arg::Flag(name, inline) => (name, inline),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        };
+        let picked = match name.as_str() {
+            "--horizontal" => "horizontal",
+            "--vertical" => "vertical",
+            _ => return usage(format!("unknown option '{name}' for ruler")),
+        };
+        switch(&name, inline)?;
+        if orientation.is_some_and(|o| o != picked) {
+            return usage("--horizontal and --vertical cannot be used together");
+        }
+        orientation = Some(picked);
+    }
+    let params = match orientation {
+        Some(o) => json!({ "orientation": o }),
+        None => json!({}),
+    };
+    Ok(Action::Launch {
+        launch: Launch::in_window(Tool::Ruler, "ruler.show", params),
+        screen: None,
+    })
+}
+
+/// `--delay`: seconds from 0 to an hour.
+fn delay_seconds(text: &str) -> Result<f64, Usage> {
+    match text.trim().parse::<f64>() {
+        Ok(s) if (0.0..=MAX_DELAY_SECONDS).contains(&s) => Ok(s),
+        Ok(_) => usage(format!(
+            "--delay is 0 to {MAX_DELAY_SECONDS} seconds, not {text}"
+        )),
+        Err(_) => usage(format!("--delay needs a number of seconds, not '{text}'")),
+    }
 }
 
 fn parse_run(rest: Vec<OsString>) -> Result<Action, Usage> {
@@ -337,6 +528,8 @@ fn dispatch(
                 }
             }
         }
+        Action::Launch { launch, screen } => launch::launch(&launch, screen.as_deref(), out),
+        Action::Serve { screen } => launch::serve(screen.as_deref(), out),
         Action::Run(RunArgs { target, screen }) => {
             let mut session = new_session(screen)?;
             match target {
@@ -517,8 +710,7 @@ mod tests {
     #[test]
     fn unknown_args_and_subcommands_are_usage_errors() {
         assert_eq!(err(&["--bogus"]), "unknown option '--bogus'");
-        assert_eq!(err(&["snap", "--area"]), "unknown command 'snap'");
-        assert_eq!(err(&["pick"]), "unknown command 'pick'");
+        assert_eq!(err(&["bogus"]), "unknown command 'bogus'");
     }
 
     #[test]
@@ -533,6 +725,189 @@ mod tests {
         assert!(err(&["mcp", "--confirm"]).contains("unknown option '--confirm' for mcp"));
         assert!(err(&["mcp", "x"]).contains("unexpected"));
         assert!(err(&["mcp", "--screen"]).contains("needs a value"));
+    }
+
+    #[test]
+    fn parses_pick() {
+        let pick = |list: &[&str]| match run(list) {
+            Action::Launch { launch, screen } => (launch, screen),
+            other => panic!("{other:?}"),
+        };
+        let (loupe, screen) = pick(&["pick"]);
+        assert_eq!(loupe, Launch::command("pick.loupe.open", json!({})));
+        assert_eq!(loupe.opens, None);
+        assert_eq!(screen, None);
+        let (window, _) = pick(&["pick", "--window"]);
+        assert_eq!(window.id, "app.open");
+        assert_eq!(window.params, json!({"tool": "pick"}));
+        assert_eq!(window.opens, Some(Tool::Pick));
+        let (mini, screen) = pick(&["pick", "--mini", "--screen=s.png"]);
+        assert_eq!(mini.params, json!({"tool": "pick-mini"}));
+        assert_eq!(mini.opens, Some(Tool::PickMini));
+        assert_eq!(screen, Some(PathBuf::from("s.png")));
+        assert_eq!(
+            pick(&["pick", "--mini", "--mini"]).0.opens,
+            Some(Tool::PickMini)
+        );
+        assert!(err(&["pick", "--window", "--mini"]).contains("cannot be used together"));
+        assert!(err(&["pick", "--mini=yes"]).contains("takes no value"));
+        assert!(err(&["pick", "--area"]).contains("unknown option '--area' for pick"));
+        assert!(err(&["pick", "x"]).contains("unexpected"));
+        assert!(err(&["pick", "--screen"]).contains("needs a value"));
+    }
+
+    fn snap(list: &[&str]) -> Launch {
+        match run(list) {
+            Action::Launch {
+                launch,
+                screen: None,
+            } => launch,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_snap_captures() {
+        let area = snap(&["snap", "--area"]);
+        assert_eq!(
+            area,
+            Launch::command("snap.capture", json!({"mode": "area"}))
+        );
+        assert_eq!(
+            area.opens, None,
+            "the editor opens after the capture, not before"
+        );
+        assert_eq!(
+            snap(&["snap", "--window", "--pointer"]).params,
+            json!({"mode": "window", "pointer": true})
+        );
+        assert_eq!(
+            snap(&["snap", "--delay", "5", "--screen"]).params,
+            json!({"mode": "screen", "delay_ms": 5000})
+        );
+        assert_eq!(
+            snap(&["snap", "--area", "--delay=0.25", "--area"]).params,
+            json!({"mode": "area", "delay_ms": 250})
+        );
+        assert_eq!(
+            snap(&["snap", "--area", "--delay", "3600"]).params["delay_ms"],
+            3_600_000
+        );
+        assert_eq!(snap(&["snap"]), Launch::open(Tool::Snap));
+    }
+
+    #[test]
+    fn parses_snap_open() {
+        let open = snap(&["snap", "--open", "shot.png"]);
+        assert_eq!(open.id, "snap.open");
+        assert_eq!(open.opens, Some(Tool::Snap));
+        let path = PathBuf::from(open.params["path"].as_str().unwrap());
+        assert!(path.is_absolute(), "{path:?}");
+        assert!(path.ends_with("shot.png"));
+        let absolute = std::env::temp_dir().join("M3.21 a b.shade");
+        let given = absolute.to_str().unwrap();
+        assert_eq!(
+            snap(&["snap", &format!("--open={given}")]).params,
+            json!({"path": given})
+        );
+    }
+
+    #[test]
+    fn bad_snap_flag_combinations_are_usage_errors() {
+        for (list, message) in [
+            (
+                &["snap", "--area", "--window"][..],
+                "cannot be used together",
+            ),
+            (&["snap", "--screen", "--area"], "cannot be used together"),
+            (
+                &["snap", "--open", "a.png", "--area"],
+                "--open cannot be used",
+            ),
+            (
+                &["snap", "--window", "--open", "a.png"],
+                "--open cannot be used",
+            ),
+            (
+                &["snap", "--open", "a.png", "--delay", "3"],
+                "are for a capture",
+            ),
+            (
+                &["snap", "--open", "a.png", "--pointer"],
+                "are for a capture",
+            ),
+            (&["snap", "--open", "a", "--open", "b"], "one file"),
+            (&["snap", "--delay", "3"], "need --area"),
+            (&["snap", "--pointer"], "need --area"),
+            (&["snap", "--area", "--delay"], "needs a value"),
+            (&["snap", "--area", "--delay", "soon"], "number of seconds"),
+            (&["snap", "--area", "--delay", "-1"], "0 to 3600"),
+            (&["snap", "--area", "--delay", "3601"], "0 to 3600"),
+            (&["snap", "--area", "--delay", "NaN"], "0 to 3600"),
+            (&["snap", "--open"], "needs a value"),
+            (&["snap", "--area=yes"], "takes no value"),
+            (&["snap", "--pointer=no", "--area"], "takes no value"),
+            (&["snap", "--mini"], "unknown option '--mini' for snap"),
+            (&["snap", "--area", "x.png"], "unexpected"),
+        ] {
+            assert!(err(list).contains(message), "{list:?}: {}", err(list));
+        }
+        // The usage line names both forms.
+        assert!(USAGE.contains("shade snap [--area | --window | --screen]"));
+        assert!(USAGE.contains("shade snap --open <file>"));
+    }
+
+    #[test]
+    fn parses_ruler() {
+        let ruler = |list: &[&str]| match run(list) {
+            Action::Launch {
+                launch,
+                screen: None,
+            } => launch,
+            other => panic!("{other:?}"),
+        };
+        let shown = ruler(&["ruler"]);
+        assert_eq!(
+            shown,
+            Launch::in_window(Tool::Ruler, "ruler.show", json!({}))
+        );
+        assert_eq!(shown.opens, Some(Tool::Ruler));
+        assert_eq!(
+            ruler(&["ruler", "--vertical"]).params,
+            json!({"orientation": "vertical"})
+        );
+        assert_eq!(
+            ruler(&["ruler", "--horizontal", "--horizontal"]).params,
+            json!({"orientation": "horizontal"})
+        );
+        for (list, message) in [
+            (
+                &["ruler", "--vertical", "--horizontal"][..],
+                "cannot be used together",
+            ),
+            (&["ruler", "--vertical=yes"], "takes no value"),
+            (
+                &["ruler", "--screen", "s.png"],
+                "unknown option '--screen' for ruler",
+            ),
+            (&["ruler", "--mini"], "unknown option '--mini' for ruler"),
+            (&["ruler", "vertical"], "unexpected"),
+        ] {
+            assert!(err(list).contains(message), "{list:?}: {}", err(list));
+        }
+        assert!(USAGE.contains("shade ruler [--horizontal | --vertical]"));
+    }
+
+    #[test]
+    fn parses_serve() {
+        assert_eq!(run(&["serve"]), Action::Serve { screen: None });
+        assert_eq!(
+            run(&["serve", "--screen", "s.png"]),
+            Action::Serve {
+                screen: Some(PathBuf::from("s.png"))
+            }
+        );
+        assert!(err(&["serve", "--window"]).contains("unknown option '--window' for serve"));
     }
 
     #[test]

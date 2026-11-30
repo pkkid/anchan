@@ -537,7 +537,11 @@ fn every_params_schema_is_a_closed_object() {
 fn file_params_are_named_path() {
     fn check(id: &str, v: &Value) {
         if let Some(props) = v.get("properties").and_then(Value::as_object) {
-            for name in props.keys() {
+            for (name, prop) in props {
+                // A flag such as `as_file` names no file of its own.
+                if prop.get("type") == Some(&Value::from("boolean")) {
+                    continue;
+                }
                 let n = name.to_ascii_lowercase();
                 assert!(
                     n == "path" || !(n.contains("path") || n.contains("file") || n.contains("dir")),

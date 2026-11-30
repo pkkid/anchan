@@ -18,10 +18,39 @@ fn name_of(c: Color) -> &'static str {
     nearest(c).map_or("<none>", |n| n.name)
 }
 
+/// The checked-in deny-list, read here on its own so the test does not trust the module.
+const DENY_FILE: &str = include_str!("../../data/color-names-deny.txt");
+
+/// The upstream list with its colors, denied rows included.
+const LIST_FILE: &str = include_str!("../../data/color-names.csv");
+
+fn denied() -> Vec<&'static str> {
+    DENY_FILE
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
+/// The color each denied name stood for in the upstream list.
+fn denied_colors() -> Vec<(&'static str, Color)> {
+    let deny = denied();
+    LIST_FILE
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let (name, h) = line.rsplit_once(',')?;
+            let name = name.trim();
+            deny.contains(&name)
+                .then(|| (name, hex(h.trim().trim_start_matches('#'))))
+        })
+        .collect()
+}
+
 #[test]
 fn list_is_the_bestof_set() {
     let all = names::names();
-    assert_eq!(all.len(), 5000);
+    assert_eq!(all.len() + denied().len(), 5000);
     assert!(all.iter().all(|n| !n.name.is_empty() && n.color.a() == 1.0));
     assert!(all.iter().all(|n| n.name.trim() == n.name));
 }
@@ -76,6 +105,27 @@ fn every_listed_color_names_itself() {
     }
 }
 
+#[test]
+fn no_denied_name_is_listed() {
+    let deny = denied();
+    for n in names::names() {
+        assert!(!deny.contains(&n.name), "{:?} is denied", n.name);
+    }
+}
+
+#[test]
+fn denied_colors_fall_back_to_the_next_nearest_name() {
+    let deny = denied();
+    let colors = denied_colors();
+    // Every denied name was found in the list, so its exact color is checked here.
+    assert_eq!(colors.len(), deny.len());
+    for (name, c) in colors {
+        let got = name_of(c);
+        assert!(!deny.contains(&got), "{name:?} gave denied {got:?}");
+        assert_ne!(got, "<none>");
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(proptest_cases()))]
 
@@ -87,5 +137,12 @@ proptest! {
         for n in names::names() {
             prop_assert!(d <= distance_sq(lab, n.lab));
         }
+    }
+
+    #[test]
+    fn nearest_never_returns_a_denied_name(c in color()) {
+        let deny = denied();
+        let got = name_of(c);
+        prop_assert!(!deny.contains(&got), "{} is denied", got);
     }
 }

@@ -34,6 +34,19 @@ cargo build --workspace
 cargo run -p shade -- --version
 ```
 
+The dev profile builds third-party crates at `opt-level = 2` (`[profile.dev.package."*"]` in
+the root `Cargo.toml`): unoptimized `png`, `tiny-skia` and `egui` made a `cargo run` Snap
+drag take a large part of a second per frame. Our own crates stay at the dev default, quick
+to rebuild and step through. The first dev build after a clean takes a little longer.
+
+To time a Snap drag frame (an edit plus the stage's preview) on a 2560x1440 capture:
+
+```sh
+cargo test -p shade-engine --release --test engine snap_preview -- --nocapture
+```
+
+A release run also checks it is under 16 ms.
+
 ## Test
 
 ```sh
@@ -46,6 +59,140 @@ Each crate's README names its own test command. Tests go in the lowest crate tha
 Tests never touch the real user dirs. Take scratch dirs from `shade_fs::testing::TempDir`, and
 point the app at them with `shade_fs::AppDirs::new` or, for a spawned binary, the
 `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` environment variables.
+
+### A headless primary: `shade serve`
+
+`shade serve [--screen <png>]` is a running Shade with no window, for tests of the launch and
+forwarding path. It becomes primary through single instance, prints one ready line
+(`{"ok": true, "result": {"serving": true, "pid": N}}`), then runs every request later
+processes forward to it until one runs `app.quit`. A Shade already running makes it fail with
+exit code 2 (`a Shade is already running`); a dead one is replaced. `--screen` gives it a
+Fixture screen and clipboard; without it, it uses the desktop platform.
+
+`SHADE_INSTANCE` picks the single-instance transport: `dbus` (the default on Linux, the
+session bus name `io.github.pkkid.Shade`) or `control` (the loopback control channel, token
+file in the data dir). Tests set `SHADE_INSTANCE=control`, so they never take the real bus
+name, and drive the primary with `shade_control::Client` or with a second `shade pick`:
+
+```sh
+export SHADE_DATA_DIR=$(mktemp -d) SHADE_CONFIG_DIR=$(mktemp -d) SHADE_INSTANCE=control
+shade serve --screen fixture.png &            # prints the ready line
+shade pick                                    # forwards pick.loupe.open, prints its envelope
+shade run app.about                           # a separate session; this does not forward
+```
+
+A test that runs `shade pick` or `shade serve` must also cut the child off from the desktop:
+point `DBUS_SESSION_BUS_ADDRESS` at a socket that does not exist, unset `DISPLAY` and set
+`WAYLAND_DISPLAY` to a name nobody serves (`Home::command` in `apps/shade/tests/shade/support.rs`
+does all of this). A bare `shade pick` on the developer's session opens the real loupe.
+
+### UI tests and snapshots
+
+UI is tested headless through `shade_ui_kit::testing`; no test opens a window or needs a GPU.
+
+- `TestUi::new(tokens, size, |ui| ...)` runs frames of any UI closure through `egui_kittest`
+  with the tokens and bundled fonts applied. `get`, `has`, `click`, `type_text` and
+  `press_key` find widgets by their accessible label (give an entry a label with
+  `labelled_by`) and drive them, then run until the UI settles.
+- `TestUi::render` draws the last frame on the CPU (`testing::raster`, on tiny-skia) over the
+  tokens' window background.
+- `assert_snapshot!("name", &image)` compares it with
+  `tests/<crate folder>/snapshots/name.png` in the calling crate. A pixel counts as changed when
+  a channel moves by more than 3, and up to 0.1% of pixels may change. On a mismatch the
+  actual image is saved to `<temp dir>/shade-snapshots/name.png` and the failure names it. A
+  missing baseline fails.
+
+To add or accept a baseline, run the test with `SHADE_UPDATE_SNAPSHOTS=1`, look at the new
+PNG, and commit it. The PNG then shows up in the PR as a diff to review:
+
+```sh
+SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit swatch_sheet
+```
+
+Widgets and tests take every color from `Tokens`; none writes one of its own.
+
+### Adding an icon
+
+The tool, layer and OSD icons are a subset of Material Symbols Rounded (Apache-2.0) in
+`crates/ui-kit/assets/icons/MaterialSymbolsRounded-Subset.ttf`, pinned to weight 400, fill 0,
+grade 0 and optical size 20. The subset holds only the glyphs named in
+`crates/ui-kit/assets/icons/icons.txt`. To add one:
+
+1. Find the symbol's name at https://fonts.google.com/icons and add it as a line to `icons.txt`.
+2. Regenerate the subset. `scripts/icon-subset.py` is a dev tool, not a build step: it downloads
+   the variable font at a pinned commit, instances and subsets it, and prints each name with its
+   code point.
+
+   ```sh
+   uv run --with fonttools python scripts/icon-subset.py
+   ```
+
+3. Add a variant named by meaning to `Icon` in `crates/ui-kit/src/widgets/button.rs`, with its
+   code point in `Icon::symbol` and in `Icon::ALL`.
+4. Accept the `icons-dark` and `icons-light` baselines
+   (`SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit icons_match`). The test
+   `every_font_icon_is_in_the_subset` fails if `icons.txt` and the enum disagree, or if the
+   font grows past 100 KB.
+
+### Render fingerprints
+
+`render` output is checked against PNG baselines ("fingerprints") through the harness in
+`crates/render/tests/render/support.rs`. `assert_fingerprint("name", &pixmap)` compares a
+render with `crates/render/tests/render/fingerprints/name.png`:
+
+- a pixel counts as changed when a channel moves by more than 4, and up to 0.2% of pixels may
+  change (glyph antialiasing can move a step between platforms); sizes must match exactly;
+- on a mismatch the actual image and a diff (changed pixels in red over a faded copy) are
+  saved to `<temp dir>/shade-fingerprints/name.png` and `name.diff.png`, and the failure names
+  them. A missing baseline fails.
+
+Fingerprints run in the Windows and macOS check too, since `shade-render` is a core crate. To
+add or accept one, run with `SHADE_UPDATE_FINGERPRINTS=1`, look at the PNG and commit it, so
+the change is reviewed as an image diff in the PR:
+
+```sh
+SHADE_UPDATE_FINGERPRINTS=1 cargo test -p shade-render
+```
+
+### Headless runs
+
+Agents and tests stay off the live desktop (AGENTS.md rule 13). Most UI work never needs a
+real window: the `ui-kit` harness above covers it. When the real app, a real Wayland client or
+a real screenshot is needed, run it in a private GNOME session with `scripts/headless-run.sh`:
+
+```sh
+scripts/headless-run.sh --size 1280x800 --wait 3 --shot /tmp/shade-shot.png -- cargo run -p shade
+```
+
+It needs `dbus-run-session`, `mutter`, `pipewire`, `wireplumber`, `gst-launch-1.0` (with the
+PipeWire plugin) and `python3-gobject`, all part of a Fedora GNOME install. Under a fresh
+temporary `XDG_RUNTIME_DIR` it:
+
+1. starts a private session bus with `dbus-run-session`, after removing `WAYLAND_DISPLAY`,
+   `WAYLAND_SOCKET`, `DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and the PipeWire overrides, and points the XDG config, data, state and cache
+   dirs at the same temporary folder (GSettings use the memory backend);
+2. starts a private `pipewire` and `wireplumber`, then
+   `mutter --headless --wayland --no-x11 --virtual-monitor WxH --wayland-display shade-headless-<pid>`;
+3. runs the command in its own process group with `WAYLAND_DISPLAY` set to that compositor;
+4. after `--wait` seconds, with `--shot`, records the virtual monitor through mutter's
+   `org.gnome.Mutter.ScreenCast` D-Bus API and saves one frame as a PNG with `gst-launch-1.0`;
+5. stops the command's process group, mutter, WirePlumber and PipeWire (SIGTERM, then
+   SIGKILL after two seconds), ends the bus and deletes the temporary folder. Stopping the
+   script itself (Ctrl-C, `timeout`) tears the whole session down the same way.
+
+The exit status is the command's own when it exits before `--wait` is up, so a failed build
+or a missing binary is not reported as a pass. A command still running at that point is the
+expected case and gives 0.
+
+Nothing it starts can reach the live session: it has no address for the live compositor or
+bus, and portals or other services the app wakes are activated on the private bus. Portals
+that need GNOME Shell (Screenshot, the color picker, file dialogs) do not work there; test
+those through the `platform-linux` fakes and list them as manual checks in the PR.
+
+The compositor and helper logs go to `log` in the temporary runtime dir and are printed if
+mutter or the screen cast fails to start. To do the same by hand, run the steps above in one
+shell under `dbus-run-session`, and give the Wayland display a name of your own (never
+`wayland-0`) so it cannot collide with the desktop or with another agent's run.
 
 ### The local gate
 
@@ -68,6 +215,21 @@ The steps run in this order:
 | `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
 | `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
 | `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
+
+The `test` step cannot reach the live desktop (AGENTS.md rule 13). It runs `cargo test` in a
+scratch sandbox under the temp dir, removed afterwards:
+
+- `WAYLAND_DISPLAY`, `WAYLAND_SOCKET`, `DISPLAY`, `XAUTHORITY`, `XDG_SESSION_TYPE`, the
+  PipeWire and Pulse overrides and `AT_SPI_BUS_ADDRESS` are removed;
+- `DBUS_SESSION_BUS_ADDRESS` points at a socket nobody listens on;
+- `XDG_RUNTIME_DIR` (mode 700), `HOME` and the XDG config, data, cache and state dirs are fresh
+  folders in the sandbox, with `CARGO_HOME` and `RUSTUP_HOME` pinned to their real folders;
+- GLib keeps settings in memory and uses no GVfs (as `scripts/headless-run.sh` does).
+
+So a test that forgets to cut itself off finds no display, bus or portal. Tests that need a
+bus or a compositor still start a private one. A plain `cargo test` outside the gate gets no
+sandbox, so tests must still guard themselves; the gate is the backstop. The env builder is
+`sandbox_env` in `xtask/src/ci.rs`.
 
 Every step runs even when an earlier one fails, then a summary prints `PASS` or `FAIL` per
 step with the reason, and the run exits non-zero if any step failed.
@@ -114,10 +276,15 @@ sources are fetched. It fails when:
 - a crate is native: it has a `links` key, its name ends in `-sys`, or it build-depends on a C
   build tool (`cc`, `cmake`, `bindgen`, `pkg-config` and similar), unless a `[[native]]` entry
   allows it. An entry's `under` list names the workspace crates that may pull it in; for
-  `windows-sys` and the `objc2` family that is the matching `platform-*` crate only.
+  `windows-sys` and the `objc2` family that is the matching `platform-*` crate plus `ui` and
+  `ui-kit`, which get them through eframe and winit. Under any other crate they still fail.
+  An entry can pin features too: every `with-features` must be on and no `without-features`
+  may be, for crates that only stay free of C with the right feature (`wayland-sys` needs
+  `dlopen`, `wayland-backend` must not have `log`). The resolved features come from `cargo
+  metadata`, unified over every target.
 - a third-party crate's SPDX licence cannot be met from `[[licence]]` (MIT, Apache-2.0,
   BSD-2/3, ISC, Zlib, Unicode) or a per-crate `[[crate-licence]]` entry (MPL-2.0 goes there,
-  after review). One allowed side of an `OR` is enough. GPL, LGPL and AGPL can never be listed.
+  after review; so does BSL-1.0 for `clipboard-win` and `error-code`). One allowed side of an `OR` is enough. GPL, LGPL and AGPL can never be listed.
 
 Every entry in `xtask/deps-allow.toml` needs a `reason`. Adding one is a reviewed change. A
 workspace without the file allows nothing (the gate's own scratch workspaces rely on this).

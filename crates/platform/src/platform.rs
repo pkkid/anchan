@@ -3,7 +3,10 @@
 use std::fmt;
 
 use crate::fixture::Fixture;
-use crate::traits::{Clipboard, ColorSampler, Notifier, ScreenSource, Shortcuts, Tray};
+use crate::traits::{
+    Appearance, Clipboard, ColorSampler, FileChooser, Instance, Launcher, Notifier, ScreenSource,
+    Shortcuts, Tray,
+};
 
 /// The desktop services a session uses, each behind its trait. A backend crate
 /// (`platform-linux`, ...) builds one with [`Platform::new`]; tests and headless runs use
@@ -17,6 +20,10 @@ pub struct Platform {
     shortcuts: Box<dyn Shortcuts>,
     tray: Box<dyn Tray>,
     notifier: Box<dyn Notifier>,
+    appearance: Box<dyn Appearance>,
+    files: Box<dyn FileChooser>,
+    instance: Box<dyn Instance>,
+    launcher: Box<dyn Launcher>,
 }
 
 impl fmt::Debug for Platform {
@@ -48,10 +55,18 @@ pub struct Services {
     pub tray: Box<dyn Tray>,
     /// Notifications.
     pub notifier: Box<dyn Notifier>,
+    /// The light or dark preference and accent color.
+    pub appearance: Box<dyn Appearance>,
+    /// File open and save dialogs.
+    pub files: Box<dyn FileChooser>,
+    /// Single instance and request forwarding.
+    pub instance: Box<dyn Instance>,
 }
 
 impl Platform {
-    /// A platform named `name` (for logs and `app.about`) over the given services.
+    /// A platform named `name` (for logs and `app.about`) over the given services. The
+    /// launcher starts as a fresh [`Fixture`] (it runs no commands); set a real one with
+    /// [`Platform::with_launcher`].
     pub fn new(name: impl Into<String>, services: Services) -> Platform {
         Platform {
             name: name.into(),
@@ -61,7 +76,17 @@ impl Platform {
             shortcuts: services.shortcuts,
             tray: services.tray,
             notifier: services.notifier,
+            appearance: services.appearance,
+            files: services.files,
+            instance: services.instance,
+            launcher: Box::new(Fixture::new()),
         }
+    }
+
+    /// The same platform with `launcher` running commands and "Open with...".
+    pub fn with_launcher(mut self, launcher: Box<dyn Launcher>) -> Platform {
+        self.launcher = launcher;
+        self
     }
 
     /// Every service served by clones of one [`Fixture`]. Keep another clone to script it.
@@ -75,8 +100,12 @@ impl Platform {
                 shortcuts: Box::new(fixture.clone()),
                 tray: Box::new(fixture.clone()),
                 notifier: Box::new(fixture.clone()),
+                appearance: Box::new(fixture.clone()),
+                files: Box::new(fixture.clone()),
+                instance: Box::new(fixture.clone()),
             },
         )
+        .with_launcher(Box::new(fixture.clone()))
     }
 
     /// The backend's name, such as `"fixture"` or `"linux"`.
@@ -112,5 +141,25 @@ impl Platform {
     /// Notifications.
     pub fn notifier(&mut self) -> &mut dyn Notifier {
         self.notifier.as_mut()
+    }
+
+    /// The light or dark preference and accent color.
+    pub fn appearance(&mut self) -> &mut dyn Appearance {
+        self.appearance.as_mut()
+    }
+
+    /// File open and save dialogs.
+    pub fn files(&mut self) -> &mut dyn FileChooser {
+        self.files.as_mut()
+    }
+
+    /// Single instance and request forwarding.
+    pub fn instance(&mut self) -> &mut dyn Instance {
+        self.instance.as_mut()
+    }
+
+    /// The upload command and "Open with...".
+    pub fn launcher(&mut self) -> &mut dyn Launcher {
+        self.launcher.as_mut()
     }
 }

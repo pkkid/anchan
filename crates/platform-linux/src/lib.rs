@@ -1,2 +1,79 @@
 //! Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod clipboard;
+#[cfg(unix)]
+pub mod file_chooser;
+#[cfg(unix)]
+pub mod instance;
+#[cfg(unix)]
+pub mod launcher;
+#[cfg(unix)]
+pub mod pick_color;
+#[cfg(unix)]
+pub mod portal;
+#[cfg(unix)]
+pub mod screenshot;
+#[cfg(unix)]
+pub mod settings;
+
+pub use clipboard::{LinuxClipboard, Offer, Selection};
+#[cfg(unix)]
+pub use clipboard::{X11Clipboard, X11Selection};
+#[cfg(unix)]
+pub use file_chooser::{
+    DesktopFileChooser, FileChooserBackend, FileChooserCall, LinuxFileChooser, PortalFileChooser,
+};
+#[cfg(unix)]
+pub use instance::DbusInstance;
+#[cfg(unix)]
+pub use launcher::{DesktopOpener, LinuxLauncher, OpenFileCall, Opener};
+#[cfg(unix)]
+pub use pick_color::{LinuxSampler, PortalSampler};
+#[cfg(unix)]
+pub use portal::{DesktopPortal, Failure, Parent, PickColorCall, PortalBackend, ScreenshotCall};
+#[cfg(unix)]
+pub use screenshot::{LinuxScreen, PortalScreen};
+#[cfg(unix)]
+pub use settings::{DesktopSettings, LinuxAppearance, PortalAppearance, SettingsBackend};
+
+use shade_platform::{Fixture, Platform, Services};
+
+/// The Linux [`Platform`]: the Screenshot, PickColor, Settings and FileChooser portals, the
+/// X11 clipboard, the launcher (`/bin/sh` and the OpenURI portal) and single instance over
+/// D-Bus, with [`Fixture`] services for what is not built yet (shortcuts, tray, notifier).
+/// Nothing touches the desktop until a service is called. Off Unix (only built there, never
+/// run) every service is a fixture.
+pub fn platform() -> Platform {
+    let fixture = Fixture::new();
+    #[cfg(unix)]
+    let launcher: Box<dyn shade_platform::Launcher> = Box::new(LinuxLauncher::default());
+    #[cfg(not(unix))]
+    let launcher: Box<dyn shade_platform::Launcher> = Box::new(fixture.clone());
+    #[cfg(unix)]
+    let services = Services {
+        screen: Box::new(LinuxScreen::default()),
+        sampler: Box::new(LinuxSampler::default()),
+        clipboard: Box::new(X11Clipboard::new()),
+        appearance: Box::new(LinuxAppearance::default()),
+        files: Box::new(LinuxFileChooser::default()),
+        instance: Box::new(DbusInstance::session()),
+        shortcuts: Box::new(fixture.clone()),
+        tray: Box::new(fixture.clone()),
+        notifier: Box::new(fixture),
+    };
+    #[cfg(not(unix))]
+    let services = Services {
+        screen: Box::new(fixture.clone()),
+        sampler: Box::new(fixture.clone()),
+        clipboard: Box::new(fixture.clone()),
+        appearance: Box::new(fixture.clone()),
+        files: Box::new(fixture.clone()),
+        instance: Box::new(fixture.clone()),
+        shortcuts: Box::new(fixture.clone()),
+        tray: Box::new(fixture.clone()),
+        notifier: Box::new(fixture),
+    };
+    Platform::new("linux", services).with_launcher(launcher)
+}

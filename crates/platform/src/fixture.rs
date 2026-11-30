@@ -1,19 +1,51 @@
 //! The Fixture backend: every trait served from files and memory, for tests and headless runs.
 
+use std::collections::VecDeque;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use shade_core::{Color, Error, ErrorCode, PixelRect, ScaleFactor};
 
 use crate::image::{MAX_PIXELS, RgbaImage};
 use crate::traits::{
-    CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, Notification, Notifier,
-    ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayMenu,
+    Appearance, CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, ColorScheme,
+    FileChooser, FileRequest, Incoming, Instance, InstanceRequest, Launcher, Notification,
+    Notifier, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayMenu,
 };
 
 /// The largest fixture file read from disk: enough for a [`MAX_PIXELS`] RGBA PNG stored raw.
 const MAX_FILE_BYTES: u64 = MAX_PIXELS * 4 + (1 << 20);
+
+/// How long [`Instance::forward`] waits for the primary's answer before failing with `io`.
+const FORWARD_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One desktop service, to script a failure with [`Fixture::fail_next`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Service {
+    /// [`ScreenSource`].
+    Screen,
+    /// [`ColorSampler`].
+    Sampler,
+    /// [`Clipboard`].
+    Clipboard,
+    /// [`Shortcuts`] (bind and unbind).
+    Shortcuts,
+    /// [`Tray`] (show and hide).
+    Tray,
+    /// [`Notifier`].
+    Notifier,
+    /// [`Appearance`].
+    Appearance,
+    /// [`FileChooser`].
+    Files,
+    /// [`Instance`] (acquire and forward).
+    Instance,
+    /// [`Launcher`] (run a command and open with).
+    Launcher,
+}
 
 /// A fake desktop. Clones share one state, so a test keeps a clone to script the fixture and
 /// inspect what the engine did to it after handing another clone to a session.
@@ -26,6 +58,19 @@ const MAX_FILE_BYTES: u64 = MAX_PIXELS * 4 + (1 << 20);
 ///   [`Fixture::set_window`]), or the whole screen when none is set.
 /// - Pick returns the screen pixel under the scripted pointer ([`Fixture::set_pointer`]).
 /// - The clipboard, shortcuts, tray and notifications live in memory.
+/// - Appearance reports the scripted scheme and accent ([`Fixture::set_appearance`]); by
+///   default no preference and no accent.
+/// - The file chooser answers the scripted path ([`Fixture::set_chosen_file`]), or `cancelled`
+///   when none is set, as if the user dismissed the dialog. It records every request.
+/// - Single instance: the first `acquire` across all clones is `Primary`, later ones
+///   `Secondary` ([`Fixture::set_other_instance`] makes the first one `Secondary` too). A
+///   `forward` from any clone queues the request for `take_requests` on any other and waits
+///   for its reply.
+/// - The launcher runs nothing: `run_command` answers the scripted output
+///   ([`Fixture::set_command_output`]), or `unsupported` when none is set, and `open_with`
+///   succeeds. Both record what they were asked ([`Fixture::commands`], [`Fixture::opened`]).
+/// - [`Fixture::fail_next`] makes the next call to one service fail with a chosen code, so
+///   `cancelled` and `permission_denied` paths are testable.
 #[derive(Debug, Clone, Default)]
 pub struct Fixture {
     state: Arc<Mutex<State>>,
@@ -44,6 +89,16 @@ struct State {
     tray: Option<TrayMenu>,
     clicks: Vec<String>,
     notifications: Vec<Notification>,
+    scheme: ColorScheme,
+    accent: Option<Color>,
+    chosen_file: Option<PathBuf>,
+    file_requests: Vec<FileRequest>,
+    primary_taken: bool,
+    incoming: VecDeque<Incoming>,
+    command_output: Option<String>,
+    commands: Vec<(String, PathBuf)>,
+    opened: Vec<PathBuf>,
+    failures: Vec<(Service, ErrorCode)>,
 }
 
 impl Fixture {
@@ -165,6 +220,75 @@ impl Fixture {
     pub fn notifications(&self) -> Vec<Notification> {
         self.lock().notifications.clone()
     }
+
+    /// The desktop's light or dark preference and accent color.
+    pub fn set_appearance(&self, scheme: ColorScheme, accent: Option<Color>) {
+        let mut s = self.lock();
+        s.scheme = scheme;
+        s.accent = accent;
+    }
+
+    /// The path the file chooser answers, for open and save alike; `None` answers
+    /// `cancelled`.
+    pub fn set_chosen_file(&self, path: Option<PathBuf>) {
+        self.lock().chosen_file = path;
+    }
+
+    /// Every file chooser request so far, oldest first.
+    pub fn file_requests(&self) -> Vec<FileRequest> {
+        self.lock().file_requests.clone()
+    }
+
+    /// Whether another Shade already holds the app name, so the next `acquire` is `Secondary`.
+    pub fn set_other_instance(&self, running: bool) {
+        self.lock().primary_taken = running;
+    }
+
+    /// What [`Launcher::run_command`] answers, as if the command printed it; `None` (the
+    /// default) answers `unsupported`.
+    pub fn set_command_output(&self, output: Option<String>) {
+        self.lock().command_output = output;
+    }
+
+    /// Every command line run so far, with its file, oldest first.
+    pub fn commands(&self) -> Vec<(String, PathBuf)> {
+        self.lock().commands.clone()
+    }
+
+    /// Every file handed to "Open with..." so far, oldest first.
+    pub fn opened(&self) -> Vec<PathBuf> {
+        self.lock().opened.clone()
+    }
+
+    /// Makes the next call to `service` fail with `code`, once. Scripting the same service
+    /// twice queues both failures, oldest first.
+    pub fn fail_next(&self, service: Service, code: ErrorCode) {
+        self.lock().failures.push((service, code));
+    }
+
+    /// The scripted failure for `service`, if one is queued, taken off the queue.
+    fn scripted(&self, service: Service) -> Result<(), Error> {
+        let mut s = self.lock();
+        match s.failures.iter().position(|(sv, _)| *sv == service) {
+            Some(i) => {
+                let (_, code) = s.failures.remove(i);
+                Err(Error::new(
+                    code,
+                    format!("the fixture {service:?} service failed with `{code}` as scripted"),
+                ))
+            }
+            None => Ok(()),
+        }
+    }
+
+    fn choose(&self, request: FileRequest) -> Result<PathBuf, Error> {
+        self.scripted(Service::Files)?;
+        let mut s = self.lock();
+        s.file_requests.push(request);
+        s.chosen_file
+            .clone()
+            .ok_or_else(|| Error::new(ErrorCode::Cancelled, "the file dialog was dismissed"))
+    }
 }
 
 fn no_screen() -> Error {
@@ -176,6 +300,7 @@ fn no_screen() -> Error {
 
 impl ScreenSource for Fixture {
     fn capture(&mut self, request: CaptureRequest) -> Result<Screenshot, Error> {
+        self.scripted(Service::Screen)?;
         let s = self.lock();
         let screen = s.screen.as_ref().ok_or_else(no_screen)?;
         let rect = match request.mode {
@@ -201,6 +326,7 @@ impl ScreenSource for Fixture {
 
 impl ColorSampler for Fixture {
     fn pick(&mut self) -> Result<Color, Error> {
+        self.scripted(Service::Sampler)?;
         let s = self.lock();
         let screen = s.screen.as_ref().ok_or_else(no_screen)?;
         let (x, y) = s.pointer;
@@ -215,10 +341,12 @@ impl ColorSampler for Fixture {
 
 impl Clipboard for Fixture {
     fn read(&mut self) -> Result<Option<ClipboardData>, Error> {
+        self.scripted(Service::Clipboard)?;
         Ok(self.lock().clipboard.clone())
     }
 
     fn write(&mut self, data: ClipboardData) -> Result<(), Error> {
+        self.scripted(Service::Clipboard)?;
         self.lock().clipboard = Some(data);
         Ok(())
     }
@@ -226,6 +354,7 @@ impl Clipboard for Fixture {
 
 impl Shortcuts for Fixture {
     fn bind(&mut self, shortcut: Shortcut) -> Result<(), Error> {
+        self.scripted(Service::Shortcuts)?;
         let mut s = self.lock();
         if let Some(other) = s
             .bindings
@@ -243,6 +372,7 @@ impl Shortcuts for Fixture {
     }
 
     fn unbind(&mut self, command: &str) -> Result<(), Error> {
+        self.scripted(Service::Shortcuts)?;
         self.lock().bindings.retain(|b| b.command != command);
         Ok(())
     }
@@ -258,11 +388,13 @@ impl Shortcuts for Fixture {
 
 impl Tray for Fixture {
     fn show(&mut self, menu: TrayMenu) -> Result<(), Error> {
+        self.scripted(Service::Tray)?;
         self.lock().tray = Some(menu);
         Ok(())
     }
 
     fn hide(&mut self) -> Result<(), Error> {
+        self.scripted(Service::Tray)?;
         self.lock().tray = None;
         Ok(())
     }
@@ -274,7 +406,80 @@ impl Tray for Fixture {
 
 impl Notifier for Fixture {
     fn notify(&mut self, notification: Notification) -> Result<(), Error> {
+        self.scripted(Service::Notifier)?;
         self.lock().notifications.push(notification);
+        Ok(())
+    }
+}
+
+impl Appearance for Fixture {
+    fn color_scheme(&mut self) -> Result<ColorScheme, Error> {
+        self.scripted(Service::Appearance)?;
+        Ok(self.lock().scheme)
+    }
+
+    fn accent(&mut self) -> Result<Option<Color>, Error> {
+        self.scripted(Service::Appearance)?;
+        Ok(self.lock().accent)
+    }
+}
+
+impl FileChooser for Fixture {
+    fn open(&mut self, request: FileRequest) -> Result<PathBuf, Error> {
+        self.choose(request)
+    }
+
+    fn save(&mut self, request: FileRequest) -> Result<PathBuf, Error> {
+        self.choose(request)
+    }
+}
+
+impl Instance for Fixture {
+    fn acquire(&mut self) -> Result<Role, Error> {
+        self.scripted(Service::Instance)?;
+        let mut s = self.lock();
+        if s.primary_taken {
+            Ok(Role::Secondary)
+        } else {
+            s.primary_taken = true;
+            Ok(Role::Primary)
+        }
+    }
+
+    fn forward(&mut self, request: InstanceRequest) -> Result<String, Error> {
+        self.scripted(Service::Instance)?;
+        let (tx, rx) = mpsc::channel();
+        self.lock().incoming.push_back(Incoming::new(request, tx));
+        // The lock is released here, so the primary can take the request from another thread.
+        rx.recv_timeout(FORWARD_TIMEOUT).map_err(|e| {
+            Error::new(
+                ErrorCode::Io,
+                format!("the running Shade did not answer the forwarded request: {e}"),
+            )
+        })
+    }
+
+    fn take_requests(&mut self) -> Vec<Incoming> {
+        self.lock().incoming.drain(..).collect()
+    }
+}
+
+impl Launcher for Fixture {
+    fn run_command(&mut self, cmdline: &str, file: &Path) -> Result<String, Error> {
+        self.scripted(Service::Launcher)?;
+        let mut s = self.lock();
+        s.commands.push((cmdline.to_owned(), file.to_path_buf()));
+        s.command_output.clone().ok_or_else(|| {
+            Error::new(
+                ErrorCode::Unsupported,
+                "this session runs no commands; run Shade on a desktop",
+            )
+        })
+    }
+
+    fn open_with(&mut self, file: &Path) -> Result<(), Error> {
+        self.scripted(Service::Launcher)?;
+        self.lock().opened.push(file.to_path_buf());
         Ok(())
     }
 }

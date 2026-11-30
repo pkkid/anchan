@@ -19,6 +19,10 @@ use crate::error::ValueError;
 /// Far beyond any real screen or image, small enough that `x + width` fits an `i32`.
 pub const MAX_COORD: f64 = 1_073_741_824.0;
 
+/// The corner radius of a rounded hide, in source pixels (at most half the shorter side). The
+/// renderer draws it and the canvas hit-tests it, so both share this one value.
+pub const HIDE_CORNER_RADIUS: f64 = 10.0;
+
 fn coord(v: f64) -> Result<f64, ValueError> {
     if !v.is_finite() {
         Err(ValueError::NotFinite)

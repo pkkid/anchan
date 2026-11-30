@@ -26,10 +26,22 @@ the same commands the UI and the CLI use: every tool call goes through
 - Helpers: `command_list` (`{filter?}`, runs `app.commands`), `command_run`
   (`{id, params?}`) and `command_batch` (`{steps: [{id, params?}], keep_going?}`, stops at the
   first failure unless `keep_going`, and after `app.quit`).
+- Document helpers, both read-only: `doc_inspect` (`{}`, runs `snap.inspect`) and
+  `render_preview` (`{max_size?}`, runs `snap.render`). `render_preview` picks the scale that
+  brings the longest side to `max_size` (1 to 2048, default 1024; never above 1x) from the
+  `snap.inspect` size, and renders again smaller while the render (a frame or rotation makes
+  it larger) is over `max_size` or its base64 PNG is over 6 MiB. A layout too large for
+  `snap.render` at the first scale is measured at the smallest scale and scaled up to fit
+  from there. Its result is the PNG as
+  `{type: "image", mimeType: "image/png", data}` in `content[0]`, then the `snap.render`
+  envelope without `png` (`width`, `height`, `scale`, `transform`) as text and
+  `structuredContent`. A preview that cannot fit even at the smallest scale (1/256) is a
+  `bad_params` envelope; with no document it is `disabled`.
 - One tool per registered command, so new commands appear with no change here. The name is
   the id with each `.` as `_` (`palette.add` is `palette_add`), which keeps to
   `[a-zA-Z0-9_-]`, at most 64 long. `ToolTable` maps names back to ids and refuses a registry
-  where two ids give one name (`a.b_c` and `a_b.c`) or a name clashes with a helper.
+  where two ids give one name (`a.b_c` and `a_b.c`) or a name clashes with a helper (so no
+  command may be `doc.inspect` or `render.preview`).
 - `inputSchema` is the command's params schema (without `$schema` and `title`). `title` is
   the label. Hints come from `effect`: `Query` is `readOnlyHint` and `idempotentHint`,
   `Destructive` is `destructiveHint`; `openWorldHint` is always false. A `Destructive`
@@ -63,5 +75,5 @@ let done = server.finish()?; // closes stdin, waits, returns status, stray stdou
 
 Test it alone with `cargo test -p shade-mcp`. `tests/mcp/protocol.rs` covers the handshake,
 the stateless revision and a full session over pipes; `tests/mcp/tools.rs` the tool list,
-names, hints, confirm and helpers; `tests/mcp/hostile.rs` malformed, huge and random input.
+names, hints, confirm and helpers (the document helpers on a Fixture document); `tests/mcp/hostile.rs` malformed, huge and random input.
 The app's `tests/shade/mcp.rs` runs the real binary.

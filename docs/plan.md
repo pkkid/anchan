@@ -39,7 +39,9 @@ Review in [reviews/M0-M1.md](reviews/M0-M1.md).
 through MCP.
 Proven by `apps/shade/tests/shade/acceptance.rs`, which drives the real `shade mcp`.
 
-## M2. Pick on GNOME
+## M2. Pick on GNOME ✅
+
+Done with M3 and M4 on one branch; review in [reviews/M2-M4.md](reviews/M2-M4.md).
 
 - `ui-kit` (Adwaita tokens and widgets) and `ui`: the shared shell (header switcher, rail,
   stage, inspector, palette tray).
@@ -53,7 +55,7 @@ Proven by `apps/shade/tests/shade/acceptance.rs`, which drives the real `shade m
 **Exit:** bind `shade pick` to a key, pick a color from any window, and it is copied and saved
 in "Picked today".
 
-Carried from M0-M1:
+Carried from M0-M1 (all done in M2-M4):
 
 - `eframe` and `winit` pull `windows-sys` and `objc2` into `ui`, which `xtask deps` forbids outside `platform-*`. Widen the rule with a written reason, or restructure.
 - The real pick command calls `palettes::record_pick` to feed "Picked today".
@@ -62,7 +64,9 @@ Carried from M0-M1:
 - The Fixture can script a cancelled capture or pick.
 - Review the color name list (pop-culture names such as "Pink Floyd") once the Pick UI shows names.
 
-## M3. Snap
+## M3. Snap ✅
+
+Review in [reviews/M2-M4.md](reviews/M2-M4.md).
 
 - `doc`, `render` (frame, annotations, blur, pixelate, redact, text) and `canvas` (tools,
   handles, snapping, coalesced drags).
@@ -74,17 +78,19 @@ Carried from M0-M1:
 **Exit:** `shade snap --area` gives a framed, annotated image on the clipboard. `shade run
 snap.export` headless produces the same pixels as Save.
 
-Carried from M0-M1:
+Carried from M0-M1 (both done in M2-M4):
 
 - Move `RgbaImage` out of `shade-platform` once `render` needs an image type.
 - Add the MCP helpers `doc_inspect` and `render_preview` (architecture.md §4).
 
-## M4. Ruler
+## M4. Ruler ✅
+
+Review in [reviews/M2-M4.md](reviews/M2-M4.md).
 
 - `measure` and the `ruler.*` commands.
 - An undecorated, translucent ruler window with drag-move and resize, rotate, the cursor
   readout and the context menu.
-- The settings dialog and presets. "Keep on Top…" opens GNOME's window menu.
+- The settings dialog and presets. "Keep on Top…" explains Alt+Space, because egui cannot open GNOME's window menu.
 
 **Exit:** the ruler works on GNOME Wayland as described in product.md §4, and its settings
 survive a restart.
@@ -102,7 +108,20 @@ survive a restart.
 Carried from M0-M1:
 
 - Replace the placeholder icon with real artwork.
-- The desktop entry actions (`shade snap --area`, `shade pick`, `shade ruler`) work once their milestones land.
+- The desktop entry actions (`shade snap --area`, `shade pick`, `shade ruler`) now work (M2-M4); confirm them in the packaged builds.
+
+Carried from M2-M4:
+
+- Run commands that can block on the desktop (portals, captures) on a worker thread, so the window never freezes: `Send` on `history::Change`, then `Dispatcher::pump` (#131).
+- Hide Shade's windows during a capture on Wayland (#137).
+- Bind the Snap output keys (Ctrl+C, Ctrl+Shift+C, Ctrl+S, Ctrl+Shift+S, Ctrl+U) and the menu shortcuts the mockups show, then show them in the menus (#156, #162).
+- Save a capture as an editable `.shade` file (#166).
+- A `ShadeApp` hook so a forward to a UI primary returns the real result, not `{"queued": id}` (#146).
+- An on-accent text token, instead of borrowing the dark `fg` (#124).
+- The light-style pass, including `card_bg_raised` and `fg_dim` (#114), and lifting toasts above the palette tray (#155).
+- The Palettes library header from the mockup, and reuse the palette widgets in the mini picker (#155, #156).
+- Ctrl+V with an empty or undecodable clipboard sends no event in egui-winit, so the key is lost (#131).
+- Tick the manual GNOME checks in reviews/M2-M4.md §3 before the portal checklist.
 
 ## M6. Windows and macOS
 
@@ -132,3 +151,18 @@ Carried from M0-M1:
 - Check the `.ase` Gray and Lab scales against real Adobe files.
 - MCP `outputSchema`, resources and tool-list paging.
 - Close the two documented race windows in `fs` (version check to rename; trashing a directory or symlink).
+
+Carried from M2-M4:
+
+- Issues: #118 (bounded image reads before the size caps), #119 (airtight control-channel election), #138 (recent screenshots), #144 (layer visibility), #145 (mixed-kind recolor), #158 (image crop on a rotated document).
+- Stable palette entry ids, so a pick's undo never removes a later identical entry (#117).
+- Restore the clipboard when a pick's config write fails (#117).
+- `ruler.show` and `settings.get` re-read settings another process saved (#115).
+- Edge snapping while drawing and moving (#129); rounded and ellipse hover and selection outlines (#169).
+- Drop coalesced undo steps that change nothing (#122); an undo across a save can show the document as clean (#135).
+- One shared slider for the Style and Frame tabs (#161); fold the prefs card into `card.rs` (#160).
+- Overlapping gradient stops grab only the later one (#161).
+- A loupe backdrop wider than the renderer's max texture size (#141).
+- A `TextMeasure` backed by the renderer's text layout (#159).
+- Annotations over the antialiased corner of a rounded frame on a transparent background (#163).
+- The ui-kit slider can skip one Shift-drag update at an exact value (#142); a 1 px card shadow artifact in the rasterizer (#160).

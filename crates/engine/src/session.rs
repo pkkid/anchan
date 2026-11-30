@@ -1,18 +1,25 @@
 //! The [`Session`] and its execute contract (docs/architecture.md §3).
 
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
-use shade_core::{Error, ErrorCode};
+use shade_core::{Clock, Error, ErrorCode, ManualClock};
 use shade_platform::Platform;
 
 use crate::config::Config;
 use crate::envelope::Envelope;
 use crate::history::{self, Change, Undo};
+use crate::loupe::Loupe;
 use crate::pick::PickState;
+use crate::preview::{Preview, PreviewCache};
 use crate::registry::Registry;
+use crate::ruler::RulerDrag;
 use crate::settings::{Settings, SettingsMut};
+use crate::snap::SnapState;
 use crate::spec::{CmdError, Effect, Needs};
+use crate::view::{Outbox, WindowRequest};
 
 /// One running Shade: the registry plus all state commands read and change.
 ///
@@ -28,6 +35,24 @@ pub struct Session {
     undo: Undo,
     config: Config,
     pick: PickState,
+    loupe: Option<Loupe>,
+    snap: SnapState,
+    preview: PreviewCache,
+    save_dir: Option<std::path::PathBuf>,
+    clock: SharedClock,
+    outbox: Outbox,
+    ruler: RulerDrag,
+}
+
+/// The session's clock. Its Debug view names no time, so a session's Debug output only
+/// changes when its state does.
+#[derive(Clone)]
+struct SharedClock(Arc<dyn Clock>);
+
+impl fmt::Debug for SharedClock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Clock")
+    }
 }
 
 impl Session {
@@ -46,7 +71,27 @@ impl Session {
             undo: Undo::new(),
             config: Config::in_memory(),
             pick: PickState::default(),
+            loupe: None,
+            snap: SnapState::default(),
+            preview: PreviewCache::default(),
+            save_dir: None,
+            clock: SharedClock(Arc::new(ManualClock::default())),
+            outbox: Outbox::default(),
+            ruler: RulerDrag::default(),
         }
+    }
+
+    /// Replaces the clock, such as `Arc::new(SystemClock)` in a real surface. A new session
+    /// starts on a [`ManualClock`] at the Unix epoch, so a capture delay in a test or a
+    /// headless fixture run takes no real time.
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Session {
+        self.clock = SharedClock(clock);
+        self
+    }
+
+    /// The clock commands read the time from and wait on.
+    pub fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock.0)
     }
 
     /// Replaces the desktop services, such as a fixture with a screen or a real backend. A
@@ -96,6 +141,53 @@ impl Session {
         &mut self.pick
     }
 
+    /// The ruler resize drag in progress. The ruler's state itself is its `ruler.*` settings.
+    pub(crate) fn ruler_mut(&mut self) -> &mut RulerDrag {
+        &mut self.ruler
+    }
+
+    /// The eyedropper's frozen screen while the loupe is open (`pick.loupe.*`). The UI draws
+    /// the loupe from it.
+    pub fn loupe(&self) -> Option<&Loupe> {
+        self.loupe.as_ref()
+    }
+
+    pub(crate) fn loupe_mut(&mut self) -> &mut Option<Loupe> {
+        &mut self.loupe
+    }
+
+    /// The Snap document, its path and dirty flag. Change it only through `snap.*`.
+    pub fn snap(&self) -> &SnapState {
+        &self.snap
+    }
+
+    pub(crate) fn snap_mut(&mut self) -> &mut SnapState {
+        &mut self.snap
+    }
+
+    /// The last `snap.render` with `preview`: the stage's pixels, kept here so in-process
+    /// callers skip the PNG (`crate::preview`).
+    pub fn snap_preview(&self) -> Option<&Preview> {
+        self.preview.shown()
+    }
+
+    /// The open document and the preview cache, borrowed together.
+    pub(crate) fn snap_and_preview(&mut self) -> (&SnapState, &mut PreviewCache) {
+        (&self.snap, &mut self.preview)
+    }
+
+    /// Sets where `snap.save` puts a document that has no file yet, such as
+    /// `AppDirs::screenshots_dir`. A new session has none, so that save is `unsupported`.
+    pub fn with_save_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Session {
+        self.save_dir = Some(dir.into());
+        self
+    }
+
+    /// Where `snap.save` puts a document that has no file yet, if set.
+    pub fn save_dir(&self) -> Option<&std::path::Path> {
+        self.save_dir.as_deref()
+    }
+
     /// The commands this session runs.
     pub fn registry(&self) -> &Registry {
         &self.registry
@@ -110,6 +202,25 @@ impl Session {
     /// Called by the UI when it attaches to (or detaches from) the session.
     pub fn set_has_window(&mut self, on: bool) {
         self.has_window = on;
+    }
+
+    /// Window requests commands pushed since the last call, oldest first. The UI calls this
+    /// once per frame and acts on each (see [`crate::view`]).
+    pub fn take_window_requests(&mut self) -> Vec<WindowRequest> {
+        self.outbox.take()
+    }
+
+    /// How many window requests wait for the UI.
+    pub fn pending_window_requests(&self) -> usize {
+        self.outbox.len()
+    }
+
+    /// Queues a window request for the UI. Commands call this from `run`. Without a window
+    /// there is no UI to act on it, so it is dropped.
+    pub(crate) fn push_window_request(&mut self, request: WindowRequest) {
+        if self.has_window {
+            self.outbox.push(request);
+        }
     }
 
     /// Whether `app.quit` has run. Surfaces check this after each command and shut down.
@@ -431,6 +542,24 @@ mod tests {
         s.set_has_window(true);
         assert!(s.has_window());
         assert_eq!(s.execute("test.window", json!({})).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn window_requests_queue_only_with_a_window() {
+        use crate::view::{Tool, WindowRequest};
+        let mut s = session();
+        let toast = || WindowRequest::Toast {
+            message: "hi".into(),
+        };
+        s.push_window_request(toast());
+        assert_eq!(s.pending_window_requests(), 0);
+        s.set_has_window(true);
+        s.push_window_request(toast());
+        s.push_window_request(WindowRequest::CloseTool { tool: Tool::Ruler });
+        assert_eq!(
+            s.take_window_requests(),
+            [toast(), WindowRequest::CloseTool { tool: Tool::Ruler }]
+        );
     }
 
     #[test]

@@ -10,16 +10,33 @@ mod cmd;
 pub mod config;
 pub mod envelope;
 pub mod history;
+pub mod keymap;
+pub mod looks;
+pub mod loupe;
+pub mod output;
 pub mod palettes;
 pub mod pick;
+pub mod preview;
 pub mod registry;
+pub mod ruler;
 pub mod session;
 pub mod settings;
+pub mod snap;
 pub mod spec;
+pub mod view;
 
 pub use config::Config;
 pub use envelope::{Envelope, Failure};
+pub use keymap::{Binding, Keymap};
+pub use loupe::Loupe;
 pub use registry::Registry;
 pub use session::Session;
 pub use settings::{Settings, SettingsMut};
+pub use snap::SnapState;
 pub use spec::{CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, ParamsSpec};
+pub use view::{Tool, WindowRequest};
+
+/// The platform types [`Session::with_platform`] takes, so a frontend's tests can run a session
+/// on a [`Fixture`] (a scripted screen and an in-memory clipboard) without depending on the
+/// platform crate themselves.
+pub use shade_platform::{ClipboardData, Fixture, Platform};

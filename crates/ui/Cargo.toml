@@ -10,3 +10,19 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+base64.workspace = true
+eframe.workspace = true
+egui.workspace = true
+serde_json.workspace = true
+shade-canvas.workspace = true
+shade-core.workspace = true
+shade-doc.workspace = true
+shade-engine.workspace = true
+shade-measure.workspace = true
+shade-ui-kit.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+tiny-skia.workspace = true

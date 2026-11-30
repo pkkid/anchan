@@ -18,8 +18,14 @@ macro_rules! areas {
 areas! {
     app,
     pick,
+    loupe,
     palette,
     settings,
+    ruler,
+    snap,
+    snap_frame,
+    snap_annot,
+    snap_output,
 }
 
 /// Every built-in command, area by area.

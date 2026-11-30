@@ -49,7 +49,8 @@ This file holds the rules behind them.
   - Each tool has a tooltip with its name and key.
 - **Stage:**
   - The work area, in the view background color. Content is centered with generous margins.
-  - Zoom, undo, redo and delete live in a floating OSD pill at the bottom center.
+  - Zoom, undo, redo and delete live in a floating OSD pill at the bottom center. With the crop
+    tool active it adds the crop target toggle, Apply and Reset (§7).
 - **Inspector:** 340 px wide, in the sidebar color.
   - It opens with a segmented tab row: Snap has Style, Frame and Layers; Pick has Adjust,
     Formats and Mix.
@@ -63,8 +64,15 @@ This file holds the rules behind them.
   - In Snap, clicking a swatch recolors the selection or sets the tool color, and the
     eyedropper at the right picks from the image.
   - In Pick, clicking loads the color and "+" adds the current color.
-- **Narrow windows** (under about 900 px): the inspector becomes an overlay sidebar toggled from
-  the header, and the tray collapses to the active palette only.
+- **Narrow windows** (under 900 px): the inspector becomes an overlay sidebar toggled by an
+  "Inspector" button in the header, and the tray collapses to the active palette only.
+- **Switching tools:** Snap and Pick share the main window, so the switcher swaps the screen in
+  place. Ruler opens its own window and the switcher stays on the current tool.
+- **Busy and errors:** while a command waits on a desktop dialog (eyedropper, file chooser,
+  capture), the header shows a spinner with the command's name. A command that fails shows its
+  message as a toast; a dismissed dialog shows nothing.
+- **Closing:** Shade quits when its last window closes. Closing the main window while the mini
+  picker or the ruler is open only hides it.
 
 ## 3. Mini windows
 
@@ -79,7 +87,13 @@ This file holds the rules behind them.
     - the active palette strip.
   - **Palettes tab:** search and new; the active palette expanded as a grid; the other palettes
     as cards with a color strip; Import and Export at the bottom.
-  - Right-click anywhere opens the context menu. Right-click on a swatch opens the swatch menu.
+  - Right-click anywhere, or the header's menu button, opens the context menu. Right-click on
+    a palette color opens the swatch menu (Use Color, Rename…, Move to Palette, Set as Active
+    Palette, Remove).
+  - Always on Top asks the compositor for the window level. GNOME on Wayland decides that
+    itself, so on Linux the menu says to press Alt+Space and choose Always on Top there.
+  - Color Format picks the format the value entry writes the color in; each entry shows the
+    current color in that format.
 - **Ruler:** an undecorated window. Its only chrome is its right-click menu and the settings
   dialog.
 
@@ -102,7 +116,7 @@ mockups:
 | `fg` | `#ffffff` | Primary text |
 | `fg_dim` | `#ffffff99` | Secondary text, labels |
 | `accent_bg` | `#3584e4` (system) | Primary buttons, active tool, switches |
-| `accent_fg` | `#78aeed` | Links, accent text, focus rings |
+| `accent_fg` | `#add1ff` (from the accent) | Links, accent text, focus rings |
 | `destructive_bg` | `#c01c28` | Discard, Delete |
 
 - **Radius:**
@@ -142,6 +156,7 @@ mockups:
 | Card of rows | Adwaita-style boxed list. Title left, optional subtitle, trailing switch, value, button or chevron. |
 | Popover menu | Items are 32 px tall, with accelerators right-aligned and dim. Radio and check marks are in a leading column, and submenus get a trailing chevron. Format menus show live values as item labels. |
 | OSD pill | Floating, rounded 14, icon buttons in groups with thin separators. |
+| Icons | 16 px, in the current text color. Tool, layer, OSD and view icons come from Google's Material Symbols Rounded (weight 400, fill 0, optical size 20), bundled as a small subset; the window and menu chrome (close, minimize, maximize, menu, chevrons, check, plus, copy) is drawn as strokes. Pick each icon by meaning, never a letter or a Unicode stand-in. |
 | Value pill | Dark translucent capsule for readouts over content: loupe value, ruler readout, multi-pick bar, hint bar. |
 | Hint bar | Bottom-center pill listing keys as small key caps followed by dim verbs. Shown in full-screen modes (loupe, crop, measure). |
 | Handles | Selection: dashed accent outline, 10 px white round handles with an accent ring, plus a filled accent handle for bend or special points. |
@@ -184,6 +199,9 @@ mockups:
   options, recent screenshots, and default capture settings in the inspector.
 - **Crop:** dims the outside to 65% black, shows a rule-of-thirds grid while dragging, and uses
   corner brackets as handles. Apply and Reset live in the OSD, and Enter applies.
+  - While the crop tool is active the OSD also has a "Crop the whole export" toggle: off crops
+    the screenshot inside the frame, on crops the whole framed export. Switching it drops a crop
+    in progress. On a rotated document the toggle is hidden and crop works on the screenshot.
 - **Copy menu:** a split button. Copy runs on click; the arrow opens the Export popover with
   format, scale, and the other outputs.
 
@@ -192,6 +210,13 @@ mockups:
   - The hero swatch fills the top (rounded 24, tinted shadow). It shows the name, hex and rgb,
     and chips for the palette and the white-text contrast.
   - Below it, the tints and shades strip and the harmonies.
+- **Copying:**
+  - The copy button beside the value entry opens a "Copy as" menu: every format, each entry
+    written in the current color, the default (first starred) marked and the starred ones
+    showing Ctrl+1..3.
+  - Under the sliders, a "Copy as" list repeats hex, rgb, hsl and hsv with a copy button each.
+  - The Formats tab lists every format with its value, a star and a copy button. At most three
+    are starred; starring a fourth says why in a toast. Every copy shows a "Copied" toast.
 - **Loupe:**
   - Full screen over the frozen screenshot, with a 210 px round magnifier, a 15 × 15 pixel grid
     and a two-tone target square.
@@ -208,8 +233,16 @@ mockups:
 - The readout uses the accent color.
 - The right-click menu has orientation radios, Background / Opacity / Length submenus, Keep on
   Top…, Lock Position, Show Cursor Readout, Settings… and Close.
-- On GNOME, explain platform limits inline: "Keep on Top…" opens GNOME's window menu, and the
-  settings dialog says so. Never fail silently.
+- The settings dialog (double-click, Settings… or the Background "+") is a preferences dialog
+  in its own window: the four presets as cards with a small ruler in each style, then
+  Appearance (background and tick colors offering the preset and active palette colors,
+  background opacity, thickness, font size) and Ruler (orientation, length, lock, cursor
+  readout). Every change previews on the ruler and saves at once; an opacity drag saves once,
+  when it ends.
+- On GNOME, explain platform limits inline: "Keep on Top…" shows a toast saying to press
+  Alt+Space on the ruler and choose Always on Top in GNOME's window menu (Shade cannot open that
+  menu itself), and the settings dialog says so in a Window group (no keeping itself on top, no
+  placing its window) with the menu's Keep on Top… button. Never fail silently.
 
 ## 8. Platform notes
 

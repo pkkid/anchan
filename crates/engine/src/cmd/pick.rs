@@ -3,27 +3,43 @@
 //! The current color lives in [`crate::pick::PickState`] on the session. Edits (`pick.set`,
 //! `pick.adjust`, `pick.alpha.set`, `pick.revert`) record a [`PickChange`] on the Pick undo
 //! stack and return the new state. The queries read the state or a color given in the params
-//! and change nothing. The loupe, clipboard and screen commands need a display and are not
-//! here yet.
+//! and change nothing. `pick.sample`, `pick.copy` and `pick.paste` reach the desktop through
+//! the platform; the loupe commands are in `cmd/loupe.rs` and share [`finish_picks`].
 
 use std::path::Path;
+use std::time::SystemTime;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shade_color::{Format, Harmony, Model, ModelColor, format, parse, tints};
-use shade_core::{Color, Error};
-use shade_platform::RgbaImage;
+use shade_core::{Color, Error, ErrorCode};
+use shade_platform::{ClipboardData, RgbaImage};
 
 use crate::history;
+use crate::loupe::MAX_PICKS;
+use crate::palettes;
 use crate::pick::{PickChange, color_json, model_id};
 use crate::session::Session;
+use crate::view::{Tool, WindowRequest};
 use crate::spec::{
     CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, NoParams, ParamsSpec,
     always, parse as parse_params,
 };
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        id: "pick.sample",
+        label: "Pick color",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<SampleParams>(),
+        effect: Effect::System,
+        history: History::Pick,
+        needs: Needs::Display,
+        enabled: always,
+        run: sample,
+    },
     CommandSpec {
         id: "pick.get",
         label: "Current color",
@@ -133,6 +149,30 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
         run: format_list,
     },
     CommandSpec {
+        id: "pick.copy",
+        label: "Copy color",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<CopyParams>(),
+        effect: Effect::System,
+        history: History::None,
+        needs: Needs::Display,
+        enabled: can_copy,
+        run: copy,
+    },
+    CommandSpec {
+        id: "pick.paste",
+        label: "Paste color",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<NoParams>(),
+        effect: Effect::System,
+        history: History::Pick,
+        needs: Needs::Display,
+        enabled: always,
+        run: paste,
+    },
+    CommandSpec {
         id: "pick.tints",
         label: "Tints and shades",
         menu: "",
@@ -186,6 +226,39 @@ const TARGET: History = History::Pick;
 
 /// The sampling square sizes `pick.sample_image` accepts.
 const SAMPLE_SIZES: [u32; 3] = [1, 3, 5];
+
+/// `pick.sample`: the platform eyedropper.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SampleParams {
+    /// Keep picking until the user cancels, adding each color to the active palette.
+    #[serde(default)]
+    multi: bool,
+}
+
+/// `pick.copy`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CopyParams {
+    /// The format id to copy in.
+    #[serde(default)]
+    format: Option<Format>,
+    /// A starred format slot instead, 1 to 3 (`pick.starred_formats`).
+    #[serde(default, deserialize_with = "starred_slot")]
+    #[schemars(range(min = 1, max = 3))]
+    starred: Option<u8>,
+}
+
+/// A starred slot must be 1, 2 or 3, so a bad slot is `bad_params`, not `disabled`.
+fn starred_slot<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let slot = Option::<u8>::deserialize(d)?;
+    match slot {
+        Some(1..=3) | None => Ok(slot),
+        Some(n) => Err(serde::de::Error::custom(format!(
+            "starred must be 1, 2 or 3, got {n}"
+        ))),
+    }
+}
 
 /// `pick.sample_image`: the pixel at `(x, y)` of a PNG, or the average of the `size` x `size`
 /// square centred on it.
@@ -346,11 +419,13 @@ fn get(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 }
 
 /// Moves the current color to `next` as one undoable edit, and returns the new state. An
-/// edit that changes nothing records nothing.
+/// edit that changes nothing records nothing. Whether the edit joins a drag (and so keeps
+/// "Was") is the Pick undo stack's answer, so a cleared, undone or redone stack starts fresh.
 fn apply(session: &mut Session, next: ModelColor, key: Option<&str>) -> Result<Value, CmdError> {
     let before = session.pick().clone();
     if next != before.current() {
-        let after = before.edited(next, key);
+        let joins = session.undo().joins(History::Pick, key);
+        let after = before.edited(next, joins);
         *session.pick_mut() = after.clone();
         session.record(Box::new(PickChange { before, after }));
     }
@@ -531,6 +606,154 @@ fn average(image: &RgbaImage, cx: u32, cy: u32, radius: u32) -> Result<(Color, u
     Ok((Color::new(r, g, b, alpha / count)?, n))
 }
 
+/// The starred copy formats, in slot order (`pick.starred_formats`). A value that does not
+/// read falls back to the setting's default, which the settings store already enforces.
+fn starred_formats(session: &Session) -> Vec<Format> {
+    session
+        .settings()
+        .get("pick.starred_formats")
+        .ok()
+        .and_then(|v| serde_json::from_value::<Vec<Format>>(v).ok())
+        .unwrap_or_default()
+}
+
+/// The format `pick.copy` uses: `format`, the `starred` slot, or the first starred format
+/// (hex when none is starred).
+fn copy_format(session: &Session, p: &CopyParams) -> Result<Format, Disabled> {
+    let starred = starred_formats(session);
+    match (p.format, p.starred) {
+        (Some(f), _) => Ok(f),
+        (None, Some(slot)) => starred
+            .get(usize::from(slot).wrapping_sub(1))
+            .copied()
+            .ok_or_else(|| Disabled::new(format!("No format is starred in slot {slot}"))),
+        (None, None) => Ok(starred.first().copied().unwrap_or(Format::Hex)),
+    }
+}
+
+fn can_copy(session: &Session, params: &Value) -> Result<(), Disabled> {
+    let p: CopyParams = parse_params(params).map_err(|e| Disabled::new(e.message))?;
+    copy_format(session, &p).map(|_| ())
+}
+
+/// Writes `color` to the clipboard as text in `format`. `{ format, text }`.
+fn write_clipboard(session: &mut Session, color: Color, format: Format) -> Result<Value, CmdError> {
+    let text = format.write(color);
+    session
+        .platform()
+        .clipboard()
+        .write(ClipboardData::Text(text.clone()))?;
+    Ok(json!({ "format": format, "text": text }))
+}
+
+/// `pick.copy`: the current color as text on the clipboard. `{ format, text }`.
+fn copy(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let p: CopyParams = parse_params(params)?;
+    if p.format.is_some() && p.starred.is_some() {
+        return Err(Error::bad_params("pass `format` or `starred`, not both"));
+    }
+    let format = copy_format(session, &p).map_err(Error::from)?;
+    let color = session.pick().color();
+    let out = write_clipboard(session, color, format)?;
+    // The window says what went on the clipboard; without a window (the CLI) nothing queues.
+    if let Some(text) = out.get("text").and_then(Value::as_str) {
+        session.push_window_request(WindowRequest::Toast {
+            message: format!("Copied {text}"),
+        });
+    }
+    Ok(out)
+}
+
+/// `pick.paste`: sets the color from the text on the clipboard, as `pick.set` would.
+fn paste(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let NoParams {} = parse_params(params)?;
+    let text = match session.platform().clipboard().read()? {
+        Some(ClipboardData::Text(text)) => text,
+        _ => return Err(Error::not_found("the clipboard holds no text")),
+    };
+    let color = parse(&text)?.color;
+    let model = session.pick().current().model();
+    apply(session, ModelColor::from_color(model, color), None)
+}
+
+/// `pick.sample`: picks through the platform eyedropper. One pick by default; `multi` keeps
+/// picking until the user cancels (or [`MAX_PICKS`]) and adds every color to the active
+/// palette. A cancel before the first pick is `cancelled` and changes nothing.
+fn sample(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let p: SampleParams = parse_params(params)?;
+    if p.multi {
+        palettes::require_active(session.config())?;
+    }
+    let mut picks = Vec::new();
+    loop {
+        match session.platform().sampler().pick() {
+            Ok(color) => picks.push(color),
+            Err(e) if e.code == ErrorCode::Cancelled && !picks.is_empty() => break,
+            Err(e) => return Err(e),
+        }
+        if !p.multi || picks.len() >= MAX_PICKS {
+            break;
+        }
+    }
+    finish_picks(session, &picks, p.multi)
+}
+
+/// What every eyedropper pick does once it has its colors (`pick.sample`, the loupe), as one
+/// undo step on the Pick stack:
+///
+/// 1. with `add`, adds the colors to the active palette;
+/// 2. per `pick.after_pick`, copies the last color in the first starred format and asks the
+///    UI to show the mini picker;
+/// 3. records each color in "Picked today";
+/// 4. sets the current color to the last one.
+///
+/// A failure in steps 1 or 2 changes nothing. Returns `{ color, picks, copied }`: the Pick
+/// state, every color picked and `{ format, text }` or `null`.
+pub(crate) fn finish_picks(
+    session: &mut Session,
+    picks: &[Color],
+    add: bool,
+) -> Result<Value, CmdError> {
+    let Some(&last) = picks.last() else {
+        return Ok(json!({
+            "color": session.pick().to_json(),
+            "picks": [],
+            "copied": null,
+        }));
+    };
+    if add {
+        palettes::add_to_active(session, picks)?;
+    }
+    let after = session
+        .settings()
+        .get("pick.after_pick")
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let copied = if after.starts_with("copy") {
+        let format = starred_formats(session)
+            .first()
+            .copied()
+            .unwrap_or(Format::Hex);
+        write_clipboard(session, last, format)?
+    } else {
+        Value::Null
+    };
+    palettes::record_picks(session, picks, SystemTime::now())?;
+    let model = session.pick().current().model();
+    apply(session, ModelColor::from_color(model, last), None)?;
+    if after.ends_with("show") {
+        session.push_window_request(WindowRequest::OpenTool {
+            tool: Tool::PickMini,
+        });
+    }
+    Ok(json!({
+        "color": session.pick().to_json(),
+        "picks": picks.iter().copied().map(color_json).collect::<Vec<_>>(),
+        "copied": copied,
+    }))
+}
+
 fn can_undo(session: &Session, _: &Value) -> Result<(), Disabled> {
     history::undo_enabled(session, TARGET)
 }
@@ -557,6 +780,21 @@ mod tests {
 
     fn px(c: [u8; 4]) -> Vec<u8> {
         c.to_vec()
+    }
+
+    #[test]
+    fn copy_asks_the_window_for_a_copied_toast() {
+        let mut s = Session::new().unwrap();
+        s.execute("pick.copy", json!({ "format": "rgb" })).unwrap();
+        assert!(s.take_window_requests().is_empty(), "no window, no toast");
+        s.set_has_window(true);
+        s.execute("pick.copy", json!({ "format": "rgb" })).unwrap();
+        assert_eq!(
+            s.take_window_requests(),
+            [WindowRequest::Toast {
+                message: "Copied rgb(53, 132, 228)".into()
+            }]
+        );
     }
 
     #[test]
