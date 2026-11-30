@@ -38,3 +38,6 @@ mod ruler_menu;
 
 #[path = "ui/palettes.rs"]
 mod palettes;
+
+#[path = "ui/mini.rs"]
+mod mini;
