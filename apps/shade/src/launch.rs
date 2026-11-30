@@ -43,14 +43,13 @@ pub struct Launch {
     pub id: String,
     /// Its params (an object).
     pub params: Value,
-    /// The window a new UI primary opens, or `None` when the command opens its own (the
-    /// loupe). With a tool, the command is the `app.open` that window stands for and a new
-    /// primary does not run it.
+    /// The window a new UI primary starts with, or `None` when the command opens its own
+    /// (the loupe). With a tool, the command is that tool's `app.open`.
     pub opens: Option<Tool>,
 }
 
 impl Launch {
-    /// `app.open { tool }`: a new primary just starts with that tool's window.
+    /// `app.open { tool }`: a new UI primary starts with that tool's window.
     pub fn open(tool: Tool) -> Launch {
         Launch {
             id: "app.open".to_owned(),
@@ -307,7 +306,7 @@ pub fn answer(session: &mut Session, incoming: Incoming) {
     incoming.reply(envelope_text(&envelope));
 }
 
-/// The UI primary: runs the command first unless it is the `app.open` its window stands for,
+/// The UI primary: runs the command first (an `app.open` right after its window is made),
 /// then runs the UI until the last window closes, answering forwarded requests each frame.
 fn ui(
     mut session: Session,
@@ -331,6 +330,13 @@ fn ui(
         // Only what the command opened (the loupe): the main window stays closed and hidden.
         app.close(Window::Main);
         options.viewport = options.viewport.with_visible(false);
+    } else {
+        // The window is already open; run its `app.open` anyway so a new primary goes through
+        // `Session::execute` exactly as a forwarded launch does.
+        if let shade_ui::Run::Failed(e) = app.run(&launch.id, launch.params.clone()) {
+            let _ = write_line(out, &Envelope::err(e, Vec::new()));
+            return Ok(EXIT_FAILED);
+        }
     }
     let host = Host { app, instance };
     match shade_ui::eframe::run_native("Shade", options, Box::new(move |_cc| Ok(Box::new(host)))) {
