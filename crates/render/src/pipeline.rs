@@ -155,8 +155,10 @@ impl Renderer {
 
     /// Renders `scene` at `scale` into a premultiplied pixmap.
     pub fn render_pixmap(&mut self, scene: &Scene<'_>, scale: f64) -> Result<Pixmap, Error> {
-        let base = Renderer::base(scene, scale)?;
-        let mut out = base.out.clone();
+        let mut base = Renderer::base(scene, scale)?;
+        // A one-off render takes the base's pixels instead of copying them.
+        let empty = Pixmap::new(1, 1).ok_or_else(|| Error::internal("no 1x1 pixmap"))?;
+        let mut out = std::mem::replace(&mut base.out, empty);
         self.draw_items(&mut out, &base, scene)?;
         Ok(out)
     }
