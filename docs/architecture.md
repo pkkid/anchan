@@ -9,7 +9,8 @@ agent can therefore do exactly the same things, and they get the same pixels out
 surfaces   ui (egui, all platforms) · shade CLI · MCP · control channel
 engine     Session, command registry, undo history, keymap, jobs, settings, palette store
 core       doc (markup model) · render · canvas (editor behaviour) · color · measure
-platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier
+platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier,
+           Appearance, FileChooser, Instance, Launcher
 backends   linux (portals via ashpd) · windows · macos · fixture (tests, headless)
 ```
 
@@ -36,8 +37,9 @@ shade/
                         handles, snapping. Takes abstract pointer and key events, emits
                         commands and a display list for overlays
     platform            traits only, plus the Fixture implementation
-    platform-linux      ashpd portals (Screenshot, PickColor, Background, Settings), clipboard,
-                        tray via StatusNotifierItem (ksni)
+    platform-linux      ashpd portals (Screenshot, PickColor, Settings, FileChooser, OpenURI),
+                        X11 clipboard, D-Bus single instance, the upload command launcher;
+                        later the Background portal and the tray via StatusNotifierItem (ksni)
     platform-windows    later
     platform-macos      later
     engine              Session, registry (cmd/<area>.rs), undo, keymap, settings, palettes
@@ -93,7 +95,7 @@ and macOS.
 - **Plumbing we build ourselves**, all in pure Rust:
   - single instance over D-Bus with `zbus`
   - portals with `ashpd`
-  - file dialogs with `rfd` using its portal backend
+  - file dialogs through the FileChooser portal with `ashpd`
   - the tray with `ksni` on Linux and `tray-icon` elsewhere
   - our own header bar on GNOME, as client-side decorations
 - **No C dependencies.** There is no C/C++ build step, no C-linked system UI library, and no
@@ -236,12 +238,13 @@ Error codes:
 |---|---|---|---|
 | Capture | Screenshot portal (interactive for area and window, non-interactive for screen) | Graphics Capture | ScreenCaptureKit |
 | Eyedropper source | Non-interactive portal screenshot, frozen under Shade's loupe overlay; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
-| Clipboard | X11 `CLIPBOARD` selection over Xwayland, bridged to Wayland by Mutter (text and image) | Win32 | NSPasteboard |
+| Clipboard | X11 `CLIPBOARD` selection over Xwayland, bridged to Wayland by Mutter (text, image and files) | Win32 | NSPasteboard |
 | Global keys | User-bound GNOME shortcuts calling the CLI; GlobalShortcuts portal optional | RegisterHotKey | Carbon or event tap |
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
-| Ruler window | Undecorated, translucent; move and resize via compositor drag; on-top via GNOME's window menu | Topmost layered window | Floating NSWindow |
+| Ruler window | Undecorated, translucent; move and resize via compositor drag; on top only through GNOME's window menu (Alt+Space), which the app names in a toast | Topmost layered window | Floating NSWindow |
 | Appearance | Settings portal (`color-scheme`, `accent-color`) | Registry and UISettings | NSAppearance |
 | File dialogs | FileChooser portal | IFileDialog | NSOpenPanel, NSSavePanel |
+| Upload and Open with | Upload command through `/bin/sh`; Open with through the OpenURI portal's app chooser | Later | Later |
 | Single instance | D-Bus name ownership | Loopback control channel | Loopback control channel |
 
 On Linux, the portals go through `ashpd` on `zbus` (pure Rust, no tokio) behind a
@@ -262,6 +265,7 @@ The traits live in `platform` (crates/platform/README.md has the details):
 | `Appearance` | `color_scheme()` (`Light`, `Dark` or `NoPreference`) and `accent()` (an optional color) |
 | `FileChooser` | `open(FileRequest)` and `save(FileRequest)` return the chosen path, or `cancelled` |
 | `Instance` | `acquire()` returns `Primary` or `Secondary`; `forward(InstanceRequest)` from a secondary, `take_requests()` in the primary |
+| `Launcher` | `run_command(cmdline, file)` runs the upload command and returns its output; `open_with(file)` hands a file to another app |
 
 The `Session` holds one `Platform`, a boxed service per trait, set with
 `Session::with_platform`. Calls fail with the shared error codes: `unsupported`, `cancelled`,

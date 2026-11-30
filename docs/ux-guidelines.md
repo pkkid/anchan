@@ -49,7 +49,8 @@ This file holds the rules behind them.
   - Each tool has a tooltip with its name and key.
 - **Stage:**
   - The work area, in the view background color. Content is centered with generous margins.
-  - Zoom, undo, redo and delete live in a floating OSD pill at the bottom center.
+  - Zoom, undo, redo and delete live in a floating OSD pill at the bottom center. With the crop
+    tool active it adds the crop target toggle, Apply and Reset (§7).
 - **Inspector:** 340 px wide, in the sidebar color.
   - It opens with a segmented tab row: Snap has Style, Frame and Layers; Pick has Adjust,
     Formats and Mix.
@@ -115,7 +116,7 @@ mockups:
 | `fg` | `#ffffff` | Primary text |
 | `fg_dim` | `#ffffff99` | Secondary text, labels |
 | `accent_bg` | `#3584e4` (system) | Primary buttons, active tool, switches |
-| `accent_fg` | `#78aeed` | Links, accent text, focus rings |
+| `accent_fg` | `#add1ff` (from the accent) | Links, accent text, focus rings |
 | `destructive_bg` | `#c01c28` | Discard, Delete |
 
 - **Radius:**
@@ -197,6 +198,9 @@ mockups:
   options, recent screenshots, and default capture settings in the inspector.
 - **Crop:** dims the outside to 65% black, shows a rule-of-thirds grid while dragging, and uses
   corner brackets as handles. Apply and Reset live in the OSD, and Enter applies.
+  - While the crop tool is active the OSD also has a "Crop the whole export" toggle: off crops
+    the screenshot inside the frame, on crops the whole framed export. Switching it drops a crop
+    in progress. On a rotated document the toggle is hidden and crop works on the screenshot.
 - **Copy menu:** a split button. Copy runs on click; the arrow opens the Export popover with
   format, scale, and the other outputs.
 
@@ -234,9 +238,10 @@ mockups:
   background opacity, thickness, font size) and Ruler (orientation, length, lock, cursor
   readout). Every change previews on the ruler and saves at once; an opacity drag saves once,
   when it ends.
-- On GNOME, explain platform limits inline: "Keep on Top…" opens GNOME's window menu, and the
-  settings dialog says so in a Window group (no keeping itself on top, no placing its window)
-  with the menu's Keep on Top… button. Never fail silently.
+- On GNOME, explain platform limits inline: "Keep on Top…" shows a toast saying to press
+  Alt+Space on the ruler and choose Always on Top in GNOME's window menu (Shade cannot open that
+  menu itself), and the settings dialog says so in a Window group (no keeping itself on top, no
+  placing its window) with the menu's Keep on Top… button. Never fail silently.
 
 ## 8. Platform notes
 
