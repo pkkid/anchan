@@ -578,17 +578,22 @@ fn the_image_target_crops_in_export_pixels_with_a_padded_frame() {
 }
 
 #[test]
-fn a_rotated_document_leaves_the_image_target_alone() {
+fn a_rotated_document_crops_the_screenshot_only() {
     let (app, mut ui, _png) = editor("crop-rotated");
+    ui.press_key(Modifiers::NONE, Key::C).unwrap();
+    ui.run().unwrap();
+    ui.click("Crop the whole export").unwrap();
+    ui.run().unwrap();
     let turn = app
         .borrow_mut()
         .run("snap.rotate", json!({ "quarter_turns": 1 }));
     assert!(matches!(turn, Run::Done(_)), "{turn:?}");
     ui.run().unwrap();
-    ui.press_key(Modifiers::NONE, Key::C).unwrap();
-    ui.run().unwrap();
-    ui.click("Crop the whole export").unwrap();
-    ui.run().unwrap();
+    assert!(
+        !ui.has("Crop the whole export"),
+        "the whole export is not croppable when rotated"
+    );
+    assert!(ui.has("Apply") && ui.has("Reset"));
     let rect = ui.get(IMAGE_LABEL).unwrap().rect();
     let (a, b) = (
         rect.min + Vec2::splat(10.0),
@@ -606,4 +611,8 @@ fn a_rotated_document_leaves_the_image_target_alone() {
     ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
     let state = app.borrow().session().snap().to_json();
     assert_eq!(state["crop"]["image"], Value::Null, "{state}");
+    assert!(
+        state["crop"]["shot"].is_object(),
+        "the screenshot crops: {state}"
+    );
 }

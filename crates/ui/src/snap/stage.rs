@@ -436,6 +436,16 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
         label: "Delete selection",
         active: false,
     }];
+    // The whole export cannot be cropped on a rotated document yet (see `export_area`), so
+    // the toggle hides there and the crop falls back to the screenshot.
+    let rotated = cx
+        .session()
+        .snap()
+        .document()
+        .is_some_and(|d| d.rotation().quarter_turns() != 0);
+    if rotated {
+        view.canvas.crop.target = None;
+    }
     let whole = view.canvas.crop.target == Some(CropTarget::Image);
     let crop = [
         OsdButton {
@@ -459,7 +469,7 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     ];
     let mut groups: Vec<&[OsdButton<'_>]> = vec![&zoom, &history, &edit];
     if cropping {
-        groups.push(&crop);
+        groups.push(if rotated { &crop[1..] } else { &crop });
     }
     let percent = format!("{:.0}%", view.current_zoom() * 100.0);
     let t = cx.tokens;
