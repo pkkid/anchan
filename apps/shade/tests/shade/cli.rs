@@ -43,12 +43,10 @@ fn unknown_flag_fails_with_usage() -> TestResult {
 fn shortcut_lines_are_usage_errors_for_now() -> TestResult {
     // `shade pick` (M2.19) and `shade snap` (M3.21) are tested in a private home in `pick.rs`
     // and `snap.rs`, never here, where they would reach the real desktop.
-    for args in [&["ruler"][..]] {
-        let out = shade(args)?;
-        assert_eq!(out.code, Some(2), "{args:?}");
-        assert!(out.stderr.contains("unknown command"), "{}", out.stderr);
-        assert!(out.stdout.is_empty());
-    }
+    let out = shade(&["ruler"])?;
+    assert_eq!(out.code, Some(2));
+    assert!(out.stderr.contains("unknown command"), "{}", out.stderr);
+    assert!(out.stdout.is_empty());
     Ok(())
 }
 
