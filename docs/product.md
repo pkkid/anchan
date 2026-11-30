@@ -85,7 +85,7 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
 
 | Tool | Notes |
 |---|---|
-| Select | Move, resize and restyle. Ctrl-click or a drag box selects several. Delete removes the selection. |
+| Select | Move, resize and restyle. Click a shape (its outline, or inside a box or oval) to select it and show its style; press and drag moves it in one go. Ctrl-click or a drag box selects several. Delete removes the selection. |
 | Pen | Freehand stroke |
 | Highlighter | Translucent wide stroke. Shift draws a straight line. |
 | Line | Straight line. Shift snaps to 15° steps. |

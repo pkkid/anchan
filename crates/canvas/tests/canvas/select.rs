@@ -12,7 +12,7 @@ use shade_canvas::{
     Button, Command, Context, Controller, DisplayList, Input, Key, Modifiers, Pos, ToolId, View,
 };
 use shade_core::{AnnotationId, Color, Point, Rect, RgbaImage};
-use shade_doc::style::{ArrowPath, ArrowStyle, LineStyle, ShapeStyle, StrokeStyle};
+use shade_doc::style::{ArrowPath, ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
 use shade_doc::{Annotation, Document, Op, Points, Shape};
 
 fn pt(x: f64, y: f64) -> Point {
@@ -63,6 +63,11 @@ fn doc() -> Document {
             style: StrokeStyle::pen(),
         },
     ];
+    doc_of(shapes)
+}
+
+/// A 400 x 300 document holding `shapes`, ids from 1, bottom to top.
+fn doc_of(shapes: Vec<Shape>) -> Document {
     let mut doc = Document::new(RgbaImage::filled(400, 300, Color::BLACK).unwrap()).unwrap();
     for (i, shape) in shapes.into_iter().enumerate() {
         doc.apply(Op::Add {
@@ -96,6 +101,13 @@ impl Rig {
             view: View::default(),
             refuse_moves: false,
             ctl: Controller::new(tools::factory),
+        }
+    }
+
+    fn on(shapes: Vec<Shape>) -> Rig {
+        Rig {
+            doc: doc_of(shapes),
+            ..Rig::new()
         }
     }
 
@@ -687,4 +699,111 @@ fn resizing_works_at_any_zoom_and_keeps_the_grab_offset() {
     rig.view = View::new(0.25, 0.0, 0.0);
     rig.down(120.0, 120.0, NONE);
     assert!(rig.mv(130.0, 120.0, NONE).is_empty());
+}
+
+/// An unfilled 200 x 200 box at (100, 50), 4 px wide.
+fn open_box() -> Shape {
+    Shape::Rect {
+        rect: rect(100.0, 50.0, 200.0, 200.0),
+        style: ShapeStyle::default(),
+    }
+}
+
+/// A 2 px line from (20, 150) to (80, 150).
+fn thin_line() -> Shape {
+    Shape::Line {
+        start: pt(20.0, 150.0),
+        end: pt(80.0, 150.0),
+        style: LineStyle {
+            width: StrokeWidth::new(2.0).unwrap(),
+            ..LineStyle::default()
+        },
+    }
+}
+
+#[test]
+fn a_click_5_screen_px_from_a_thin_line_selects_it_at_any_zoom() {
+    for zoom in [0.5, 1.0, 2.0] {
+        let mut rig = Rig::on(vec![thin_line()]);
+        rig.view = View::new(zoom, 0.0, 0.0);
+        let off = 5.0 / zoom;
+        // Hover uses the same reach.
+        rig.mv(50.0, 150.0 - off, NONE);
+        assert_eq!(rig.outlines(OutlineRole::Hover).len(), 1, "zoom {zoom}");
+        assert_eq!(
+            rig.down(50.0, 150.0 + off, NONE),
+            [select(&[1])],
+            "zoom {zoom}"
+        );
+        rig.up(50.0, 150.0 + off, NONE);
+        // Well past it, the click falls on empty canvas.
+        let far = 9.0 / zoom;
+        assert!(rig.down(50.0, 150.0 + far, NONE).is_empty(), "zoom {zoom}");
+        assert_eq!(
+            rig.up(50.0, 150.0 + far, NONE),
+            [select(&[])],
+            "zoom {zoom}"
+        );
+    }
+}
+
+#[test]
+fn a_click_inside_an_unfilled_box_selects_it() {
+    let mut rig = Rig::on(vec![open_box()]);
+    assert_eq!(rig.down(200.0, 150.0, NONE), [select(&[1])]);
+    rig.up(200.0, 150.0, NONE);
+    assert_eq!(rig.ids(), [1]);
+    // Outside it, the selection clears.
+    assert!(rig.down(350.0, 280.0, NONE).is_empty());
+    assert_eq!(rig.up(350.0, 280.0, NONE), [select(&[])]);
+}
+
+#[test]
+fn a_shape_inside_a_box_beats_the_box() {
+    // The line lies inside the box, under it in the stack, and still wins where it is drawn;
+    // a filled rect above it wins over its own inside too.
+    let inner_line = Shape::Line {
+        start: pt(150.0, 100.0),
+        end: pt(250.0, 100.0),
+        style: LineStyle::default(),
+    };
+    let small = Shape::Rect {
+        rect: rect(150.0, 150.0, 40.0, 40.0),
+        style: ShapeStyle::default(),
+    };
+    let mut rig = Rig::on(vec![inner_line, open_box(), small]);
+    assert_eq!(rig.down(200.0, 103.0, NONE), [select(&[1])]);
+    rig.up(200.0, 103.0, NONE);
+    // Inside the small box (nested in the big one) picks the small box.
+    assert_eq!(rig.down(170.0, 170.0, NONE), [select(&[3])]);
+    rig.up(170.0, 170.0, NONE);
+    // Elsewhere inside the big box picks it.
+    assert_eq!(rig.down(250.0, 220.0, NONE), [select(&[2])]);
+    rig.up(250.0, 220.0, NONE);
+}
+
+#[test]
+fn a_press_drag_on_an_unselected_box_moves_it_in_one_step() {
+    let mut rig = Rig::on(vec![thin_line(), open_box()]);
+    assert!(rig.ids().is_empty());
+    // One press selects the box (view state, not history) and the drag moves it at once.
+    assert_eq!(rig.down(200.0, 150.0, NONE), [select(&[2])]);
+    assert_eq!(
+        rig.mv(210.0, 160.0, NONE),
+        [moved(&[2], 10.0, 10.0, "canvas-drag-1")]
+    );
+    assert_eq!(
+        rig.mv(230.0, 150.0, NONE),
+        [moved(&[2], 20.0, -10.0, "canvas-drag-1")]
+    );
+    assert!(rig.up(230.0, 150.0, NONE).is_empty());
+    assert_eq!(
+        rig.doc.annotation(id(2)).unwrap().shape,
+        Shape::Rect {
+            rect: rect(130.0, 50.0, 200.0, 200.0),
+            style: ShapeStyle::default(),
+        }
+    );
+    // The line is untouched.
+    assert_eq!(rig.doc.annotation(id(1)).unwrap().shape, thin_line());
 }

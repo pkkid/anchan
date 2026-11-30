@@ -202,6 +202,10 @@ mockups:
   - While the crop tool is active the OSD also has a "Crop the whole export" toggle: off crops
     the screenshot inside the frame, on crops the whole framed export. Switching it drops a crop
     in progress. On a rotated document the toggle is hidden and crop works on the screenshot.
+- **Selecting on the stage:** with the Select tool, a click on a shape (on its outline, within
+  about 6 px at any zoom, or inside a box or oval) selects it, the same selection Layers shows.
+  A shape inside a box wins over the box. Press and drag moves it at once. If the Frame tab is
+  open the inspector switches to Style; Style and Layers stay, and Layers highlights the row.
 - **Copy menu:** a split button. Copy runs on click; the arrow opens the Export popover with
   format, scale, and the other outputs.
 

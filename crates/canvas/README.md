@@ -75,11 +75,12 @@ returned `{ id, params }` commands through `Session::execute`, and draws
   and its style. A click reads the source pixel; with a selection each annotation gets it
   through `snap.annot.update { ids, style: { color }, coalesce }` (one step, alpha kept), else
   the tool's default through `snap.tool.style.set`, then `snap.tool.set` returns to the tool.
-- **Hits.** Strokes reach half their width plus a 4 screen px slop, and arrowheads three widths
-  around their tip. Rects (with their corner radius) and ovals are hit inside only when filled.
-  Text and number badges are hit over their area. Hides are hit, and met by a selection
+- **Hits.** Strokes reach half their width or 6 screen px, whichever is more, and arrowheads
+  three widths around their tip. Rects (with their corner radius) and ovals are hit inside; an
+  unfilled one only when no outline or other shape is under the point, so a shape drawn inside
+  a box still wins. Text and number badges are hit over their area. Hides are hit, and met by a selection
   box, over their real outline: the rect, the rect with core's `HIDE_CORNER_RADIUS` (10
-  source px) corners, or the ellipse, as the renderer draws them. The topmost annotation wins.
+  source px) corners, or the ellipse, as the renderer draws them. The topmost annotation wins. Hover outlines use the same rule.
 - **Handles** are 10 screen px across (plus 2 px slop) and show only for a single selection.
   Rect, oval and hide get corners and edge midpoints; pen and highlighter get box corners;
   lines get both ends; arrows add a special bend point, which wins where handles overlap.

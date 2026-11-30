@@ -124,12 +124,12 @@ fn each_stroke_kind_is_hit_on_its_stroke_and_missed_beside_it() {
 }
 
 #[test]
-fn rect_and_oval_have_a_stroke_and_a_fill_only_when_filled() {
+fn rect_and_oval_have_a_stroke_and_a_fill() {
     let d = doc();
-    // Unfilled rect: the edge hits, the inside does not.
+    // Unfilled rect: the edge is stroke, and the inside counts too (it reverses #122).
     assert_eq!(hit(&d, 10.0, 170.0), Some((5, Part::Stroke)));
     assert_eq!(hit(&d, 71.5, 170.0), Some((5, Part::Stroke)));
-    assert_eq!(hit(&d, 40.0, 170.0), None);
+    assert_eq!(hit(&d, 40.0, 170.0), Some((5, Part::Fill)));
     // Filled oval: the outline is stroke, the middle fill, the box corner outside both.
     assert_eq!(hit(&d, 110.0, 170.0), Some((6, Part::Stroke)));
     assert_eq!(hit(&d, 140.0, 170.0), Some((6, Part::Fill)));
@@ -168,7 +168,8 @@ fn rounded_corners_thin_ovals_and_arrowheads_follow_what_is_drawn() {
         style: ShapeStyle::default(),
     }]);
     assert_eq!(hit(&d, 170.0, 19.0), Some((1, Part::Stroke)));
-    assert_eq!(hit(&d, 100.0, 10.0), None);
+    assert_eq!(hit(&d, 100.0, 10.0), Some((1, Part::Fill)));
+    assert_eq!(hit(&d, 100.0, 25.0), None);
     // A thin outline on a huge circle still hits on the true curve between flattening points.
     let d = doc_with(vec![Shape::Oval {
         rect: rect(0.0, 0.0, 32_000.0, 32_000.0),
@@ -281,7 +282,7 @@ fn the_topmost_annotation_wins_and_tolerance_widens_the_reach() {
     let line = &plain.annotations()[2];
     assert_eq!(hit_annotation(line, pt(50.0, 105.0), 0.0, &Estimate), None);
     assert_eq!(
-        hit_annotation(line, pt(50.0, 105.0), 4.0, &Estimate),
+        hit_annotation(line, pt(50.0, 105.0), 6.0, &Estimate),
         Some(Part::Stroke)
     );
 }

@@ -100,6 +100,10 @@ pub fn show(
     layout: &ButtonLayout,
 ) -> ShellOutput {
     let t = cx.tokens;
+    let tool = screen.tool();
+    if let Some(tab) = screen.take_tab(state.tab(tool)) {
+        state.set_tab(tool, tab);
+    }
     let narrow = is_narrow(rect.width());
     let header_h = headerbar::metrics(&t).height;
     let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));

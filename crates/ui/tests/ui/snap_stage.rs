@@ -1,12 +1,14 @@
 //! The Snap stage and canvas: synthetic drags through the harness draw annotations whose
 //! render matches a fingerprint, select drags and keys edit them as one step each, the OSD
-//! zooms, undoes and crops, and a dropped file or Ctrl+V brings an image in.
+//! zooms, undoes and crops, a click on a shape opens Style (from Frame) or highlights its
+//! layer, and a dropped file or Ctrl+V brings an image in.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
 use egui::{DroppedFile, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 use shade_core::RgbaImage;
 use shade_engine::Tool;
@@ -664,4 +666,72 @@ fn a_rotated_document_crops_the_screenshot_only() {
         state["crop"]["shot"].is_object(),
         "the screenshot crops: {state}"
     );
+}
+
+/// A primary click at document position `(x, y)`.
+fn click_at(ui: &mut TestUi<'_>, x: f32, y: f32) {
+    let p = at(ui, x, y);
+    frames(
+        ui,
+        vec![Event::PointerMoved(p), button(p, true), button(p, false)],
+    );
+}
+
+/// Whether any node's label starts with `prefix`.
+fn shows(ui: &mut TestUi<'_>, prefix: &str) -> bool {
+    ui.harness()
+        .query_all_by(|n| n.label().is_some_and(|l| l.starts_with(prefix)))
+        .next()
+        .is_some()
+}
+
+fn selection(app: &App) -> Value {
+    app.borrow().session().snap().to_json()["selection"].clone()
+}
+
+#[test]
+fn a_click_on_the_stage_shows_the_shape_in_style_or_highlights_its_layer() {
+    let (app, mut ui, _png) = editor("pick");
+    ui.press_key(Modifiers::NONE, Key::A).unwrap();
+    drag(&mut ui, (20.0, 20.0), (60.0, 30.0));
+    ui.press_key(Modifiers::NONE, Key::R).unwrap();
+    drag(&mut ui, (100.0, 60.0), (260.0, 170.0));
+    let drawn = annotations(&app);
+    let (arrow, rect) = (drawn[0]["id"].clone(), drawn[1]["id"].clone());
+    ui.press_key(Modifiers::NONE, Key::V).unwrap();
+    click_at(&mut ui, 300.0, 190.0);
+    assert_eq!(selection(&app), json!([]));
+
+    // Frame open: a click inside the unfilled rectangle selects it and Style shows it.
+    ui.click("Frame").unwrap();
+    assert!(ui.has("Frame tab"));
+    click_at(&mut ui, 180.0, 115.0);
+    assert_eq!(selection(&app), json!([rect]));
+    assert!(ui.has("Style tab"), "the inspector switched to Style");
+    assert!(!ui.has("Frame tab"));
+    assert!(ui.has("1 selected"));
+    assert!(
+        shows(&mut ui, "Corners"),
+        "the rectangle's own style rows show"
+    );
+
+    // Layers open: it stays, and the clicked shape's row is the highlighted one.
+    ui.click("Layers").unwrap();
+    click_at(&mut ui, 40.0, 25.0);
+    assert_eq!(selection(&app), json!([arrow]));
+    assert!(ui.has("Layers tab"), "Layers stays open");
+    let row = |ui: &mut TestUi<'_>, prefix: &str| {
+        let node = ui
+            .harness()
+            .query_all_by(|n| n.label().is_some_and(|l| l.starts_with(prefix)))
+            .next()
+            .unwrap();
+        node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    assert!(row(&mut ui, "Arrow,"), "the arrow row is highlighted");
+    assert!(!row(&mut ui, "Rectangle,"));
+    // Style stays put too.
+    ui.click("Style").unwrap();
+    click_at(&mut ui, 180.0, 115.0);
+    assert!(ui.has("Style tab") && shows(&mut ui, "Corners"));
 }

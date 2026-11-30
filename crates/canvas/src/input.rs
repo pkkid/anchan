@@ -256,5 +256,6 @@ impl Default for View {
 /// How far, in screen pixels, a pointer may move before a press counts as a drag.
 pub const DRAG_THRESHOLD_PX: f64 = 3.0;
 
-/// Extra reach, in screen pixels, when hit testing thin strokes.
-pub const HIT_SLOP_PX: f64 = 4.0;
+/// The least reach, in screen pixels, of a hit test on a stroke (a thicker stroke reaches
+/// half its width), and the slop added around boxes, badges and hides.
+pub const HIT_SLOP_PX: f64 = 6.0;
