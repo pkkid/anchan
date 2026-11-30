@@ -327,8 +327,9 @@ fn ui(
     launch: &Launch,
     out: &mut dyn Write,
 ) -> Result<u8, Usage> {
-    let Some((app, options)) = prepare_ui(session, launch, out)? else {
-        return Ok(EXIT_FAILED);
+    let (app, options) = match prepare_ui(session, launch, out)? {
+        Prepared::Ui(app, options) => (*app, options),
+        Prepared::Exit(code) => return Ok(code),
     };
     let host = Host { app, instance };
     match shade_ui::eframe::run_native("Shade", options, Box::new(move |_cc| Ok(Box::new(host)))) {
@@ -337,15 +338,24 @@ fn ui(
     }
 }
 
+/// What a new UI primary does after its launch command ran.
+enum Prepared {
+    /// Run the UI: the app and its window options.
+    Ui(Box<shade_ui::ShadeApp>, shade_ui::eframe::NativeOptions),
+    /// Exit with this code and start no UI: the command failed (its envelope is printed),
+    /// or it opened no window (a capture that only copied or saved).
+    Exit(u8),
+}
+
 /// Makes a new UI primary's app and window options, running the launch command exactly once:
 /// before the UI when it opens what it needs itself (a capture, so no Shade window is in the
-/// shot), else right after its window is made. `None` when the command failed; its envelope
-/// is printed.
+/// shot), else right after its window is made. The root viewport starts as the window the
+/// command opened (`ShadeApp::native_options`), so no other window is ever mapped.
 fn prepare_ui(
     mut session: Session,
     launch: &Launch,
     out: &mut dyn Write,
-) -> Result<Option<(shade_ui::ShadeApp, shade_ui::eframe::NativeOptions)>, Usage> {
+) -> Result<Prepared, Usage> {
     let start = |e: Error| Usage(format!("cannot start: {}", e.message));
     let Some(tool) = launch.opens else {
         // The UI attaches right after, so the windows the command asks for are kept.
@@ -353,27 +363,31 @@ fn prepare_ui(
         let envelope = session.execute_envelope(&launch.id, launch.params.clone());
         if !envelope.is_ok() {
             let _ = write_line(out, &envelope);
-            return Ok(None);
+            return Ok(Prepared::Exit(EXIT_FAILED));
         }
         let main = main_window(&session.take_window_requests());
-        let tool = main.unwrap_or(Tool::Pick);
-        let mut app = shade_ui::ShadeApp::new(session, tool).map_err(start)?;
-        let mut options = shade_ui::app::native_options(tool);
+        let mut app =
+            shade_ui::ShadeApp::new(session, main.unwrap_or(Tool::Pick)).map_err(start)?;
         if main.is_none() {
-            // Only what the command opened (the loupe): the main window stays closed and hidden.
+            // Only what the command opened (the loupe), or nothing at all.
             app.close(shade_ui::Window::Main);
-            options.viewport = options.viewport.with_visible(false);
         }
-        return Ok(Some((app, options)));
+        if !app.has_open_window() {
+            let _ = write_line(out, &envelope);
+            return Ok(Prepared::Exit(EXIT_OK));
+        }
+        let options = app.native_options();
+        return Ok(Prepared::Ui(Box::new(app), options));
     };
     // The window is already open; run the command in it (an `app.open` too, so a new primary
     // goes through `Session::execute` exactly as a forwarded launch does).
     let mut app = shade_ui::ShadeApp::new(session, tool).map_err(start)?;
     if let shade_ui::Run::Failed(e) = app.run(&launch.id, launch.params.clone()) {
         let _ = write_line(out, &Envelope::err(e, Vec::new()));
-        return Ok(None);
+        return Ok(Prepared::Exit(EXIT_FAILED));
     }
-    Ok(Some((app, shade_ui::app::native_options(tool))))
+    let options = app.native_options();
+    Ok(Prepared::Ui(Box::new(app), options))
 }
 
 /// The main window a command asked a new UI primary for (`snap.capture` opens the Snap
@@ -601,6 +615,58 @@ mod tests {
         assert_eq!(main_window(&[toast, snap]), Some(Tool::Snap));
     }
 
+    /// The app and options of a launch that starts the UI.
+    fn ui_of(
+        prepared: Result<Prepared, Usage>,
+    ) -> (shade_ui::ShadeApp, shade_ui::eframe::NativeOptions) {
+        match prepared {
+            Ok(Prepared::Ui(app, options)) => (*app, options),
+            Ok(Prepared::Exit(code)) => panic!("the launch exited with {code}"),
+            Err(Usage(e)) => panic!("{e}"),
+        }
+    }
+
+    #[test]
+    fn a_new_ui_primary_for_the_mini_picker_makes_it_the_root_window() {
+        let launch = Launch::open(Tool::PickMini);
+        let mut out = Vec::new();
+        let (app, options) = ui_of(prepare_ui(fixture_session(1), &launch, &mut out));
+        assert!(app.is_open(shade_ui::Window::Mini));
+        assert_eq!(app.main_tool(), None);
+        assert_eq!(app.root_window(), shade_ui::Window::Mini);
+        assert_eq!(options.viewport.title.as_deref(), Some("Pick"));
+        assert_eq!(options.viewport.inner_size, Some(shade_ui::mini::SIZE));
+        assert_eq!(options.viewport.resizable, Some(false));
+        assert_ne!(options.viewport.visible, Some(false));
+    }
+
+    #[test]
+    fn a_new_ui_primary_for_the_eyedropper_makes_the_loupe_the_root_window() {
+        let launch = Launch::command("pick.loupe.open", json!({}));
+        let mut out = Vec::new();
+        let (app, options) = ui_of(prepare_ui(fixture_session(4), &launch, &mut out));
+        assert!(app.is_open(shade_ui::Window::Loupe));
+        assert_eq!(app.main_tool(), None);
+        assert_eq!(app.root_window(), shade_ui::Window::Loupe);
+        assert_eq!(options.viewport.fullscreen, Some(true));
+        assert_ne!(options.viewport.visible, Some(false));
+    }
+
+    #[test]
+    fn a_capture_that_opens_no_window_exits_without_a_ui() {
+        let mut session = fixture_session(2);
+        let off = json!({"key": "snap.after_capture.open_editor", "value": false});
+        assert!(session.execute_envelope("settings.set", off).is_ok());
+        let launch = Launch::command("snap.capture", json!({"mode": "area"}));
+        let mut out = Vec::new();
+        assert!(matches!(
+            prepare_ui(session, &launch, &mut out),
+            Ok(Prepared::Exit(EXIT_OK))
+        ));
+        let printed: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(printed["ok"], true, "the capture's envelope is printed");
+    }
+
     /// A session over a fixture screen of `width` x 1 white pixels.
     fn fixture_session(width: u32) -> Session {
         let screen = shade_platform::RgbaImage::new(width, 1, vec![255; 4 * width as usize]);
@@ -613,11 +679,11 @@ mod tests {
     fn a_new_ui_primary_runs_a_capture_once_and_starts_in_the_snap_editor() {
         let launch = Launch::command("snap.capture", json!({"mode": "area"}));
         let mut out = Vec::new();
-        let (mut app, options) = prepare_ui(fixture_session(2), &launch, &mut out)
-            .unwrap()
-            .unwrap();
+        let (mut app, options) = ui_of(prepare_ui(fixture_session(2), &launch, &mut out));
         assert!(out.is_empty());
         assert_eq!(app.main_tool(), Some(Tool::Snap));
+        assert_eq!(app.root_window(), shade_ui::Window::Main);
+        assert_eq!(options.viewport.title.as_deref(), Some("Shade"));
         assert_ne!(options.viewport.visible, Some(false));
         // Nothing runs or waits in the UI: a second capture would be queued for its first frame.
         assert_eq!(app.dispatcher().sent().count(), 0);
@@ -634,11 +700,10 @@ mod tests {
     fn a_new_ui_primary_reports_a_failed_command_and_starts_nothing() {
         let launch = Launch::in_window(Tool::Snap, "snap.open", json!({"path": "/nope/M3.21.png"}));
         let mut out = Vec::new();
-        assert!(
-            prepare_ui(fixture_session(1), &launch, &mut out)
-                .unwrap()
-                .is_none()
-        );
+        assert!(matches!(
+            prepare_ui(fixture_session(1), &launch, &mut out),
+            Ok(Prepared::Exit(EXIT_FAILED))
+        ));
         let printed: Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(printed["ok"], false);
     }
@@ -667,17 +732,15 @@ mod tests {
             json!({"orientation": "vertical"}),
         );
         let mut out = Vec::new();
-        let (mut app, options) = prepare_ui(fixture_session(1), &launch, &mut out)
-            .unwrap()
-            .unwrap();
+        let (mut app, options) = ui_of(prepare_ui(fixture_session(1), &launch, &mut out));
         assert!(out.is_empty());
         assert!(app.is_open(shade_ui::Window::Ruler));
         assert_eq!(app.main_tool(), None);
-        assert_eq!(
-            options.viewport.visible,
-            Some(false),
-            "no main window shows"
-        );
+        // The root viewport is the ruler itself, so no main window is ever mapped.
+        assert_eq!(app.root_window(), shade_ui::Window::Ruler);
+        assert_eq!(options.viewport.title.as_deref(), Some("Ruler"));
+        assert_eq!(options.viewport.transparent, Some(true));
+        assert_ne!(options.viewport.visible, Some(false));
         assert_eq!(app.session().pending_window_requests(), 1);
         let ruler = app.run("settings.get", json!({"key": "ruler.orientation"}));
         assert!(

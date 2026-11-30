@@ -3,17 +3,25 @@
 //!
 //! Windows:
 //!
-//! - **Main** (the root viewport): the shared shell showing the Snap or the Pick screen.
+//! - **Main**: the shared shell showing the Snap or the Pick screen.
 //!   `app.open { tool: "snap" | "pick" }` shows it with that screen.
-//! - **Mini picker** (`pick-mini`), **ruler**: their own viewports, from `app.open`.
-//! - **Loupe**: a full-screen viewport while the session has a loupe (`pick.loupe.open`).
+//! - **Mini picker** (`pick-mini`), **ruler**: from `app.open`.
+//! - **Loupe**: full screen while the session has a loupe (`pick.loupe.open`).
+//!
+//! The root viewport is always one of these windows, never a hidden one: Wayland cannot hide
+//! a window, so a hidden root would still be mapped as a stray, empty toplevel. It hosts the
+//! window the process starts with, and the others get their own immediate viewports. The root
+//! moves to another window ([`next_root`]) when the main window opens (it hosts the main
+//! window whenever that is open) and when the window it hosts closes while others stay open:
+//! it is reshaped into that window, whose own viewport goes away, and the window it hosted
+//! gets a viewport of its own if it is still open.
 //!
 //! Each frame the app runs the queued commands ([`Dispatcher::pump`]), routes keys through the
 //! keymap in the focused window's context, draws every open window, then acts on the window
 //! requests commands pushed ([`Session::take_window_requests`]). When no window is left it runs
 //! `app.quit`, and once the session asks to quit it closes the root viewport.
 
-use egui::{Color32, Ui, ViewportBuilder, ViewportCommand, ViewportId};
+use egui::{Color32, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
 use serde_json::{Value, json};
 use shade_engine::{CmdError, Context, Keymap, Session, Tool, WindowRequest};
 use shade_ui_kit::tokens::ADWAITA_BLUE;
@@ -45,6 +53,38 @@ pub enum Window {
     Loupe,
 }
 
+impl Window {
+    /// Every window, in the order the root viewport prefers them when it takes one over.
+    pub const ALL: [Window; 4] = [Window::Main, Window::Mini, Window::Ruler, Window::Loupe];
+
+    /// The window a tool opens in.
+    pub fn of(tool: Tool) -> Window {
+        match tool {
+            Tool::Snap | Tool::Pick => Window::Main,
+            Tool::PickMini => Window::Mini,
+            Tool::Ruler => Window::Ruler,
+        }
+    }
+}
+
+/// The window the root viewport hosts next: the main window whenever it is open, else
+/// `current` while it is open, else the first open window of [`Window::ALL`]. `None` when no
+/// window is open (the app is about to quit).
+///
+/// The main window comes first because the other windows are immediate viewports drawn from
+/// the root's frame, and a Wayland compositor stops giving frames to a window that is fully
+/// covered. The main window is the one that covers the others, so it must not be a child of
+/// one of them.
+pub fn next_root(current: Window, open: impl Fn(Window) -> bool) -> Option<Window> {
+    if open(Window::Main) {
+        return Some(Window::Main);
+    }
+    if open(current) {
+        return Some(current);
+    }
+    Window::ALL.into_iter().find(|w| open(*w))
+}
+
 /// The Shade app.
 pub struct ShadeApp {
     session: Session,
@@ -62,7 +102,16 @@ pub struct ShadeApp {
     mini_state: MiniState,
     layout: ButtonLayout,
     quitting: bool,
-    root_shown: bool,
+    /// The window the root viewport hosts.
+    root: Window,
+    /// What the root viewport was last asked to be, to send it only what changed. `None`
+    /// until the first frame (or [`ShadeApp::native_options`]).
+    root_builder: Option<ViewportBuilder>,
+    /// The windows are embedded in one context (the headless harness): only the main window
+    /// draws straight into the root `Ui`, as egui embeds the others as windows.
+    embedded: bool,
+    /// The root moved to another window and still has to take its size.
+    reshape: Option<Reshape>,
 }
 
 impl ShadeApp {
@@ -86,7 +135,10 @@ impl ShadeApp {
             mini_state: MiniState::default(),
             layout: ButtonLayout::gnome_default(),
             quitting: false,
-            root_shown: true,
+            root: Window::of(tool),
+            root_builder: None,
+            embedded: false,
+            reshape: None,
         };
         app.open(tool);
         Ok(app)
@@ -120,6 +172,29 @@ impl ShadeApp {
     /// The screen the main window shows, if it is open.
     pub fn main_tool(&self) -> Option<Tool> {
         self.main
+    }
+
+    /// The window the root viewport hosts (see [`next_root`]).
+    pub fn root_window(&self) -> Window {
+        self.root
+    }
+
+    /// What the root viewport was last asked to be: the builder of the window it hosts.
+    /// `None` before the first frame.
+    pub fn root_viewport(&self) -> Option<&ViewportBuilder> {
+        self.root_builder.as_ref()
+    }
+
+    /// The native options for running this app: the root viewport starts as the window the
+    /// root hosts (the one the process starts with), so no other window is ever mapped.
+    pub fn native_options(&mut self) -> eframe::NativeOptions {
+        let _ = self.pick_root();
+        let builder = self.builder(self.root);
+        self.root_builder = Some(builder.clone());
+        eframe::NativeOptions {
+            viewport: builder,
+            ..Default::default()
+        }
     }
 
     /// Whether a window is open.
@@ -166,10 +241,30 @@ impl ShadeApp {
         }
     }
 
+    /// Whether any window is open. A launch that opened none starts no UI.
+    pub fn has_open_window(&self) -> bool {
+        Window::ALL.into_iter().any(|w| self.is_open(w))
+    }
+
     fn any_open(&self) -> bool {
-        [Window::Main, Window::Mini, Window::Ruler, Window::Loupe]
-            .into_iter()
-            .any(|w| self.is_open(w))
+        self.has_open_window()
+    }
+
+    /// Closes `window` as its close button would: the main window asks its screen first.
+    fn close_window(&mut self, window: Window) {
+        match window {
+            Window::Main => self.close_main(),
+            other => self.close(other),
+        }
+    }
+
+    /// Moves the root to the window [`next_root`] picks. Returns the window it hosted before
+    /// when it moved.
+    fn pick_root(&mut self) -> Option<Window> {
+        match next_root(self.root, |w| self.is_open(w)) {
+            Some(next) if next != self.root => Some(std::mem::replace(&mut self.root, next)),
+            _ => None,
+        }
     }
 
     fn open(&mut self, tool: Tool) {
@@ -198,9 +293,8 @@ impl ShadeApp {
             match request {
                 WindowRequest::OpenTool { tool } => {
                     self.open(tool);
-                    if let Some(id) = viewport_of(tool) {
-                        ctx.send_viewport_cmd_to(id, ViewportCommand::Focus);
-                    }
+                    let id = self.viewport(Window::of(tool));
+                    ctx.send_viewport_cmd_to(id, ViewportCommand::Focus);
                 }
                 WindowRequest::CloseTool { tool } => self.close_tool(tool),
                 // eframe has no window-menu command and no handle on a child viewport's
@@ -242,28 +336,33 @@ impl ShadeApp {
     /// embedded as egui windows.
     pub fn frame(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        self.embedded = ctx.embed_viewports();
         self.refresh_tokens(&ctx);
         if self.dispatch.pump(&mut self.session) {
             ctx.request_repaint();
         }
         self.apply_requests(&ctx);
 
+        // The compositor asked the root to close: that closes the window it hosts. The root
+        // stays while another window is open, and takes that one over.
         if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
-            self.close_main();
+            self.close_window(self.root);
             if self.any_open() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
         }
 
-        self.main_window(ui, &ctx);
-        self.mini_window(&ctx);
-        self.ruler_window(&ctx);
-        self.loupe_window(&ctx);
+        self.sync_root(&ctx);
+        let first = Window::ALL.into_iter().filter(|w| self.in_root(*w));
+        let rest = Window::ALL.into_iter().filter(|w| !self.in_root(*w));
+        for window in first.chain(rest).collect::<Vec<_>>() {
+            self.show_window(window, ui);
+        }
 
         self.apply_requests(&ctx);
-        self.sync_root(&ctx);
-        if self.overlay_host() == Some(Window::Main) {
-            overlays(&mut self.dispatch, &self.tokens, false, ui);
+        if next_root(self.root, |w| self.is_open(w)).is_some_and(|w| w != self.root) {
+            // The root moves next frame: do it now, not after a wait.
+            ctx.request_repaint();
         }
         if self.dispatch.busy().is_some() {
             ctx.request_repaint();
@@ -281,30 +380,158 @@ impl ShadeApp {
     /// The window that shows toasts and, outside the shell, the busy state: the main window
     /// when open, else the first open one of the mini picker, the ruler and the loupe.
     fn overlay_host(&self) -> Option<Window> {
-        [Window::Main, Window::Mini, Window::Ruler, Window::Loupe]
-            .into_iter()
-            .find(|w| self.is_open(*w))
+        Window::ALL.into_iter().find(|w| self.is_open(*w))
     }
 
-    /// Shows or hides the root viewport to match the main window. A hidden root keeps
-    /// painting, since the other windows are drawn from its frame.
+    /// Keeps the root viewport in step with the window it hosts. When the root moves to another
+    /// window, it takes that one over: it gets its title, size and flags, and its size and
+    /// place on screen when the compositor told us them. Otherwise only what
+    /// the hosted window's builder changed is sent, as egui does for every other viewport.
     fn sync_root(&mut self, ctx: &egui::Context) {
-        let want = self.main.is_some();
-        if want != self.root_shown {
-            self.root_shown = want;
-            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(want));
-            if want {
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
-            } else {
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::RequestPaintWhileHidden,
-                );
+        let moved = self.pick_root();
+        let builder = self.builder(self.root);
+        let Some(current) = self.root_builder.as_mut() else {
+            // The first frame of a root made from these options (the harness, or a caller
+            // that built its own): nothing to change.
+            self.root_builder = Some(builder);
+            return;
+        };
+        let (mut commands, _recreate) = current.patch(builder.clone());
+        if moved.is_some() {
+            let from = self.viewport_when_not_root(self.root);
+            let (more, size) = take_over(ctx, from, &builder);
+            commands.extend(more);
+            self.reshape = size.map(|size| Reshape { size, frames: 0 });
+        }
+        if self.embedded {
+            // The harness's root is its own screen, not the window the root hosts.
+            self.reshape = None;
+            return;
+        }
+        for command in commands {
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
+        }
+        self.finish_reshape(ctx, moved);
+    }
+
+    /// Gives the root the size of the window it took over, once the compositor has it out of
+    /// the maximized or full screen state. Until then the ruler does not take the sizes it
+    /// sees for a resize drag (it saves those as its length).
+    fn finish_reshape(&mut self, ctx: &egui::Context, moved: Option<Window>) {
+        let ruler = self.root == Window::Ruler || moved == Some(Window::Ruler);
+        let Some(mut reshape) = self.reshape else {
+            if ruler && moved.is_some() {
+                ruler::forget_size(ctx);
             }
+            return;
+        };
+        if self.root == Window::Ruler {
+            ruler::forget_size(ctx);
+        }
+        let held = ctx.input(|i| {
+            let info = i.viewport();
+            info.maximized == Some(true) || info.fullscreen == Some(true)
+        });
+        if held && reshape.frames < Reshape::PATIENCE {
+            reshape.frames += 1;
+            self.reshape = Some(reshape);
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            return;
+        }
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::InnerSize(reshape.size));
+        self.reshape = None;
+    }
+
+    /// The builder of `window`'s viewport. Every field another window sets is set here too,
+    /// so the root can be reshaped from any window into any other.
+    fn builder(&self, window: Window) -> ViewportBuilder {
+        let base = match window {
+            Window::Main => ViewportBuilder::default()
+                .with_title("Shade")
+                .with_inner_size(MAIN_SIZE)
+                .with_min_inner_size([360.0, 400.0])
+                .with_resizable(true)
+                .with_transparent(false),
+            Window::Mini => ViewportBuilder::default()
+                .with_title("Pick")
+                .with_inner_size(mini::SIZE)
+                .with_min_inner_size(mini::SIZE)
+                .with_resizable(false)
+                .with_transparent(false),
+            Window::Ruler => ruler::viewport(&self.session, APP_ID),
+            Window::Loupe => ViewportBuilder::default()
+                .with_title("Pick color")
+                .with_resizable(false)
+                .with_transparent(false),
+        };
+        let on_top = window == Window::Mini && self.mini_state.on_top;
+        base.with_app_id(APP_ID)
+            .with_decorations(false)
+            .with_fullscreen(window == Window::Loupe)
+            .with_window_level(if on_top {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            })
+    }
+
+    /// Draws `window` if it is open: in the root viewport's `ui` when the root hosts it, else
+    /// in its own immediate viewport.
+    fn show_window(&mut self, window: Window, ui: &mut Ui) {
+        if !self.is_open(window) {
+            return;
+        }
+        if self.in_root(window) {
+            let rect = ui.ctx().content_rect();
+            if self.draw(window, ui, rect) {
+                self.close(window);
+            }
+            return;
+        }
+        let builder = self.builder(window);
+        let id = self.viewport(window);
+        let closed = ui.ctx().show_viewport_immediate(id, builder, |ui, _| {
+            let rect = ui.max_rect();
+            let closed = self.draw(window, ui, rect);
+            closed || close_requested(ui.ctx())
+        });
+        if closed {
+            self.close_window(window);
         }
     }
 
-    fn main_window(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+    /// Draws `window` over `rect` of `ui`, whichever viewport that is. Returns whether its
+    /// own close button was clicked (the main window handles its own).
+    fn draw(&mut self, window: Window, ui: &mut Ui, rect: egui::Rect) -> bool {
+        let ctx = ui.ctx().clone();
+        let host = self.overlay_host();
+        let mut closed = false;
+        match window {
+            Window::Main => self.main_window(ui, &ctx, rect),
+            Window::Mini => {
+                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
+                keys::handle(&ctx, &self.keymap, Context::Pick, &mut cx);
+                let button = mini::show(ui, rect, &mut cx, &mut self.mini_state, &self.layout);
+                closed = button == Some(WindowButton::Close);
+            }
+            Window::Ruler => {
+                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
+                keys::handle(&ctx, &self.keymap, Context::Ruler, &mut cx);
+                ruler::show(ui, rect, &mut cx);
+            }
+            Window::Loupe => {
+                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
+                keys::handle(&ctx, &self.keymap, Context::Loupe, &mut cx);
+                loupe::show(ui, rect, &mut cx);
+            }
+        }
+        if host == Some(window) {
+            overlays(&mut self.dispatch, &self.tokens, window != Window::Main, ui);
+        }
+        closed
+    }
+
+    fn main_window(&mut self, ui: &mut Ui, ctx: &egui::Context, rect: egui::Rect) {
         let Some(tool) = self.main else {
             return;
         };
@@ -314,14 +541,7 @@ impl ShadeApp {
         };
         let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
         keys::handle(ctx, &self.keymap, screen.context(), &mut cx);
-        let out = shell::show(
-            ui,
-            ctx.content_rect(),
-            &mut cx,
-            screen,
-            &mut self.shell,
-            &self.layout,
-        );
+        let out = shell::show(ui, rect, &mut cx, screen, &mut self.shell, &self.layout);
         if out.drag {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
@@ -339,80 +559,74 @@ impl ShadeApp {
         }
     }
 
-    fn mini_window(&mut self, ctx: &egui::Context) {
-        if !self.mini {
-            return;
-        }
-        let host = self.overlay_host();
-        let builder = ViewportBuilder::default()
-            .with_title("Pick")
-            .with_app_id(APP_ID)
-            .with_inner_size(mini::SIZE)
-            .with_resizable(false)
-            .with_decorations(false);
-        let closed = ctx.show_viewport_immediate(viewport(Window::Mini), builder, |ui, _| {
-            let vctx = ui.ctx().clone();
-            let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
-            keys::handle(&vctx, &self.keymap, Context::Pick, &mut cx);
-            let rect = ui.max_rect();
-            let button = mini::show(ui, rect, &mut cx, &mut self.mini_state, &self.layout);
-            if host == Some(Window::Mini) {
-                overlays(&mut self.dispatch, &self.tokens, true, ui);
-            }
-            button == Some(WindowButton::Close) || close_requested(&vctx)
-        });
-        if closed {
-            self.close(Window::Mini);
+    /// Whether `window` draws straight into the root viewport's `Ui`: the window the root
+    /// hosts, or in the harness, the main window.
+    fn in_root(&self, window: Window) -> bool {
+        if self.embedded {
+            window == Window::Main
+        } else {
+            window == self.root
         }
     }
 
-    fn ruler_window(&mut self, ctx: &egui::Context) {
-        if !self.ruler {
-            return;
-        }
-        let host = self.overlay_host();
-        let builder = ruler::viewport(&self.session, APP_ID);
-        let closed = ctx.show_viewport_immediate(viewport(Window::Ruler), builder, |ui, _| {
-            let vctx = ui.ctx().clone();
-            let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
-            keys::handle(&vctx, &self.keymap, Context::Ruler, &mut cx);
-            let rect = ui.max_rect();
-            ruler::show(ui, rect, &mut cx);
-            if host == Some(Window::Ruler) {
-                overlays(&mut self.dispatch, &self.tokens, true, ui);
-            }
-            close_requested(&vctx)
-        });
-        if closed {
-            self.close(Window::Ruler);
+    /// The viewport `window` is drawn in.
+    fn viewport(&self, window: Window) -> ViewportId {
+        if self.in_root(window) {
+            ViewportId::ROOT
+        } else {
+            self.viewport_when_not_root(window)
         }
     }
 
-    fn loupe_window(&mut self, ctx: &egui::Context) {
-        if self.session.loupe().is_none() {
-            return;
-        }
-        let host = self.overlay_host();
-        let builder = ViewportBuilder::default()
-            .with_title("Pick color")
-            .with_app_id(APP_ID)
-            .with_fullscreen(true)
-            .with_decorations(false);
-        let closed = ctx.show_viewport_immediate(viewport(Window::Loupe), builder, |ui, _| {
-            let vctx = ui.ctx().clone();
-            let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
-            keys::handle(&vctx, &self.keymap, Context::Loupe, &mut cx);
-            let rect = ui.max_rect();
-            loupe::show(ui, rect, &mut cx);
-            if host == Some(Window::Loupe) {
-                overlays(&mut self.dispatch, &self.tokens, true, ui);
-            }
-            close_requested(&vctx)
-        });
-        if closed {
-            self.close(Window::Loupe);
+    /// The viewport `window` has when the root does not host it.
+    fn viewport_when_not_root(&self, window: Window) -> ViewportId {
+        ViewportId::from_hash_of(match window {
+            Window::Main => "shade-main",
+            Window::Mini => "shade-pick-mini",
+            Window::Ruler => "shade-ruler",
+            Window::Loupe => "shade-loupe",
+        })
+    }
+}
+
+/// How the root is reshaped into a window that had its own viewport `from`: the commands to
+/// send now (its maximized state, its place when known, focus) and the size to give it once
+/// the root is no longer maximized or full screen (a compositor ignores a size until then).
+/// [`ViewportBuilder::patch`] only sends what the builders differ in, which misses a window
+/// the person resized or maximized. Wayland gives no place and no size for a window, so there
+/// the builder's size is used.
+fn take_over(
+    ctx: &egui::Context,
+    from: ViewportId,
+    builder: &ViewportBuilder,
+) -> (Vec<ViewportCommand>, Option<Vec2>) {
+    let info = ctx
+        .input(|i| i.raw.viewports.get(&from).cloned())
+        .unwrap_or_default();
+    let maximized = info.maximized.unwrap_or(false);
+    let mut commands = vec![ViewportCommand::Maximized(maximized)];
+    let mut size = None;
+    if builder.fullscreen != Some(true) && !maximized {
+        size = info.inner_rect.map(|r| r.size()).or(builder.inner_size);
+        if let Some(outer) = info.outer_rect {
+            commands.push(ViewportCommand::OuterPosition(outer.min));
         }
     }
+    commands.push(ViewportCommand::Focus);
+    (commands, size)
+}
+
+/// The size the root still has to take after it moved to another window, sent once the
+/// compositor has it out of the maximized or full screen state.
+#[derive(Debug, Clone, Copy)]
+struct Reshape {
+    size: Vec2,
+    /// Frames waited so far. After [`Reshape::PATIENCE`] the size is sent anyway.
+    frames: u32,
+}
+
+impl Reshape {
+    const PATIENCE: u32 = 120;
 }
 
 impl eframe::App for ShadeApp {
@@ -420,13 +634,6 @@ impl eframe::App for ShadeApp {
     /// paint their whole area.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         ruler::CLEAR.to_normalized_gamma_f32()
-    }
-
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // A hidden main window still runs the frame that draws the other windows.
-        if self.main.is_none() {
-            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
-        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -470,50 +677,13 @@ fn overlays(dispatch: &mut Dispatcher, tokens: &Tokens, busy_pill: bool, ui: &mu
 /// The desktop app id (Wayland) of every Shade window.
 pub const APP_ID: &str = "io.github.pkkid.Shade";
 
-/// The native options for a Shade process that starts with `tool`: the main window starts
-/// hidden when the tool has its own window.
-pub fn native_options(tool: Tool) -> eframe::NativeOptions {
-    let main = matches!(tool, Tool::Snap | Tool::Pick);
-    eframe::NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title("Shade")
-            .with_app_id(APP_ID)
-            .with_inner_size(MAIN_SIZE)
-            .with_min_inner_size([360.0, 400.0])
-            .with_decorations(false)
-            .with_visible(main),
-        ..Default::default()
-    }
-}
-
 /// Runs Shade's UI over `session`, starting with `tool`'s window, until the last window
 /// closes.
 pub fn run(session: Session, tool: Tool) -> Result<(), eframe::Error> {
-    let app = ShadeApp::new(session, tool).map_err(|e| eframe::Error::AppCreation(Box::new(e)))?;
-    eframe::run_native(
-        "Shade",
-        native_options(tool),
-        Box::new(move |_cc| Ok(Box::new(app))),
-    )
-}
-
-/// The viewport of a window.
-fn viewport(window: Window) -> ViewportId {
-    match window {
-        Window::Main => ViewportId::ROOT,
-        Window::Mini => ViewportId::from_hash_of("shade-pick-mini"),
-        Window::Ruler => ViewportId::from_hash_of("shade-ruler"),
-        Window::Loupe => ViewportId::from_hash_of("shade-loupe"),
-    }
-}
-
-/// The viewport a tool opens in.
-fn viewport_of(tool: Tool) -> Option<ViewportId> {
-    Some(viewport(match tool {
-        Tool::Snap | Tool::Pick => Window::Main,
-        Tool::PickMini => Window::Mini,
-        Tool::Ruler => Window::Ruler,
-    }))
+    let mut app =
+        ShadeApp::new(session, tool).map_err(|e| eframe::Error::AppCreation(Box::new(e)))?;
+    let options = app.native_options();
+    eframe::run_native("Shade", options, Box::new(move |_cc| Ok(Box::new(app))))
 }
 
 /// Whether the compositor asked this viewport to close. Embedded viewports (the headless
@@ -550,6 +720,31 @@ pub(crate) fn hex_color(text: &str) -> Option<Color32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taking_over_a_window_sizes_unmaximizes_and_focuses_the_root() {
+        let ctx = egui::Context::default();
+        let from = ViewportId::from_hash_of("shade-test");
+        let mini = ViewportBuilder::default().with_inner_size(mini::SIZE);
+        // A window the compositor told us nothing about (Wayland gives no position): its
+        // builder size, and no place.
+        assert_eq!(
+            take_over(&ctx, from, &mini),
+            (
+                vec![ViewportCommand::Maximized(false), ViewportCommand::Focus],
+                Some(mini::SIZE)
+            )
+        );
+        // A full-screen window (the loupe) gets no size.
+        let loupe = ViewportBuilder::default().with_fullscreen(true);
+        assert_eq!(
+            take_over(&ctx, from, &loupe),
+            (
+                vec![ViewportCommand::Maximized(false), ViewportCommand::Focus],
+                None
+            )
+        );
+    }
 
     #[test]
     fn hex_colors_parse() {
