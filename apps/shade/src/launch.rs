@@ -1,5 +1,5 @@
-//! Launch: the shortcut lines (`shade pick`, `shade snap`, later `shade ruler`) and the
-//! test-only headless primary `shade serve`.
+//! Launch: the shortcut lines (`shade pick`, `shade snap`, `shade ruler`) and the test-only
+//! headless primary `shade serve`.
 //!
 //! A launch is one command (`Launch`). Shade first settles which process is primary through
 //! single instance (`Single`):
@@ -657,6 +657,37 @@ mod tests {
         assert!(opened.is_ok());
         // The next frame acts on it and shows the Snap window.
         assert_eq!(app.session().pending_window_requests(), 1);
+    }
+
+    #[test]
+    fn a_new_ui_primary_shows_only_the_ruler_in_the_orientation_given() {
+        let launch = Launch::in_window(
+            Tool::Ruler,
+            "ruler.show",
+            json!({"orientation": "vertical"}),
+        );
+        let mut out = Vec::new();
+        let (mut app, options) = prepare_ui(fixture_session(1), &launch, &mut out)
+            .unwrap()
+            .unwrap();
+        assert!(out.is_empty());
+        assert!(app.is_open(shade_ui::Window::Ruler));
+        assert_eq!(app.main_tool(), None);
+        assert_eq!(
+            options.viewport.visible,
+            Some(false),
+            "no main window shows"
+        );
+        assert_eq!(app.session().pending_window_requests(), 1);
+        let ruler = app.run("settings.get", json!({"key": "ruler.orientation"}));
+        assert!(
+            matches!(&ruler, shade_ui::Run::Done(v) if v["value"] == "vertical"),
+            "{ruler:?}"
+        );
+        // A forwarded `shade ruler` in the running UI raises the ruler again.
+        let raised = ui_answer(&mut app, "ruler.show", json!({}));
+        assert!(raised.is_ok());
+        assert_eq!(app.session().pending_window_requests(), 2);
     }
 
     #[test]
