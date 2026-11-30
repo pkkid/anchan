@@ -8,3 +8,6 @@ mod color_widgets;
 
 #[path = "ui-kit/chrome.rs"]
 mod chrome;
+
+#[path = "ui-kit/prefs.rs"]
+mod prefs;
