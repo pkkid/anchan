@@ -20,3 +20,6 @@ mod pick_editor;
 
 #[path = "ui/loupe.rs"]
 mod loupe;
+
+#[path = "ui/ruler_draw.rs"]
+mod ruler_draw;

@@ -17,6 +17,7 @@ egui.workspace = true
 serde_json.workspace = true
 shade-core.workspace = true
 shade-engine.workspace = true
+shade-measure.workspace = true
 shade-ui-kit.workspace = true
 
 [dev-dependencies]

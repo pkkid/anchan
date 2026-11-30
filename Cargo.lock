@@ -3081,6 +3081,7 @@ dependencies = [
  "serde_json",
  "shade-core",
  "shade-engine",
+ "shade-measure",
  "shade-ui-kit",
 ]
 

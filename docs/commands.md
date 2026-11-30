@@ -445,7 +445,8 @@ Behaviour:
   where GNOME offers Always on Top (the egui UI cannot open that menu for a child window yet,
   so it shows a toast naming Alt+Space, the GNOME shortcut that does). Both return `{ tool: "ruler" }`. These
   three need the UI and answer `unsupported` headless, changing nothing.
-- `ruler.rotate` (R) swaps horizontal and vertical and keeps the length.
+- `ruler.rotate` (R, or a middle-click on the ruler) swaps horizontal and vertical and keeps
+  the length.
 - `ruler.length.set` calls sent with the same `coalesce` key in a row (one resize drag) are one
   change: each is saved, and `previous` is the length from before the drag. Any other ruler
   change ends the drag, and so does a length set some other way (`settings.set`, another
@@ -460,7 +461,8 @@ Behaviour:
   font size) and `ruler.preset`. Paper is a #FFFFFF background with #000000 ticks at 85%, Ink #1E1E1E with
   #FFFFFF at 85%, Highlighter #F6D32D with #1E1E1E at 85%, and Glass #FFFFFF with #FFFFFF at
   25%. All four are 40 px thick with 11 pt numbers. Paper matches the defaults.
-- `ruler.lock.set` (L) and `ruler.readout.set` without `on` flip the current value.
+- `ruler.lock.set` (L) and `ruler.readout.set` without `on` flip the current value. While
+  `ruler.lock` is on, the ruler refuses both drag-moves and end resizes.
 
 ## Keys
 

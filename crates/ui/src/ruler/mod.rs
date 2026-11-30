@@ -7,11 +7,13 @@
 //! context (Esc runs `ruler.hide`, which closes it).
 //!
 //! The window moves and resizes through the compositor (docs/product.md §4): a primary drag on
-//! the body sends [`ViewportCommand::StartDrag`] (unless `ruler.lock` is on), a drag on an end
-//! sends [`ViewportCommand::BeginResize`], and the new length is saved back to `ruler.length`.
-//! Right-click opens [`menu::show`], double-click [`settings::show`]. The ticks, numbers and
-//! readout are drawn by a later story; this module only fills the background.
+//! the body sends [`ViewportCommand::StartDrag`], a drag on an end sends
+//! [`ViewportCommand::BeginResize`], and the new length is saved back to `ruler.length` (one
+//! `coalesce` key per drag). While `ruler.lock` is on (L) both are refused. A middle-click
+//! runs `ruler.rotate` (as R does), right-click opens [`menu::show`], double-click
+//! [`settings::show`]. [`draw`] paints the ticks, numbers and cursor readout.
 
+pub mod draw;
 pub mod menu;
 pub mod settings;
 
@@ -210,13 +212,20 @@ pub fn size_sync(geometry: &Geometry, state: &mut SizeState, actual: Vec2, ppp: 
 
 /// Draws the ruler over `rect` and handles its pointer input.
 pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
+    // An embedded viewport (the headless harness) is not a window the compositor resizes.
+    let managed = !ui.ctx().embed_viewports();
+    show_in(ui, rect, cx, managed);
+}
+
+/// [`show`], saying whether `rect` is a window the compositor sizes (`managed`): only then is
+/// a change in its size a resize drag to save, and a settings change resized. Tests pass
+/// `true` with a `rect` they resize themselves, standing in for the compositor.
+pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
     let geometry = Geometry::read(cx.session());
-    paint_background(ui, rect, cx);
     let ctx = ui.ctx().clone();
     let size_id = Id::unique("shade-ruler-size");
     let mut size = ctx.data(|d| d.get_temp::<SizeState>(size_id).unwrap_or_default());
-    // An embedded viewport (the headless harness) is not a window the compositor resizes.
-    if !ctx.embed_viewports() {
+    if managed {
         sync_size(&ctx, &geometry, &mut size, rect.size(), cx);
     }
 
@@ -237,11 +246,13 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
         .ok()
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let grab = if start.drag_started_by(PointerButton::Primary) {
+    let grab = if locked {
+        None
+    } else if start.drag_started_by(PointerButton::Primary) {
         Some(Grab::Start)
     } else if end.drag_started_by(PointerButton::Primary) {
         Some(Grab::End)
-    } else if body.drag_started_by(PointerButton::Primary) && !locked {
+    } else if body.drag_started_by(PointerButton::Primary) {
         Some(Grab::Move)
     } else {
         None
@@ -254,30 +265,21 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
     }
     ctx.data_mut(|d| d.insert_temp(size_id, size));
 
-    let any = |f: fn(&Response) -> bool| [&body, &start, &end].into_iter().any(f);
+    let parts = [&body, &start, &end];
+    let pointer = parts.iter().find_map(|r| r.hover_pos());
+    let style = draw::Style::read(cx.session(), &cx.tokens);
+    draw::paint(ui.painter(), rect, &style, pointer, &cx.tokens);
+
+    let any = |f: fn(&Response) -> bool| parts.into_iter().any(f);
+    if any(|r| r.clicked_by(PointerButton::Middle)) {
+        let _ = cx.run("ruler.rotate", json!({}));
+    }
     if any(|r| r.double_clicked()) {
         settings::show(ui, cx);
     }
-    for response in [&body, &start, &end] {
+    for response in parts {
         menu::show(response, cx);
     }
-}
-
-/// The background: `ruler.background` at `ruler.opacity`.
-fn paint_background(ui: &Ui, rect: Rect, cx: &Cx) {
-    let settings = cx.session().settings();
-    let background = settings
-        .get("ruler.background")
-        .ok()
-        .and_then(|v| v.as_str().and_then(crate::app::hex_color))
-        .unwrap_or(cx.tokens.colors.window_bg);
-    let opacity = settings
-        .get("ruler.opacity")
-        .ok()
-        .and_then(|v| v.as_f64())
-        .unwrap_or(100.0);
-    let fill = background.gamma_multiply((opacity / 100.0).clamp(0.0, 1.0) as f32);
-    ui.painter().rect_filled(rect, 0.0, fill);
 }
 
 /// Saves a compositor resize to `ruler.length`, or resizes the window to the settings.
