@@ -298,17 +298,23 @@ A new check is a module in `xtask/src/` with `pub fn run(ctx: &Ctx) -> StepResul
 and nothing else; anything that can run locally stays local, so never add fmt, clippy, xtask
 checks or heavy tests there.
 
-- Runs on `windows-latest` and `macos-latest`, for pull requests into any branch and pushes to
-  `main`. A newer push cancels the older run on the same PR or branch.
+- Pull requests into `main` run **Windows only**. macOS runners often queue for 10 to 25
+  minutes, so macOS runs after the merge (pushes to `main`) and on demand: `gh workflow run
+  portability.yml --ref <branch>` checks macOS on a branch before merging. A newer push
+  cancels the older run on the same PR or branch.
 - Skips changes that only touch `docs/`, `mockups/`, `notes/`, Markdown files or licenses.
-- Steps: toolchain from `rust-toolchain.toml`, cache, `cargo build --workspace`, then
-  `cargo test` for the headless core crates only.
-- The headless core crates are every crate except `shade-ui`, `shade-ui-kit` and the
-  `platform-*` backends for other OSes. The `shade` app is included for its CLI tests;
-  `xtask` is built but not tested, because the gate only runs locally. The list is
-  `CORE_CRATES` at the top of the workflow, and each matrix entry adds its own backend
+- Steps: toolchain from `rust-toolchain.toml`, cache, `cargo test` for the headless core
+  crates, then `cargo check` (no build) of `shade`, `shade-ui` and `shade-ui-kit`, which
+  catches compile breaks in the app and UI without paying for egui and wgpu codegen.
+- The cache is shared per OS and saved only by runs on `main`, so every PR starts from main's
+  warm build. Debug info is off (`CARGO_PROFILE_*_DEBUG=0`) to keep builds and caches small.
+- The headless core crates are every crate except `shade-ui`, `shade-ui-kit`, the `shade` app
+  (type-checked only; its CLI tests run locally) and the `platform-*` backends for other OSes.
+  The list is `CORE_CRATES` at the top of the workflow, and the job adds its own backend
   (`shade-platform-windows` or `shade-platform-macos`). When you add a headless crate, add it
   to `CORE_CRATES`.
+- Target: a PR's check finishes in 2 to 3 minutes. If it gets slower, fix the cause (cache
+  misses, a new heavy dependency in a core crate) rather than adding runners.
 
 ## Tasks and the project board
 

@@ -13,12 +13,16 @@ on:
       - "**/*.md"
       - "LICENSE-*"
   pull_request:
+    branches: [main]
     paths-ignore:
       - "docs/**"
       - "mockups/**"
       - "notes/**"
       - "**/*.md"
       - "LICENSE-*"
+  # Run it by hand (Actions tab, or `gh workflow run portability.yml --ref <branch>`) to check
+  # macOS on a branch before merging.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -30,12 +34,16 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # No debug info: smaller, faster builds and caches. CI only needs pass or fail.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   # Headless core crates tested on both platforms: every crate except shade-ui, shade-ui-kit,
-  # xtask (local-only tooling) and the platform backends. Add new crates here unless they are
-  # UI or a backend; the runner's own backend is added per matrix entry below.
+  # the shade app (it pulls in egui and wgpu; it is only type-checked), xtask (local-only
+  # tooling) and the platform backends. Add new crates here unless they are UI, the app or a
+  # backend; the runner's own backend is added by the job.
   CORE_CRATES: >-
     shade-core shade-color shade-doc shade-canvas shade-measure shade-render shade-engine
-    shade-fs shade-control shade-mcp shade-platform shade
+    shade-fs shade-control shade-mcp shade-platform
 
 jobs:
   check:
@@ -43,11 +51,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            platform_crate: shade-platform-windows
-          - os: macos-latest
-            platform_crate: shade-platform-macos
+        # Pull requests run Windows only: macOS runners often queue for 10-25 minutes. macOS
+        # runs after the merge (push to main) and on demand (workflow_dispatch).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -58,10 +64,18 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build --workspace --locked
+        with:
+          # One cache per OS, written only by main, so every PR starts from main's warm build.
+          shared-key: portability
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test headless core crates
         run: |
+          case "$RUNNER_OS" in
+            Windows) platform=shade-platform-windows ;;
+            macOS) platform=shade-platform-macos ;;
+          esac
           args=()
-          for c in $CORE_CRATES ${{ matrix.platform_crate }}; do args+=(-p "$c"); done
+          for c in $CORE_CRATES $platform; do args+=(-p "$c"); done
           cargo test --locked "${args[@]}"
+      - name: Type-check the app and UI
+        run: cargo check --locked -p shade -p shade-ui -p shade-ui-kit
