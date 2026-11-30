@@ -84,3 +84,9 @@ lto = "thin"
 # (docs/development.md).
 [profile.dev.package."*"]
 opt-level = 2
+
+# The snapshot rasterizer (`shade_ui_kit::testing::raster`) fills every pixel of every UI
+# snapshot; unoptimized, it was most of the UI tests' time. An edit to ui-kit rebuilds it a
+# little slower (docs/development.md).
+[profile.dev.package.shade-ui-kit]
+opt-level = 2

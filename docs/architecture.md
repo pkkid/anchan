@@ -440,7 +440,8 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
 - Each crate has at most one integration test binary, `tests/<crate>.rs`, with one module per
   area. Test files are named after what they test, never after a milestone.
 - Property tests take their case count from `shade_core::testing::proptest_cases()` (small by
-  default, large under `SHADE_FULL_TESTS=1`) and never write a literal above 32.
+  default, 256 under `SHADE_FULL_TESTS=1`, 1024 under `SHADE_DEEP_TESTS=1`) and never write a
+  literal above 32.
   `cargo xtask test-layout` checks all three rules.
 - Command contract tests that run over the whole registry (`crates/engine/tests/engine/contract.rs`).
   They iterate the live registry, so a new command is covered with no new test:

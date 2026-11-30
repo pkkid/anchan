@@ -9,7 +9,8 @@
 //!    (`parse_m1.rs`, `m2/`, `milestone_tests.rs`).
 //! 3. **Property tests share one case count.** A file that uses proptest takes its count from
 //!    `shade_core::testing::proptest_cases()`, and any `with_cases(..)` or `cases: ..` is either
-//!    that call or a literal of at most [`MAX_LITERAL_CASES`].
+//!    that call (maybe divided by a positive literal) or a literal of at most
+//!    [`MAX_LITERAL_CASES`].
 //!
 //! The check reads source text only (comments and string literals are skipped), so it needs
 //! no build and no extra dependencies.
@@ -326,11 +327,22 @@ fn expression<'a>(text: &'a str, ends: &str) -> &'a str {
     text.trim()
 }
 
-/// A case count is fine when it is exactly a call of the shared helper (maybe by its path)
-/// or a small literal.
+/// A case count is fine when it is exactly a call of the shared helper (maybe by its path),
+/// that call divided by a positive literal (a test that runs many cases per command), or a
+/// small literal.
 fn case_count_ok(expr: &str) -> bool {
     let tight: String = expr.chars().filter(|c| !c.is_whitespace()).collect();
     let call = format!("{SHARED_CASES}()");
+    let tight = match tight.rsplit_once('/') {
+        Some((head, divisor))
+            if head.ends_with(&call)
+                && divisor.parse::<u64>().is_ok_and(|n| n > 0)
+                && !head.contains('/') =>
+        {
+            head.to_string()
+        }
+        _ => tight,
+    };
     if let Some(path) = tight.strip_suffix(&call) {
         return path.is_empty()
             || (path.ends_with("::")
@@ -786,6 +798,8 @@ mod tests {
             "16u32",
             "proptest_cases()",
             "shade_core::testing::proptest_cases()",
+            "proptest_cases() / 8",
+            "shade_core::testing::proptest_cases()/2",
         ] {
             assert!(case_count_ok(ok), "{ok}");
         }
@@ -799,6 +813,10 @@ mod tests {
             "proptest_cases() + 1024",
             "2 * proptest_cases()",
             "my_proptest_cases()",
+            "proptest_cases() / 0",
+            "proptest_cases() / n",
+            "1024 / proptest_cases()",
+            "proptest_cases() / 2 / 2",
         ] {
             assert!(!case_count_ok(bad), "{bad}");
         }

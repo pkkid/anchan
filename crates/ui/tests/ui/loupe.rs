@@ -153,11 +153,14 @@ fn arrows_then_enter_pick_the_nudged_pixel_copy_it_and_record_it() {
     assert_eq!(palette(&app, "Picked today"), [want]);
 }
 
+/// On the loupe alone in a small window: each check renders, and the magnifier is all that
+/// changes.
 #[test]
 fn zoom_keys_and_the_wheel_change_the_magnifier_not_the_pick() {
-    let (_fx, app) = fixture_app();
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
-    open(&app, &mut ui);
+    let alone = Alone::new();
+    let mut ui = alone.ui_sized(Vec2::new(240.0, 240.0));
+    ui.harness().hover_at(pos2(120.0, 120.0));
+    ui.run().unwrap();
     let before = ui.render().unwrap();
     press(&mut ui, Modifiers::NONE, Key::Plus, 1);
     let zoomed = ui.render().unwrap();
@@ -177,7 +180,10 @@ fn zoom_keys_and_the_wheel_change_the_magnifier_not_the_pick() {
         ui.render().unwrap().data(),
         "the wheel zooms"
     );
-    assert!(app.borrow().is_open(Window::Loupe), "zooming never picks");
+    assert!(
+        alone.session.borrow().0.loupe().is_some(),
+        "zooming never picks"
+    );
 }
 
 #[test]
@@ -305,9 +311,14 @@ impl Alone {
     }
 
     fn ui(&self) -> TestUi<'static> {
+        self.ui_sized(SCREEN)
+    }
+
+    /// The loupe in a window of `size`, smaller than the screen for checks that render often.
+    fn ui_sized(&self, size: Vec2) -> TestUi<'static> {
         let shared = Rc::clone(&self.session);
         let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
-        TestUi::new(tokens, SCREEN, move |ui| {
+        TestUi::new(tokens, size, move |ui| {
             let mut guard = shared.borrow_mut();
             let (session, dispatch) = &mut *guard;
             let mut cx = Cx::new(session, dispatch, tokens);

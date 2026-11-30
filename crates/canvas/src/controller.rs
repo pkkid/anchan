@@ -409,7 +409,14 @@ mod tests {
         }
     }
 
+    /// One rect on a 400x300 image, made once: making a document encodes its image.
+    static DOC: std::sync::LazyLock<Document> = std::sync::LazyLock::new(make_doc);
+
     fn doc() -> Document {
+        DOC.clone()
+    }
+
+    fn make_doc() -> Document {
         let mut doc = Document::new(RgbaImage::filled(400, 300, Color::BLACK).unwrap()).unwrap();
         let rect = shade_core::Rect::new(100.0, 100.0, 50.0, 50.0).unwrap();
         let annotation = Annotation {

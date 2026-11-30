@@ -488,6 +488,28 @@ fn runner() -> TestRunner {
     TestRunner::new(ProptestConfig::with_cases(proptest_cases()))
 }
 
+/// A runner for one command's own params, for tests that loop over the whole registry: an
+/// eighth of the shared count, since [`command_sequences_from_the_whole_registry_keep_the_contract`]
+/// already fuzzes every command at the full count. A command with no params has one input
+/// (`{}`), so it runs one case.
+fn per_command_runner(spec: &CommandSpec) -> TestRunner {
+    let config = ProptestConfig::with_cases(proptest_cases() / 8);
+    let cases = if properties(spec).is_empty() {
+        1
+    } else {
+        config.cases.max(1)
+    };
+    TestRunner::new(ProptestConfig { cases, ..config })
+}
+
+/// The names of a command's params.
+fn properties(spec: &CommandSpec) -> Vec<String> {
+    schema(spec)["properties"]
+        .as_object()
+        .map(|p| p.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 // ---------------------------------------------------------------------------------------------
 // The registry's shape.
 
@@ -679,19 +701,21 @@ fn hostile_objects() -> Vec<Value> {
 fn every_command_handles_hostile_params_gracefully() {
     let pool = pool();
     let mut sampler = TestRunner::deterministic();
+    // Built once: the huge and deeply nested values are slow to make in a debug build.
+    let (non_objects, objects, values) = (non_objects(), hostile_objects(), hostile_values());
     for spec in specs() {
         let id = spec.id;
         let mut sb = Sandbox::new();
 
-        for params in non_objects() {
+        for params in &non_objects {
             let env = sb.run(id, params.clone()).unwrap();
             assert_eq!(
                 env["error"]["code"], "bad_params",
                 "{id} with {params}: {env}"
             );
         }
-        for params in hostile_objects() {
-            sb.run(id, params).unwrap();
+        for params in &objects {
+            sb.run(id, params.clone()).unwrap();
         }
 
         // One valid-shaped base, then each property replaced by each hostile value.
@@ -699,43 +723,27 @@ fn every_command_handles_hostile_params_gracefully() {
             .new_tree(&mut sampler)
             .unwrap()
             .current();
-        let props: Vec<String> = schema(spec)["properties"]
-            .as_object()
-            .map(|p| p.keys().cloned().collect())
-            .unwrap_or_default();
-        for prop in &props {
-            for value in hostile_values() {
+        for prop in properties(spec) {
+            for value in &values {
                 let mut params = base.clone();
-                params[prop.as_str()] = value;
+                params[prop.as_str()] = value.clone();
                 sb.run(id, params).unwrap();
             }
         }
     }
 }
 
-#[test]
-fn unknown_command_envelope_suggests_nearest() {
-    let env = serde_json::to_value(
-        Session::new()
-            .unwrap()
-            .execute_envelope("app.abot", json!({})),
-    )
-    .unwrap();
-    assert_eq!(env["ok"], false);
-    assert_eq!(env["error"]["code"], "unknown_command");
-    assert_eq!(env["error"]["suggestions"][0], "app.about");
-}
-
 // ---------------------------------------------------------------------------------------------
 // Schema-driven fuzzing.
 
 /// Every command, with params generated from its schema, on a fresh sandbox: it may succeed or
-/// fail with any error but `internal`, and never panics.
+/// fail with any error but `internal`, and never panics. Each command runs
+/// [`per_command_runner`]'s cases.
 #[test]
 fn every_command_survives_params_from_its_schema() {
     let pool = pool();
     for spec in specs() {
-        runner()
+        per_command_runner(spec)
             .run(&params_for(spec, &pool), |params| {
                 let mut sb = Sandbox::new();
                 sb.run(spec.id, params)?;

@@ -11,13 +11,27 @@ use std::process::{Command, Stdio};
 /// What a step reports: `Ok` to pass, `Err` with a one-line reason to fail.
 pub type StepResult = Result<(), String>;
 
+/// How much the test step runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// Skip heavy tests (those marked `#[ignore = "heavy: ..."]`); property tests use their
+    /// small count unless the caller's environment says otherwise.
+    Quick,
+    /// Heavy tests too, and `SHADE_FULL_TESTS=1` (256 cases per property test).
+    #[default]
+    Full,
+    /// Heavy tests and `SHADE_DEEP_TESTS=1` too (1024 cases, and every case of tests that
+    /// sample a large table).
+    Deep,
+}
+
 /// Everything a step needs to know about the run.
 #[derive(Debug, Clone)]
 pub struct Ctx {
     /// Root of the Cargo workspace being checked.
     pub root: PathBuf,
-    /// Skip heavy tests (those marked `#[ignore = "heavy: ..."]`).
-    pub quick: bool,
+    /// How much the test step runs.
+    pub mode: Mode,
     /// Silence child process output and step notes (used by tests).
     pub quiet: bool,
     /// Build directory for nested cargo runs; `None` keeps cargo's default.
@@ -29,7 +43,7 @@ impl Ctx {
     pub fn new(root: PathBuf) -> Self {
         Ctx {
             root,
-            quick: false,
+            mode: Mode::Full,
             quiet: false,
             target_dir: None,
         }
@@ -176,10 +190,42 @@ fn clippy(ctx: &Ctx) -> StepResult {
 }
 
 fn test(ctx: &Ctx) -> StepResult {
-    let (label, mut cmd) = test_command(ctx);
+    let runner = if has_nextest(ctx) {
+        Runner::Nextest
+    } else {
+        ctx.say(NEXTEST_HINT);
+        Runner::CargoTest
+    };
+    let (label, mut cmd) = test_command(ctx, runner);
     let sandbox = Sandbox::new()?;
     sandbox.apply(&mut cmd);
-    ctx.run_cmd(label, cmd)
+    ctx.run_cmd(&label, cmd)
+}
+
+/// What runs the test binaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runner {
+    /// `cargo nextest run`: every test in its own process, all binaries at once.
+    Nextest,
+    /// `cargo test`: one binary after another. The fallback without nextest.
+    CargoTest,
+}
+
+/// Printed when the test step falls back to `cargo test`.
+pub const NEXTEST_HINT: &str = "test: cargo-nextest not found, so the test binaries run one at a time; \
+     `cargo install cargo-nextest --locked` runs them in parallel (docs/development.md)";
+
+/// Whether `cargo nextest` is installed. `SHADE_NO_NEXTEST=1` answers no, to try the
+/// fallback.
+fn has_nextest(ctx: &Ctx) -> bool {
+    if std::env::var_os("SHADE_NO_NEXTEST").is_some_and(|v| v == "1") {
+        return false;
+    }
+    let mut cmd = ctx.cargo();
+    cmd.args(["nextest", "--version"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd.status().is_ok_and(|s| s.success())
 }
 
 /// Variables that lead to the live desktop session. The test step runs without them.
@@ -295,20 +341,50 @@ pub fn sandbox_env(
 }
 
 /// The test step's command. The full gate also runs heavy tests and sets
-/// `SHADE_FULL_TESTS=1`, so property tests use their large case count.
-fn test_command(ctx: &Ctx) -> (&'static str, Command) {
+/// `SHADE_FULL_TESTS=1`, so property tests use their larger case count; the deep gate sets
+/// `SHADE_DEEP_TESTS=1` too. The workspace has no doc-tests, so neither runner looks for them
+/// (nextest never does, and `cargo test` is limited to `--lib --bins --tests`).
+fn test_command(ctx: &Ctx, runner: Runner) -> (String, Command) {
     let mut cmd = ctx.cargo();
-    cmd.args(["test", "--workspace"]);
-    if ctx.quick {
-        ("cargo test --workspace", cmd)
-    } else {
-        cmd.args(["--", "--include-ignored"]);
-        cmd.env("SHADE_FULL_TESTS", "1");
-        (
-            "SHADE_FULL_TESTS=1 cargo test --workspace -- --include-ignored",
-            cmd,
-        )
+    let mut words: Vec<&str> = match runner {
+        // Fail-fast off: like the gate, one run shows every failure.
+        Runner::Nextest => vec![
+            "nextest",
+            "run",
+            "--workspace",
+            "--no-fail-fast",
+            "--status-level",
+            "fail",
+            "--final-status-level",
+            "slow",
+        ],
+        Runner::CargoTest => vec![
+            "test",
+            "--workspace",
+            "--lib",
+            "--bins",
+            "--tests",
+            "--no-fail-fast",
+        ],
+    };
+    if ctx.mode != Mode::Quick {
+        words.extend(match runner {
+            Runner::Nextest => ["--run-ignored", "all"].as_slice(),
+            Runner::CargoTest => ["--", "--include-ignored"].as_slice(),
+        });
     }
+    cmd.args(&words);
+    let mut label = format!("cargo {}", words.join(" "));
+    let vars: &[&str] = match ctx.mode {
+        Mode::Quick => &[],
+        Mode::Full => &["SHADE_FULL_TESTS"],
+        Mode::Deep => &["SHADE_FULL_TESTS", "SHADE_DEEP_TESTS"],
+    };
+    for var in vars.iter().rev() {
+        cmd.env(var, "1");
+        label = format!("{var}=1 {label}");
+    }
+    (label, cmd)
 }
 
 #[cfg(test)]
@@ -366,29 +442,65 @@ mod tests {
         assert!(summary.contains("result: FAILED (b)"));
     }
 
-    fn full_tests_env(ctx: &Ctx) -> Option<Option<OsString>> {
-        let (_, cmd) = test_command(ctx);
+    fn env_of(cmd: &Command, key: &str) -> Option<Option<OsString>> {
         cmd.get_envs()
-            .find(|(k, _)| *k == "SHADE_FULL_TESTS")
+            .find(|(k, _)| *k == key)
             .map(|(_, v)| v.map(OsString::from))
     }
 
-    #[test]
-    fn full_gate_turns_property_tests_up_and_quick_does_not() {
-        let full = quiet_ctx(PathBuf::from("."));
-        assert_eq!(full_tests_env(&full), Some(Some(OsString::from("1"))));
-        let (_, cmd) = test_command(&full);
-        let args: Vec<_> = cmd.get_args().collect();
-        assert_eq!(args, ["test", "--workspace", "--", "--include-ignored"]);
+    fn args_of(cmd: &Command) -> Vec<String> {
+        cmd.get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
 
-        let quick = Ctx {
-            quick: true,
-            ..full
+    #[test]
+    fn each_mode_sets_the_case_count_and_heavy_tests_for_both_runners() {
+        let one = Some(Some(OsString::from("1")));
+        for runner in [Runner::Nextest, Runner::CargoTest] {
+            for (mode, full, deep) in [
+                // Quick runs leave the case count to the caller's environment.
+                (Mode::Quick, None, None),
+                (Mode::Full, one.clone(), None),
+                (Mode::Deep, one.clone(), one.clone()),
+            ] {
+                let ctx = Ctx {
+                    mode,
+                    ..quiet_ctx(PathBuf::from("."))
+                };
+                let (label, cmd) = test_command(&ctx, runner);
+                assert_eq!(env_of(&cmd, "SHADE_FULL_TESTS"), full, "{label}");
+                assert_eq!(env_of(&cmd, "SHADE_DEEP_TESTS"), deep, "{label}");
+                let args = args_of(&cmd);
+                assert!(label.ends_with(&args.join(" ")), "{label}");
+                let heavy = match runner {
+                    Runner::Nextest => ["--run-ignored", "all"].as_slice(),
+                    Runner::CargoTest => ["--", "--include-ignored"].as_slice(),
+                };
+                let runs_heavy = args.windows(2).any(|w| w == heavy);
+                assert_eq!(runs_heavy, mode != Mode::Quick, "{label}");
+                assert!(args.iter().any(|a| a == "--no-fail-fast"), "{label}");
+            }
+        }
+        let (label, _) = test_command(&quiet_ctx(PathBuf::from(".")), Runner::Nextest);
+        assert!(
+            label.starts_with("SHADE_FULL_TESTS=1 cargo nextest run --workspace"),
+            "{label}"
+        );
+        let deep = Ctx {
+            mode: Mode::Deep,
+            ..quiet_ctx(PathBuf::from("."))
         };
-        // Quick runs leave it to the caller's environment.
-        assert_eq!(full_tests_env(&quick), None);
-        let (_, cmd) = test_command(&quick);
-        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["test", "--workspace"]);
+        let (label, cmd) = test_command(&deep, Runner::CargoTest);
+        assert!(
+            label.starts_with("SHADE_FULL_TESTS=1 SHADE_DEEP_TESTS=1 cargo test"),
+            "{label}"
+        );
+        // No doc-tests in the fallback either.
+        assert_eq!(
+            args_of(&cmd)[..5],
+            ["test", "--workspace", "--lib", "--bins", "--tests"]
+        );
     }
 
     /// A live session's environment, as the gate would see it from a GNOME terminal.
@@ -493,7 +605,7 @@ mod tests {
     #[test]
     fn the_test_step_runs_in_a_private_sandbox() {
         let sandbox = Sandbox::new().unwrap();
-        let (_, mut cmd) = test_command(&quiet_ctx(PathBuf::from(".")));
+        let (_, mut cmd) = test_command(&quiet_ctx(PathBuf::from(".")), Runner::Nextest);
         sandbox.apply(&mut cmd);
         let envs: Vec<_> = cmd.get_envs().collect();
         for key in LIVE_VARS {
@@ -562,47 +674,42 @@ mod tests {
         assert!(report.summary().contains(&format!("FAIL  {step}: ")));
     }
 
+    /// A workspace with a formatting error, a clippy warning and a failing test: each fails
+    /// its own step, and the rest pass.
     #[test]
     #[ignore = "heavy: builds a scratch workspace"]
-    fn clean_workspace_passes() {
-        let report = Fixture::new("clean", CLEAN).gate();
-        assert!(report.passed(), "{}", report.summary());
+    fn each_broken_check_fails_its_own_step() {
+        let lib = "pub fn empty(v: &[u8]) -> bool {\n    v.len() == 0\n}\n\n\
+                   #[test]\nfn broken() {\n    assert_eq!(1 + 1, 3);\n}\n\n\
+                   pub fn one()->u8{1}\n";
+        let report = Fixture::new("broken", lib).gate();
+        assert_eq!(
+            report.failed(),
+            ["fmt", "clippy", "test"],
+            "{}",
+            report.summary()
+        );
+        for step in ["fmt", "clippy", "test"] {
+            assert!(report.summary().contains(&format!("FAIL  {step}: ")));
+        }
     }
 
+    /// A clean workspace with one failing heavy test: the quick gate passes every step, and
+    /// the full gate fails only the test step.
     #[test]
     #[ignore = "heavy: builds a scratch workspace"]
-    fn formatting_error_fails_the_fmt_step() {
-        let report = Fixture::new("fmt", "pub fn one()->u8{1}\n").gate();
-        assert_only_failure(&report, "fmt");
-    }
-
-    #[test]
-    #[ignore = "heavy: builds a scratch workspace"]
-    fn clippy_warning_fails_the_clippy_step() {
-        let lib = "pub fn empty(v: &[u8]) -> bool {\n    v.len() == 0\n}\n";
-        let report = Fixture::new("clippy", lib).gate();
-        assert_only_failure(&report, "clippy");
-    }
-
-    #[test]
-    #[ignore = "heavy: builds a scratch workspace"]
-    fn failing_test_fails_the_test_step() {
-        let lib = "#[test]\nfn broken() {\n    assert_eq!(1 + 1, 3);\n}\n";
-        let report = Fixture::new("test", lib).gate();
-        assert_only_failure(&report, "test");
-    }
-
-    #[test]
-    #[ignore = "heavy: builds a scratch workspace"]
-    fn quick_mode_skips_heavy_tests() {
-        let lib = "#[test]\n#[ignore = \"heavy\"]\nfn heavy() {\n    assert_eq!(1 + 1, 3);\n}\n";
-        let fixture = Fixture::new("quick", lib);
+    fn quick_passes_a_clean_workspace_and_skips_heavy_tests() {
+        let lib = format!(
+            "{CLEAN}\n#[test]\n#[ignore = \"heavy\"]\nfn heavy() {{\n    assert_eq!(1 + 1, 3);\n}}\n"
+        );
+        let fixture = Fixture::new("quick", &lib);
         let ctx = Ctx {
-            quick: true,
+            mode: Mode::Quick,
             target_dir: Some(fixture.dir.join("target")),
             ..quiet_ctx(fixture.dir.clone())
         };
-        assert!(run_steps(&ctx, &STEPS[2..3]).passed());
+        let report = run_steps(&ctx, STEPS);
+        assert!(report.passed(), "{}", report.summary());
         assert_only_failure(&fixture.gate(), "test");
     }
 }

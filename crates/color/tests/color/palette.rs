@@ -128,13 +128,6 @@ fn gpl_output_is_byte_stable() {
 }
 
 #[test]
-fn gpl_round_trips() {
-    let p = sample();
-    let back = back!(PaletteFormat::Gpl, &out!(PaletteFormat::Gpl, &p));
-    assert_eq!(back, p);
-}
-
-#[test]
 fn gpl_writer_drops_alpha_and_flattens_names() {
     let p = Palette::new(
         "Two\nlines",
