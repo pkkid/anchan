@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{
     Button, ButtonLayout, HeaderBar, Icon, Segmented, WindowButton, headerbar, menu as kit_menu,
+    window,
 };
 
 use crate::dispatch::{Cx, Run, Ticket};
@@ -136,7 +137,8 @@ pub fn show(
     if state.on_top && !drawn_before {
         set_on_top(ui, state, true);
     }
-    ui.painter().rect_filled(rect, 0.0, t.colors.window_bg);
+    let rounded = window::is_rounded(ui.ctx());
+    window::background(ui.painter(), rect, &t, t.colors.window_bg, rounded);
     let header_h = headerbar::metrics(&t).height;
     let body = Rect::from_min_max(rect.min + Vec2::new(0.0, header_h), rect.max);
     // The whole window, header included, takes the right-click for the context menu;
@@ -159,6 +161,7 @@ pub fn show(
     let mut tab = shown;
     let out = HeaderBar::new(&t, title)
         .button_layout(layout.clone())
+        .top_radius(window::radius(&t, rounded))
         .show(
             &mut header,
             |ui| {
@@ -186,6 +189,8 @@ pub fn show(
         _ => adjust::show(&mut inner, cx, state),
     }
     let _ = kit_menu::context(&t, &background, |m| menu::context(m, cx, state));
+    // Fixed size: an outline, and no resize edges.
+    window::border(ui.painter(), rect, &t, rounded);
     out.window
 }
 

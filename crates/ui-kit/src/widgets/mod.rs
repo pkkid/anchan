@@ -16,6 +16,7 @@
 //! - [`prefs`]: the preferences dialog, groups and rows (switch, spin, combo, slider and color
 //!   button rows).
 //! - [`color_button`]: the color button with its palette and hex popover.
+//! - [`window`]: the top-level window's rounded shape, outline and resize edges.
 
 pub mod button;
 pub mod card;
@@ -32,6 +33,7 @@ pub mod slider;
 pub mod swatch;
 pub mod switch;
 pub mod toast;
+pub mod window;
 
 pub use button::{Button, ButtonKind, Icon};
 pub use card::{Card, Row, Trailing};

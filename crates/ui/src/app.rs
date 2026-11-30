@@ -469,13 +469,13 @@ impl ShadeApp {
                 .with_inner_size(MAIN_SIZE)
                 .with_min_inner_size([360.0, 400.0])
                 .with_resizable(true)
-                .with_transparent(false),
+                .with_transparent(true),
             Window::Mini => ViewportBuilder::default()
                 .with_title("Pick")
                 .with_inner_size(mini::SIZE)
                 .with_min_inner_size(mini::SIZE)
                 .with_resizable(false)
-                .with_transparent(false),
+                .with_transparent(true),
             Window::Ruler => ruler::viewport(&self.session, APP_ID),
             Window::Loupe => ViewportBuilder::default()
                 .with_title("Pick color")
@@ -566,6 +566,9 @@ impl ShadeApp {
         if out.toggle_maximize {
             toggle_maximized(ctx);
         }
+        if let Some(dir) = out.resize {
+            ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir));
+        }
         if screen.take_close() {
             self.main = None;
         }
@@ -648,8 +651,8 @@ impl Reshape {
 }
 
 impl eframe::App for ShadeApp {
-    /// Transparent, for the ruler's translucent surface. The other windows are opaque and
-    /// paint their whole area.
+    /// Transparent, for the ruler's translucent surface and the rounded corners of the main
+    /// window and the mini picker. The loupe paints its whole area.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         ruler::CLEAR.to_normalized_gamma_f32()
     }
