@@ -92,6 +92,46 @@ the change is reviewed as an image diff in the PR:
 SHADE_UPDATE_FINGERPRINTS=1 cargo test -p shade-render
 ```
 
+### Headless runs
+
+Agents and tests stay off the live desktop (AGENTS.md rule 13). Most UI work never needs a
+real window: the `ui-kit` harness above covers it. When the real app, a real Wayland client or
+a real screenshot is needed, run it in a private GNOME session with `scripts/headless-run.sh`:
+
+```sh
+scripts/headless-run.sh --size 1280x800 --wait 3 --shot /tmp/shade-shot.png -- cargo run -p shade
+```
+
+It needs `dbus-run-session`, `mutter`, `pipewire`, `wireplumber`, `gst-launch-1.0` (with the
+PipeWire plugin) and `python3-gobject`, all part of a Fedora GNOME install. Under a fresh
+temporary `XDG_RUNTIME_DIR` it:
+
+1. starts a private session bus with `dbus-run-session`, after removing `WAYLAND_DISPLAY`,
+   `WAYLAND_SOCKET`, `DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and the PipeWire overrides, and points the XDG config, data, state and cache
+   dirs at the same temporary folder (GSettings use the memory backend);
+2. starts a private `pipewire` and `wireplumber`, then
+   `mutter --headless --wayland --no-x11 --virtual-monitor WxH --wayland-display shade-headless-<pid>`;
+3. runs the command in its own process group with `WAYLAND_DISPLAY` set to that compositor;
+4. after `--wait` seconds, with `--shot`, records the virtual monitor through mutter's
+   `org.gnome.Mutter.ScreenCast` D-Bus API and saves one frame as a PNG with `gst-launch-1.0`;
+5. stops the command's process group, mutter, WirePlumber and PipeWire (SIGTERM, then
+   SIGKILL after two seconds), ends the bus and deletes the temporary folder. Stopping the
+   script itself (Ctrl-C, `timeout`) tears the whole session down the same way.
+
+The exit status is the command's own when it exits before `--wait` is up, so a failed build
+or a missing binary is not reported as a pass. A command still running at that point is the
+expected case and gives 0.
+
+Nothing it starts can reach the live session: it has no address for the live compositor or
+bus, and portals or other services the app wakes are activated on the private bus. Portals
+that need GNOME Shell (Screenshot, the color picker, file dialogs) do not work there; test
+those through the `platform-linux` fakes and list them as manual checks in the PR.
+
+The compositor and helper logs go to `log` in the temporary runtime dir and are printed if
+mutter or the screen cast fails to start. To do the same by hand, run the steps above in one
+shell under `dbus-run-session`, and give the Wayland display a name of your own (never
+`wayland-0`) so it cannot collide with the desktop or with another agent's run.
+
 ### The local gate
 
 `cargo xtask ci` is the gate. Run it on this machine before every push (see architecture.md
