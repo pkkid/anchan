@@ -323,7 +323,21 @@ fn cropping_shows_apply_and_reset_in_the_osd() {
         240.0,
         "the stage shows the cropped render"
     );
-    assert!(ui.has("Apply") && ui.has("Reset"));
+    // Each OSD icon button is still found by its accessible name (the tooltip).
+    for label in [
+        "Zoom out",
+        "Fit",
+        "Actual size",
+        "Zoom in",
+        "Undo",
+        "Redo",
+        "Delete selection",
+        "Crop the whole export",
+        "Apply",
+        "Reset",
+    ] {
+        assert!(ui.has(label), "the OSD has {label:?}");
+    }
     let image = ui.render().unwrap();
     assert_snapshot!("snap-stage-crop", &image);
 

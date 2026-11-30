@@ -17,8 +17,8 @@
 use std::cell::RefCell;
 
 use egui::{
-    Align, Align2, Area, CornerRadius, FontId, Frame, Id, Layout, Order, Pos2, Rect, Response,
-    Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align, Area, CornerRadius, Frame, Id, Layout, Order, Pos2, Rect, Response, Role, ScrollArea,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use serde_json::json;
 use shade_engine::Tool;
@@ -335,13 +335,7 @@ fn rail_button(ui: &mut Ui, t: &Tokens, item: &RailItem, rect: Rect) -> Response
         }
         c.fg
     };
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        item.glyph,
-        FontId::proportional(t.type_scale.body),
-        fg,
-    );
+    item.icon.paint(painter, rect, fg);
     let name = item.name;
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, item.active, name));
     let tip = match item.key {

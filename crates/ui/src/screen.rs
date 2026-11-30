@@ -7,6 +7,7 @@
 
 use egui::Ui;
 use shade_engine::{Context, Tool};
+use shade_ui_kit::widgets::Icon;
 
 use crate::dispatch::Cx;
 
@@ -15,8 +16,8 @@ use crate::dispatch::Cx;
 pub struct RailItem {
     /// The accessible name and tooltip ("Palettes").
     pub name: &'static str,
-    /// What the button shows: a short glyph until the icon set has the tool icons.
-    pub glyph: &'static str,
+    /// What the button shows.
+    pub icon: Icon,
     /// The key shown in the tooltip, if the tool has one.
     pub key: Option<&'static str>,
     /// Drawn with the accent fill.

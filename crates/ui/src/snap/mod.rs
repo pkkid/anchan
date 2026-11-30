@@ -31,7 +31,7 @@ pub mod style;
 use egui::Ui;
 use serde_json::{Value, json};
 use shade_engine::{Context, Tool};
-use shade_ui_kit::widgets::Button;
+use shade_ui_kit::widgets::{Button, Icon};
 
 use crate::dispatch::{Cx, Run, Ticket};
 use crate::screen::{RailItem, Screen};
@@ -39,7 +39,7 @@ use crate::screen::{RailItem, Screen};
 /// The inspector tabs of the editor, in order. The start screen has none.
 pub const TABS: &[&str] = &["Style", "Frame", "Layers"];
 
-/// One tool of the rail: its `snap.tool` value, name, glyph and key.
+/// One tool of the rail: its `snap.tool` value, name, icon and key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RailTool {
     /// The `snap.tool.set` value.
@@ -48,6 +48,8 @@ pub struct RailTool {
     pub name: &'static str,
     /// The key that picks it while the canvas has focus (docs/ux-guidelines.md §6).
     pub key: &'static str,
+    /// The rail button's icon, also the Layers tile of its annotations.
+    pub icon: Icon,
 }
 
 /// The rail's tools, top to bottom. The utility tools (crop, eyedropper) follow a separator.
@@ -56,61 +58,73 @@ pub const RAIL: [RailTool; 12] = [
         id: "select",
         name: "Select",
         key: "V",
+        icon: Icon::Select,
     },
     RailTool {
         id: "pen",
         name: "Pen",
         key: "P",
+        icon: Icon::Pen,
     },
     RailTool {
         id: "highlighter",
         name: "Highlighter",
         key: "H",
+        icon: Icon::Highlighter,
     },
     RailTool {
         id: "line",
         name: "Line",
         key: "L",
+        icon: Icon::Line,
     },
     RailTool {
         id: "arrow",
         name: "Arrow",
         key: "A",
+        icon: Icon::Arrow,
     },
     RailTool {
         id: "rect",
         name: "Rectangle",
         key: "R",
+        icon: Icon::Rectangle,
     },
     RailTool {
         id: "oval",
         name: "Oval",
         key: "O",
+        icon: Icon::Oval,
     },
     RailTool {
         id: "text",
         name: "Text",
         key: "T",
+        icon: Icon::Text,
     },
     RailTool {
         id: "number",
         name: "Number",
         key: "N",
+        icon: Icon::Number,
     },
     RailTool {
         id: "hide",
         name: "Hide",
         key: "B",
+        icon: Icon::Hide,
     },
     RailTool {
         id: "crop",
         name: "Crop",
         key: "C",
+        icon: Icon::Crop,
     },
     RailTool {
         id: "eyedropper",
         name: "Eyedropper",
         key: "I",
+        icon: Icon::Eyedropper,
     },
 ];
 
@@ -252,7 +266,7 @@ impl Screen for SnapScreen {
         RAIL.iter()
             .map(|tool| RailItem {
                 name: tool.name,
-                glyph: tool.key,
+                icon: tool.icon,
                 key: Some(tool.key),
                 active: tool.id == active,
                 separator_before: tool.id == FIRST_UTILITY,

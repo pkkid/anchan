@@ -13,7 +13,7 @@ use egui::{
 };
 use serde_json::{Value, json};
 use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::Button;
+use shade_ui_kit::widgets::{Button, Icon};
 
 use super::RAIL;
 use super::style::kind;
@@ -33,8 +33,8 @@ pub struct Layer {
     pub title: String,
     /// The summary under it: "Curved · 5 px", "Strength 12".
     pub subtitle: String,
-    /// The glyph in its icon tile (the tool's key on the rail).
-    pub glyph: &'static str,
+    /// The icon in its tile (the tool's icon on the rail), if the kind has a tool.
+    pub icon: Option<Icon>,
 }
 
 impl Layer {
@@ -65,13 +65,13 @@ pub fn layers(state: &Value) -> Vec<Layer> {
                 step += 1;
             }
             let (title, subtitle) = describe(&kind_id, &shape, step);
-            let glyph = RAIL.iter().find(|t| t.id == kind_id).map_or("?", |t| t.key);
+            let icon = RAIL.iter().find(|t| t.id == kind_id).map(|t| t.icon);
             Layer {
                 id: a.get("id").cloned().unwrap_or_default(),
                 kind: kind_id,
                 title,
                 subtitle,
-                glyph,
+                icon,
             }
         })
         .collect();
@@ -343,7 +343,7 @@ fn row(ui: &mut Ui, t: &Tokens, layer: &Layer, selected: bool, moving: bool) -> 
         Pos2::new(rect.min.x + 44.0, rect.center().y),
         Vec2::splat(32.0),
     );
-    tile_icon(ui, t, tile, layer.glyph);
+    tile_icon(ui, t, tile, layer.icon);
     let text_x = tile.max.x + 12.0;
     let painter = ui.painter();
     // One line, cut with an ellipsis before the visibility mark.
@@ -379,7 +379,7 @@ fn screenshot_row(ui: &mut Ui, t: &Tokens, size: &str) {
         Pos2::new(rect.min.x + 44.0, rect.center().y),
         Vec2::splat(32.0),
     );
-    tile_icon(ui, t, tile, "");
+    tile_icon(ui, t, tile, None);
     // A small picture: a frame with a mountain.
     let painter = ui.painter();
     let pic = tile.shrink(9.0);
@@ -440,18 +440,12 @@ fn grip(ui: &Ui, t: &Tokens, at: Pos2) {
     }
 }
 
-/// The rounded icon tile with a glyph.
-fn tile_icon(ui: &Ui, t: &Tokens, tile: Rect, glyph: &str) {
+/// The rounded icon tile, with an icon.
+fn tile_icon(ui: &Ui, t: &Tokens, tile: Rect, icon: Option<Icon>) {
     let painter = ui.painter();
     painter.rect_filled(tile, CornerRadius::same(t.radii.button), t.colors.card_bg);
-    if !glyph.is_empty() {
-        painter.text(
-            tile.center(),
-            Align2::CENTER_CENTER,
-            glyph,
-            FontId::proportional(t.type_scale.body),
-            t.colors.fg,
-        );
+    if let Some(icon) = icon {
+        icon.paint(painter, tile, t.colors.fg);
     }
 }
 

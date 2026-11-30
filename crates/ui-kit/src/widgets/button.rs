@@ -3,8 +3,8 @@
 //! there is no way to build one without a name.
 
 use egui::{
-    Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
-    StrokeKind, TextStyle, Ui, Vec2, Widget, WidgetInfo,
+    Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Response, Role, Sense,
+    Shape, Stroke, StrokeKind, TextStyle, Ui, Vec2, Widget, WidgetInfo,
 };
 
 use super::{enabled_color, flat_overlay, focus_ring, on_fill};
@@ -13,7 +13,9 @@ use crate::Tokens;
 /// Icons are drawn in a 16 px box.
 pub const ICON_SIZE: f32 = 16.0;
 
-/// The symbolic icons the chrome draws itself, as strokes in the current text color.
+/// The symbolic icons. The window and menu chrome (`Close` to `Copy`) is drawn as strokes; the
+/// tool, layer and OSD icons come from the bundled Material Symbols Rounded subset
+/// ([`crate::fonts::ICONS`]). Both draw in the current text color in a 16 px box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Close,
@@ -25,11 +27,59 @@ pub enum Icon {
     Check,
     Plus,
     Copy,
+    /// The select tool (`arrow_selector_tool`).
+    Select,
+    /// The pen tool (`stylus`).
+    Pen,
+    /// The highlighter tool (`ink_highlighter`).
+    Highlighter,
+    /// The line tool (`pen_size_2`).
+    Line,
+    /// The arrow tool (`north_east`).
+    Arrow,
+    /// The rectangle tool (`rectangle`).
+    Rectangle,
+    /// The oval tool (`circle`).
+    Oval,
+    /// The text tool (`title`).
+    Text,
+    /// The number badge tool (`counter_1`).
+    Number,
+    /// The hide (blur and pixelate) tool (`blur_on`).
+    Hide,
+    /// The crop tool (`crop`).
+    Crop,
+    /// The eyedropper tool (`colorize`).
+    Eyedropper,
+    /// Undo (`undo`).
+    Undo,
+    /// Redo (`redo`).
+    Redo,
+    /// Delete (`delete`).
+    Delete,
+    /// Zoom in (`zoom_in`).
+    ZoomIn,
+    /// Zoom out (`zoom_out`).
+    ZoomOut,
+    /// Zoom to fit (`fit_screen`).
+    ZoomFit,
+    /// Zoom to actual size, 1:1 (`photo_size_select_actual`).
+    ZoomActual,
+    /// Crop the whole export rather than the screenshot (`crop_free`).
+    CropExport,
+    /// Apply a pending change, such as a crop (`check`).
+    Apply,
+    /// Reset a pending change (`restart_alt`).
+    Reset,
+    /// The color editor view (`tune`).
+    Adjust,
+    /// The palettes view (`palette`).
+    Palettes,
 }
 
 impl Icon {
     /// Every icon, for galleries and tests.
-    pub const ALL: [Icon; 9] = [
+    pub const ALL: [Icon; 33] = [
         Icon::Close,
         Icon::Minimize,
         Icon::Maximize,
@@ -39,10 +89,86 @@ impl Icon {
         Icon::Check,
         Icon::Plus,
         Icon::Copy,
+        Icon::Select,
+        Icon::Pen,
+        Icon::Highlighter,
+        Icon::Line,
+        Icon::Arrow,
+        Icon::Rectangle,
+        Icon::Oval,
+        Icon::Text,
+        Icon::Number,
+        Icon::Hide,
+        Icon::Crop,
+        Icon::Eyedropper,
+        Icon::Undo,
+        Icon::Redo,
+        Icon::Delete,
+        Icon::ZoomIn,
+        Icon::ZoomOut,
+        Icon::ZoomFit,
+        Icon::ZoomActual,
+        Icon::CropExport,
+        Icon::Apply,
+        Icon::Reset,
+        Icon::Adjust,
+        Icon::Palettes,
     ];
+
+    /// The Material Symbols code point of a font icon, or `None` for a stroked one. Each is
+    /// listed in `assets/icons/icons.txt`, which `scripts/icon-subset.py` reads.
+    pub fn symbol(self) -> Option<char> {
+        Some(match self {
+            Icon::Close
+            | Icon::Minimize
+            | Icon::Maximize
+            | Icon::Menu
+            | Icon::ChevronRight
+            | Icon::ChevronDown
+            | Icon::Check
+            | Icon::Plus
+            | Icon::Copy => return None,
+            Icon::Select => '\u{f82f}',
+            Icon::Pen => '\u{f604}',
+            Icon::Highlighter => '\u{e6d1}',
+            Icon::Line => '\u{f754}',
+            Icon::Arrow => '\u{f1e1}',
+            Icon::Rectangle => '\u{eb54}',
+            Icon::Oval => '\u{ef4a}',
+            Icon::Text => '\u{e264}',
+            Icon::Number => '\u{f784}',
+            Icon::Hide => '\u{e3a5}',
+            Icon::Crop => '\u{e3be}',
+            Icon::Eyedropper => '\u{e3b8}',
+            Icon::Undo => '\u{e166}',
+            Icon::Redo => '\u{e15a}',
+            Icon::Delete => '\u{e92e}',
+            Icon::ZoomIn => '\u{e8ff}',
+            Icon::ZoomOut => '\u{e900}',
+            Icon::ZoomFit => '\u{ea10}',
+            Icon::ZoomActual => '\u{e693}',
+            Icon::CropExport => '\u{e3c2}',
+            Icon::Apply => '\u{e668}',
+            Icon::Reset => '\u{f053}',
+            Icon::Adjust => '\u{e429}',
+            Icon::Palettes => '\u{e40a}',
+        })
+    }
 
     /// Draws the icon centered in `rect` in `color`.
     pub fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
+        if let Some(symbol) = self.symbol() {
+            // The symbols sit centered in their em square, which is the row's middle, so a
+            // centered 16 px row is the 16 px icon box.
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                symbol,
+                FontId::new(ICON_SIZE, FontFamily::Name(crate::fonts::ICONS.into())),
+                color,
+            );
+            return;
+        }
         let r = Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE));
         let p = |x: f32, y: f32| r.min + Vec2::new(x, y) * (r.width() / ICON_SIZE);
         let stroke = Stroke::new(1.5, color);
@@ -90,6 +216,8 @@ impl Icon {
                 );
                 line(vec![p(10.0, 3.0), p(3.0, 3.0), p(3.0, 10.0)]);
             }
+            // Drawn from the font above.
+            _ => {}
         }
     }
 }

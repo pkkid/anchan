@@ -156,6 +156,7 @@ mockups:
 | Card of rows | Adwaita-style boxed list. Title left, optional subtitle, trailing switch, value, button or chevron. |
 | Popover menu | Items are 32 px tall, with accelerators right-aligned and dim. Radio and check marks are in a leading column, and submenus get a trailing chevron. Format menus show live values as item labels. |
 | OSD pill | Floating, rounded 14, icon buttons in groups with thin separators. |
+| Icons | 16 px, in the current text color. Tool, layer, OSD and view icons come from Google's Material Symbols Rounded (weight 400, fill 0, optical size 20), bundled as a small subset; the window and menu chrome (close, minimize, maximize, menu, chevrons, check, plus, copy) is drawn as strokes. Pick each icon by meaning, never a letter or a Unicode stand-in. |
 | Value pill | Dark translucent capsule for readouts over content: loupe value, ruler readout, multi-pick bar, hint bar. |
 | Hint bar | Bottom-center pill listing keys as small key caps followed by dim verbs. Shown in full-screen modes (loupe, crop, measure). |
 | Handles | Selection: dashed accent outline, 10 px white round handles with an accent ring, plus a filled accent handle for bend or special points. |
