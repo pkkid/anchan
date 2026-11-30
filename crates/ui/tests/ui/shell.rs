@@ -46,7 +46,7 @@ fn wide_layout_has_every_slot_and_narrow_hides_the_inspector() {
         "Adjust",
         "Formats",
         "Color value",
-        "Palette tray",
+        "Add current color",
         "Editor",
         "Palettes",
     ] {
@@ -58,7 +58,7 @@ fn wide_layout_has_every_slot_and_narrow_hides_the_inspector() {
     let mut ui = harness(&app, Scheme::Dark, NARROW);
     assert!(!ui.has("Color value"));
     assert!(
-        ui.has("Active palette"),
+        ui.has("No palettes") && !ui.has("Add current color"),
         "the narrow tray shows the active palette only"
     );
     ui.click("Inspector").unwrap();
@@ -134,7 +134,7 @@ fn keys_reach_the_command_of_the_focused_context() {
 
     // With the palettes library on the stage, Ctrl+Z belongs to palette.undo.
     ui.click("Palettes").unwrap();
-    assert!(ui.has("Palettes library"));
+    assert!(ui.has("Search palettes"));
     ui.press_key(Modifiers::CTRL, Key::Z).unwrap();
     assert!(sent(&app, "palette.undo", None));
 

@@ -67,7 +67,7 @@ pub trait Screen {
 
     /// The palette tray. `compact` is the narrow layout: the active palette only.
     fn tray(&mut self, ui: &mut Ui, cx: &mut Cx, compact: bool) {
-        crate::palette_tray::show(ui, cx, compact);
+        crate::palette_tray::show(ui, cx, compact, self.tool());
     }
 }
 

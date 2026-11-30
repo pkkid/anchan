@@ -7,6 +7,9 @@
 //! once: the UI shows a busy state for at least one frame, then [`Dispatcher::pump`] runs them,
 //! and the caller collects the result with [`Cx::finished`].
 //!
+//! A toast can carry an Undo button ([`Cx::toast_undo`]): clicking it queues the undo command
+//! it names, and the next [`Dispatcher::pump`] runs it.
+//!
 //! The queue is the seam for a background worker. Today the queued command runs on the UI
 //! thread at the start of the next frame, because `Session` is not `Send` (its undo steps are
 //! `Box<dyn Change>` without a `Send` bound). Once it is, `pump` hands the job to a worker and
@@ -72,6 +75,10 @@ pub struct Dispatcher {
     finished: HashMap<Ticket, Result<Value, CmdError>>,
     finished_order: VecDeque<Ticket>,
     sent: VecDeque<(String, Value)>,
+    /// The undo command and title of each toast that shows an Undo button, by toast id.
+    undo_toasts: HashMap<u64, (String, String)>,
+    /// Undo commands clicked in a toast, run by the next [`Dispatcher::pump`].
+    pending_undo: VecDeque<String>,
 }
 
 impl Dispatcher {
@@ -91,6 +98,16 @@ impl Dispatcher {
 
     /// Runs `id` with `params`, or queues it when it [may block](Self::may_block).
     pub fn run(&mut self, session: &mut Session, id: &str, params: Value) -> Run {
+        self.run_with(session, id, params, false)
+    }
+
+    /// Like [`Self::run`], but a `needs_confirm` failure shows no toast: the caller asks the
+    /// user and runs the command again with `confirm`.
+    pub fn run_asking(&mut self, session: &mut Session, id: &str, params: Value) -> Run {
+        self.run_with(session, id, params, true)
+    }
+
+    fn run_with(&mut self, session: &mut Session, id: &str, params: Value, asking: bool) -> Run {
         self.note_sent(id, &params);
         if Dispatcher::may_block(session, id) {
             let ticket = Ticket(self.next_ticket);
@@ -108,10 +125,19 @@ impl Dispatcher {
             });
             return Run::Started(ticket);
         }
+        if session
+            .registry()
+            .get(id)
+            .is_some_and(|s| s.effect != Effect::Query)
+        {
+            self.expire_undo(id);
+        }
         match session.execute(id, params) {
             Ok(v) => Run::Done(v),
             Err(e) => {
-                self.report(&e);
+                if !(asking && e.code == ErrorCode::NeedsConfirm) {
+                    self.report(&e);
+                }
                 Run::Failed(e)
             }
         }
@@ -136,6 +162,9 @@ impl Dispatcher {
     /// Runs the queued command whose busy state has been shown. Call once per frame, before
     /// drawing. Returns true while commands are still queued (keep repainting).
     pub fn pump(&mut self, session: &mut Session) -> bool {
+        while let Some(id) = self.pending_undo.pop_front() {
+            let _ = self.run(session, &id, Value::Object(serde_json::Map::new()));
+        }
         if let Some(job) = self.queue.front_mut() {
             if !job.shown {
                 job.shown = true;
@@ -175,14 +204,59 @@ impl Dispatcher {
         self.toasts.push(Toast::new(id, message));
     }
 
+    /// Shows a message as a toast with an Undo button that runs `undo` (with `{}`), for an
+    /// action that changed data.
+    pub fn toast_undo(&mut self, message: impl Into<String>, undo: &str) {
+        let id = self.next_toast;
+        self.next_toast += 1;
+        let message = message.into();
+        self.undo_toasts
+            .insert(id, (undo.to_string(), message.clone()));
+        self.toasts.push(Toast::new(id, message).with_undo());
+    }
+
+    /// Takes the Undo button off toasts whose undo command shares `id`'s group (`palette.` for
+    /// `palette.undo`): another change in that group, an undo included, means the toast's
+    /// action is no longer the one its undo would reverse.
+    fn expire_undo(&mut self, id: &str) {
+        let group = |cmd: &str| cmd.split_once('.').map(|(g, _)| g.to_string());
+        let Some(changed) = group(id) else {
+            return;
+        };
+        let stale: Vec<u64> = self
+            .undo_toasts
+            .iter()
+            .filter(|(_, (undo, _))| group(undo).as_ref() == Some(&changed))
+            .map(|(toast, _)| *toast)
+            .collect();
+        for toast in stale {
+            if let Some((_, title)) = self.undo_toasts.remove(&toast) {
+                self.toasts.push(Toast::new(toast, title));
+            }
+        }
+    }
+
     /// The toast queue.
     pub fn toasts(&self) -> &Toasts {
         &self.toasts
     }
 
     /// Shows the current toast over `ui`'s window.
+    /// An Undo click queues the toast's undo command for the next [`Self::pump`].
     pub fn show_toasts(&mut self, tokens: &Tokens, ui: &egui::Ui) -> Option<ToastEvent> {
-        self.toasts.show(tokens, ui)
+        let event = self.toasts.show(tokens, ui);
+        match event {
+            Some(ToastEvent::Undo(id)) => {
+                if let Some((undo, _)) = self.undo_toasts.remove(&id) {
+                    self.pending_undo.push_back(undo);
+                }
+            }
+            Some(ToastEvent::Dismissed(id)) => {
+                self.undo_toasts.remove(&id);
+            }
+            None => {}
+        }
+        event
     }
 
     /// The last commands sent, oldest first, with their params (tests and debugging).
@@ -235,6 +309,12 @@ impl<'a> Cx<'a> {
         self.dispatch.run(self.session, id, params)
     }
 
+    /// Runs a command that may answer `needs_confirm` without toasting it; see
+    /// [`Dispatcher::run_asking`].
+    pub fn run_asking(&mut self, id: &str, params: Value) -> Run {
+        self.dispatch.run_asking(self.session, id, params)
+    }
+
     /// Runs a `Query` command for data to show; see [`Dispatcher::query`].
     pub fn query(&mut self, id: &str, params: Value) -> Result<Value, CmdError> {
         self.dispatch.query(self.session, id, params)
@@ -253,5 +333,10 @@ impl<'a> Cx<'a> {
     /// Shows a message as a toast.
     pub fn toast(&mut self, message: impl Into<String>) {
         self.dispatch.toast(message);
+    }
+
+    /// Shows a toast with an Undo button that runs `undo`; see [`Dispatcher::toast_undo`].
+    pub fn toast_undo(&mut self, message: impl Into<String>, undo: &str) {
+        self.dispatch.toast_undo(message, undo);
     }
 }
