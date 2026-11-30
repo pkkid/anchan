@@ -4,9 +4,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use shade_control::{Client, ControlInstance, MAX_LINE_BYTES, Server, TokenFile, token};
+use shade_control::{Client, MAX_LINE_BYTES, Server, TokenFile, token};
 use shade_fs::testing::TempDir;
-use shade_platform::{Instance, Role};
 
 use super::{Primary, code, local, parse};
 
@@ -205,11 +204,11 @@ fn dropping_the_server_waits_for_an_answer_already_in_flight() {
     let incoming = requests.recv_timeout(Duration::from_secs(10)).unwrap();
     // The primary hands the answer back, but the connection thread is slow to write it.
     let late = Duration::from_millis(300);
+    let started = Instant::now();
     let replier = thread::spawn(move || {
         thread::sleep(late);
         incoming.reply(json!({"ok": true, "result": {"late": true}}).to_string());
     });
-    let started = Instant::now();
     drop(server);
     assert!(
         started.elapsed() >= late,
@@ -218,27 +217,4 @@ fn dropping_the_server_waits_for_an_answer_already_in_flight() {
     replier.join().unwrap();
     let answer = client.join().unwrap().unwrap();
     assert_eq!(parse(&answer)["result"]["late"], true, "{answer}");
-}
-
-#[test]
-fn a_primary_that_stops_does_not_wait_on_requests_it_never_took() {
-    let dir = TempDir::new("M2.19-fix-untaken").unwrap();
-    let mut instance = ControlInstance::new(dir.path());
-    assert_eq!(instance.acquire().unwrap(), Role::Primary);
-    let data_dir = dir.path().to_owned();
-    let client = thread::spawn(move || {
-        Client::connect(&data_dir)
-            .unwrap()
-            .request("app.version", &json!({}))
-    });
-    // Let the request reach the queue, then stop without taking it.
-    thread::sleep(Duration::from_millis(200));
-    let started = Instant::now();
-    drop(instance);
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "drop waited on it"
-    );
-    let answer = client.join().unwrap().unwrap();
-    assert_eq!(code(&answer).as_deref(), Some("io"), "{answer}");
 }

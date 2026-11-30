@@ -33,7 +33,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A running control server. Dropping it stops accepting connections and waits (up to a few
-/// seconds) for every request line already read to get its answer line written, so a primary
+/// seconds) for every request a connection has registered (right after reading its line, and
+/// before handing it to the primary) to get its answer line written, so a primary
 /// that exits right after answering, as the headless one does after `pick.loupe.commit` or
 /// `app.quit`, still delivers that answer. Connections end at their next request, which then
 /// fails with `io`.
@@ -144,6 +145,16 @@ impl Server {
     /// The token request lines must carry.
     pub fn token(&self) -> &str {
         &self.token
+    }
+
+    /// Requests read and not yet answered on their socket.
+    #[cfg(test)]
+    pub(crate) fn in_flight(&self) -> usize {
+        *self
+            .in_flight
+            .count
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
