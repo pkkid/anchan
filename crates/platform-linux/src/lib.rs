@@ -1,8 +1,13 @@
 //! Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
-#![forbid(unsafe_code)]
+//!
+//! Unsafe code is denied, not forbidden: [`effects`] reads a window's borrowed Wayland display
+//! and surface handles, in two scoped `allow`s with their SAFETY notes.
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 pub mod clipboard;
+#[cfg(target_os = "linux")]
+pub mod effects;
 #[cfg(unix)]
 pub mod file_chooser;
 #[cfg(unix)]
@@ -21,6 +26,8 @@ pub mod settings;
 pub use clipboard::{LinuxClipboard, Offer, Selection};
 #[cfg(unix)]
 pub use clipboard::{X11Clipboard, X11Selection};
+#[cfg(target_os = "linux")]
+pub use effects::WaylandEffects;
 #[cfg(unix)]
 pub use file_chooser::{
     DesktopFileChooser, FileChooserBackend, FileChooserCall, LinuxFileChooser, PortalFileChooser,
@@ -42,11 +49,16 @@ use shade_platform::{Fixture, Platform, Services};
 
 /// The Linux [`Platform`]: the Screenshot, PickColor, Settings and FileChooser portals, the
 /// X11 clipboard, the launcher (`/bin/sh` and the OpenURI portal) and single instance over
-/// D-Bus, with [`Fixture`] services for what is not built yet (shortcuts, tray, notifier).
+/// D-Bus, window effects over Wayland ([`WaylandEffects`], on Linux), with [`Fixture`]
+/// services for what is not built yet (shortcuts, tray, notifier).
 /// Nothing touches the desktop until a service is called. Off Unix (only built there, never
 /// run) every service is a fixture.
 pub fn platform() -> Platform {
     let fixture = Fixture::new();
+    #[cfg(target_os = "linux")]
+    let effects: Box<dyn shade_platform::WindowEffects> = Box::new(WaylandEffects::new());
+    #[cfg(not(target_os = "linux"))]
+    let effects: Box<dyn shade_platform::WindowEffects> = Box::new(fixture.clone());
     #[cfg(unix)]
     let launcher: Box<dyn shade_platform::Launcher> = Box::new(LinuxLauncher::default());
     #[cfg(not(unix))]
@@ -75,5 +87,7 @@ pub fn platform() -> Platform {
         tray: Box::new(fixture.clone()),
         notifier: Box::new(fixture),
     };
-    Platform::new("linux", services).with_launcher(launcher)
+    Platform::new("linux", services)
+        .with_launcher(launcher)
+        .with_effects(effects)
 }

@@ -1,13 +1,13 @@
 # shade-platform
 
 Platform traits (screen, color sampler, clipboard, shortcuts, tray, notifier, appearance, file
-chooser, single instance, launcher) and the Fixture backend. The engine reaches the desktop only through this crate; real backends live in the
+chooser, single instance, launcher, window effects) and the Fixture backend. The engine reaches the desktop only through this crate; real backends live in the
 `platform-*` crates. This crate calls no OS desktop API.
 
 | Module | What it holds |
 |---|---|
-| `traits` | `ScreenSource`, `ColorSampler`, `Clipboard`, `Shortcuts`, `Tray`, `Notifier`, `Appearance`, `FileChooser`, `Instance`, `Launcher` (with the `RUN_TIMEOUT` and `MAX_RUN_OUTPUT` defaults), and the data they pass (`CaptureRequest`, `Screenshot`, `ClipboardData`, `Shortcut`, `TrayMenu`, `Notification`, `ColorScheme`, `FileRequest`, `FileFilter`, `Role`, `InstanceRequest`, `Incoming`). |
-| `platform` | `Platform`, the handle a `Session` holds: one boxed service per trait, built from `Services` (plus `with_launcher`) or from a `Fixture`. |
+| `traits` | `ScreenSource`, `ColorSampler`, `Clipboard`, `Shortcuts`, `Tray`, `Notifier`, `Appearance`, `FileChooser`, `Instance`, `Launcher` (with the `RUN_TIMEOUT` and `MAX_RUN_OUTPUT` defaults), `WindowEffects` and `NativeWindow`, and the data they pass (`RegionRect`, `CaptureRequest`, `Screenshot`, `ClipboardData`, `Shortcut`, `TrayMenu`, `Notification`, `ColorScheme`, `FileRequest`, `FileFilter`, `Role`, `InstanceRequest`, `Incoming`). |
+| `platform` | `Platform`, the handle a `Session` holds: one boxed service per trait, built from `Services` (plus `with_launcher` and `with_effects`) or from a `Fixture`. |
 | `fixture` | `Fixture`, every trait from files and memory, and `Service`, to script failures. |
 | `image` | A re-export of `shade_core::image` (`RgbaImage`, `MAX_PIXELS`), which moved to `shade-core` in M3.1 so the Snap document and the renderer share it. Platform paths such as `shade_platform::RgbaImage` still work. |
 
@@ -30,6 +30,12 @@ chooser, single instance, launcher) and the Fixture backend. The engine reaches 
   command's standard error in the message. `open_with(file)` asks the desktop which app opens
   the file; a dismissed chooser is `cancelled`. `Platform::new` starts with a Fixture launcher
   that runs nothing; a backend sets its own with `Platform::with_launcher`.
+- **`WindowEffects`**: `set_background_blur(window, Some(region) | None)` blurs what is behind
+  the union of `region`'s `RegionRect`s (surface coordinates, logical pixels) of `window`, or
+  drops the blur. `window` is a `NativeWindow` (any `HasWindowHandle + HasDisplayHandle`, such
+  as `eframe::Frame`); the crate re-exports `raw_window_handle`. `unsupported` where the window
+  system or compositor cannot blur. `Platform::new` starts with a Fixture (no blur); a backend
+  sets its own with `Platform::with_effects`.
 
 ## Errors
 
@@ -64,6 +70,8 @@ check what happened, and hands `Platform::fixture(&fx)` to the session.
   (with none set it answers `unsupported`); `commands()` lists each `(cmdline, file)` run and
   `opened()` each file handed to `open_with`, which always succeeds. Script a failed command, a
   timeout or a dismissed chooser with `fail_next(Service::Launcher, code)`.
+- **Window effects**: record every blur request (`blur_requests()`) and answer `unsupported`
+  until `set_blur_supported(true)`; `fail_next(Service::Effects, code)` fails the next one.
 - **Scripted failures**: `fail_next(Service::Screen, ErrorCode::Cancelled)` makes the next call
   to that service fail with that code, once (queue several to fail several calls). This is how
   tests reach the `cancelled` and `permission_denied` paths of capture, pick and file choice.

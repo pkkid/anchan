@@ -40,3 +40,6 @@ pub use view::{Tool, WindowRequest};
 /// on a [`Fixture`] (a scripted screen and an in-memory clipboard) without depending on the
 /// platform crate themselves.
 pub use shade_platform::{ClipboardData, Fixture, Platform};
+/// What [`Session::sync_ruler_blur`] takes and the region of a ruler blur request, so the
+/// frontend and its tests name no platform type themselves.
+pub use shade_platform::{NativeWindow, RegionRect, raw_window_handle};

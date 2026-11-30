@@ -299,6 +299,7 @@ pub static KEYS: &[KeySpec] = &[
     ),
     key("ruler.lock", Kind::Bool, DefaultValue::Bool(false)),
     key("ruler.readout", Kind::Bool, DefaultValue::Bool(true)),
+    key("ruler.blur", Kind::Bool, DefaultValue::Bool(false)),
     key(
         "ruler.position",
         Kind::Point {

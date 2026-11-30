@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use shade_core::{Clock, Error, ErrorCode, ManualClock};
-use shade_platform::Platform;
+use shade_platform::{NativeWindow, Platform};
 
 use crate::config::Config;
 use crate::envelope::Envelope;
@@ -15,7 +15,7 @@ use crate::loupe::Loupe;
 use crate::pick::PickState;
 use crate::preview::{Preview, PreviewCache};
 use crate::registry::Registry;
-use crate::ruler::RulerDrag;
+use crate::ruler::{RulerBlur, RulerDrag, RulerShape};
 use crate::settings::{Settings, SettingsMut};
 use crate::snap::SnapState;
 use crate::spec::{CmdError, Effect, Needs};
@@ -42,6 +42,7 @@ pub struct Session {
     clock: SharedClock,
     outbox: Outbox,
     ruler: RulerDrag,
+    ruler_blur: RulerBlur,
 }
 
 /// The session's clock. Its Debug view names no time, so a session's Debug output only
@@ -78,6 +79,7 @@ impl Session {
             clock: SharedClock(Arc::new(ManualClock::default())),
             outbox: Outbox::default(),
             ruler: RulerDrag::default(),
+            ruler_blur: RulerBlur::default(),
         }
     }
 
@@ -144,6 +146,35 @@ impl Session {
     /// The ruler resize drag in progress. The ruler's state itself is its `ruler.*` settings.
     pub(crate) fn ruler_mut(&mut self) -> &mut RulerDrag {
         &mut self.ruler
+    }
+
+    /// The ruler window's background blur, as last asked of the platform. The UI reads it to
+    /// say when the blur is unavailable.
+    pub fn ruler_blur(&self) -> &RulerBlur {
+        &self.ruler_blur
+    }
+
+    /// Window plumbing for the UI, not a command: asks the platform for the blur `ruler.blur`
+    /// wants behind `window`, which shows the ruler as `shape` (`None`: it shows another
+    /// window, so any blur on it is dropped). It asks only when the region changed, never
+    /// fails, and stops asking once the compositor said it cannot blur
+    /// ([`RulerBlur::unavailable`]). The `ruler.blur` setting itself changes through
+    /// `ruler.blur.set`.
+    pub fn sync_ruler_blur(&mut self, window: &dyn NativeWindow, shape: Option<RulerShape>) {
+        let on = self
+            .settings()
+            .get("ruler.blur")
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        self.ruler_blur.set_hosted(shape.is_some());
+        if let Some(request) = self.ruler_blur.next(on, shape) {
+            let result = self
+                .platform
+                .effects()
+                .set_background_blur(window, request.as_deref());
+            self.ruler_blur.answered(request, &result);
+        }
     }
 
     /// The eyedropper's frozen screen while the loupe is open (`pick.loupe.*`). The UI draws

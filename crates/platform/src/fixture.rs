@@ -13,7 +13,8 @@ use crate::image::{MAX_PIXELS, RgbaImage};
 use crate::traits::{
     Appearance, CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, ColorScheme,
     FileChooser, FileRequest, Incoming, Instance, InstanceRequest, Launcher, Notification,
-    Notifier, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayMenu,
+    Notifier, RegionRect, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayMenu,
+    WindowEffects,
 };
 
 /// The largest fixture file read from disk: enough for a [`MAX_PIXELS`] RGBA PNG stored raw.
@@ -45,6 +46,8 @@ pub enum Service {
     Instance,
     /// [`Launcher`] (run a command and open with).
     Launcher,
+    /// [`WindowEffects`].
+    Effects,
 }
 
 /// A fake desktop. Clones share one state, so a test keeps a clone to script the fixture and
@@ -69,6 +72,9 @@ pub enum Service {
 /// - The launcher runs nothing: `run_command` answers the scripted output
 ///   ([`Fixture::set_command_output`]), or `unsupported` when none is set, and `open_with`
 ///   succeeds. Both record what they were asked ([`Fixture::commands`], [`Fixture::opened`]).
+/// - Window effects record every blur request ([`Fixture::blur_requests`]) and answer
+///   `unsupported`, as a compositor without the protocol does, until
+///   [`Fixture::set_blur_supported`] says otherwise.
 /// - [`Fixture::fail_next`] makes the next call to one service fail with a chosen code, so
 ///   `cancelled` and `permission_denied` paths are testable.
 #[derive(Debug, Clone, Default)]
@@ -98,8 +104,14 @@ struct State {
     command_output: Option<String>,
     commands: Vec<(String, PathBuf)>,
     opened: Vec<PathBuf>,
+    blur_supported: bool,
+    blur_requests: Vec<BlurRequest>,
     failures: Vec<(Service, ErrorCode)>,
 }
+
+/// One [`WindowEffects::set_background_blur`] call a [`Fixture`] saw: the region asked for
+/// (`None` drops the blur). The fixture never reads the window's handles.
+pub type BlurRequest = Option<Vec<RegionRect>>;
 
 impl Fixture {
     /// A fixture with no screen and empty clipboard.
@@ -481,5 +493,37 @@ impl Launcher for Fixture {
         self.scripted(Service::Launcher)?;
         self.lock().opened.push(file.to_path_buf());
         Ok(())
+    }
+}
+
+impl Fixture {
+    /// Whether window effects can blur (a compositor with `ext-background-effect-v1`).
+    pub fn set_blur_supported(&self, supported: bool) {
+        self.lock().blur_supported = supported;
+    }
+
+    /// Every blur request so far, oldest first, whether or not it was supported.
+    pub fn blur_requests(&self) -> Vec<BlurRequest> {
+        self.lock().blur_requests.clone()
+    }
+}
+
+impl WindowEffects for Fixture {
+    fn set_background_blur(
+        &mut self,
+        _window: &dyn crate::traits::NativeWindow,
+        region: Option<&[RegionRect]>,
+    ) -> Result<(), Error> {
+        self.scripted(Service::Effects)?;
+        let mut s = self.lock();
+        s.blur_requests.push(region.map(<[RegionRect]>::to_vec));
+        if s.blur_supported {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorCode::Unsupported,
+                "this compositor cannot blur behind windows",
+            ))
+        }
     }
 }
