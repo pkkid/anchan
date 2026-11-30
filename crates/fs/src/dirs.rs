@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use shade_core::app::{APP_ID, APP_NAME, BIN_NAME};
 use shade_core::{Error, ErrorCode, Result};
@@ -13,6 +14,12 @@ pub const DATA_DIR_ENV: &str = "SHADE_DATA_DIR";
 
 /// Overrides the config dir when set to an absolute path. For tests and portable installs.
 pub const CONFIG_DIR_ENV: &str = "SHADE_CONFIG_DIR";
+
+/// Overrides the Pictures dir when set to an absolute path. For tests and portable installs.
+pub const PICTURES_DIR_ENV: &str = "SHADE_PICTURES_DIR";
+
+/// The folder inside the Pictures dir that Snap saves into.
+pub const SCREENSHOTS_FOLDER: &str = "Screenshots";
 
 /// The config file's name, the same on every platform.
 pub const CONFIG_FILE: &str = "shade.json";
@@ -29,10 +36,16 @@ pub const CONFIG_FILE: &str = "shade.json";
 /// | Windows | `%APPDATA%\Shade\data` | `%APPDATA%\Shade\config` |
 ///
 /// `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` win over all of these.
+///
+/// The user's Pictures dir, where Snap saves, is found by [`AppDirs::from_env`] too:
+/// `XDG_PICTURES_DIR` from `user-dirs.dirs` on Linux (else `~/Pictures`), `~/Pictures` on
+/// macOS and `%USERPROFILE%\Pictures` on Windows; `SHADE_PICTURES_DIR` wins. [`AppDirs::new`]
+/// has none until [`AppDirs::with_pictures_dir`] sets one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppDirs {
     data: PathBuf,
     config: PathBuf,
+    pictures: Option<PathBuf>,
 }
 
 /// Which platform's rules to follow. A parameter so every platform's rules test everywhere.
@@ -59,14 +72,28 @@ impl AppDirs {
         AppDirs {
             data: data.into(),
             config: config.into(),
+            pictures: None,
         }
+    }
+
+    /// The same dirs with `pictures` as the Pictures dir.
+    pub fn with_pictures_dir(mut self, pictures: impl Into<PathBuf>) -> Self {
+        self.pictures = Some(pictures.into());
+        self
     }
 
     /// The platform dirs for this user, honouring the overrides above.
     ///
     /// Fails with `unsupported` when the environment names no home directory.
     pub fn from_env() -> Result<Self> {
-        Self::resolve(Platform::CURRENT, |key| std::env::var_os(key))
+        let env = |key: &str| std::env::var_os(key);
+        let mut dirs = Self::resolve(Platform::CURRENT, env)?;
+        dirs.pictures = resolve_pictures(Platform::CURRENT, env, |path| {
+            crate::atomic::read_limited(path, USER_DIRS_LIMIT)
+                .ok()
+                .and_then(|c| String::from_utf8(c.bytes).ok())
+        });
+        Ok(dirs)
     }
 
     /// The dirs for `platform`, reading variables through `env`.
@@ -82,7 +109,7 @@ impl AppDirs {
         };
         let (data_override, config_override) = (abs(DATA_DIR_ENV), abs(CONFIG_DIR_ENV));
         if let (Some(data), Some(config)) = (data_override.clone(), config_override.clone()) {
-            return Ok(AppDirs { data, config });
+            return Ok(AppDirs::new(data, config));
         }
         let (data, config) = match platform {
             Platform::Linux => {
@@ -110,10 +137,10 @@ impl AppDirs {
                 (base.join("data"), base.join("config"))
             }
         };
-        Ok(AppDirs {
-            data: data_override.unwrap_or(data),
-            config: config_override.unwrap_or(config),
-        })
+        Ok(AppDirs::new(
+            data_override.unwrap_or(data),
+            config_override.unwrap_or(config),
+        ))
     }
 
     /// Where user data lives.
@@ -136,11 +163,90 @@ impl AppDirs {
         self.config.join("backups")
     }
 
+    /// The user's Pictures dir, if one is known.
+    pub fn pictures_dir(&self) -> Option<&Path> {
+        self.pictures.as_deref()
+    }
+
+    /// Where Snap saves a screenshot that has no file yet: `<Pictures>/Screenshots`. It is not
+    /// created here; the save does that.
+    pub fn screenshots_dir(&self) -> Option<PathBuf> {
+        self.pictures.as_ref().map(|p| p.join(SCREENSHOTS_FOLDER))
+    }
+
     /// Create the data, config and backups dirs if they are missing.
     pub fn ensure(&self) -> Result<()> {
         create_dir_all(&self.data)?;
         create_dir_all(&self.backups_dir())
     }
+}
+
+/// The most bytes of `user-dirs.dirs` read; the real file is well under 1 KiB.
+const USER_DIRS_LIMIT: u64 = 64 * 1024;
+
+/// The Pictures dir for `platform`, reading variables through `env` and files through `read`.
+/// `None` when no home directory is set and no override is.
+pub(crate) fn resolve_pictures(
+    platform: Platform,
+    env: impl Fn(&str) -> Option<OsString>,
+    read: impl Fn(&Path) -> Option<String>,
+) -> Option<PathBuf> {
+    let abs = |key: &str| env(key).map(PathBuf::from).filter(|p| p.is_absolute());
+    if let Some(p) = abs(PICTURES_DIR_ENV) {
+        return Some(p);
+    }
+    match platform {
+        Platform::Linux => {
+            let home = abs("HOME")?;
+            let config = abs("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+            read(&config.join("user-dirs.dirs"))
+                .and_then(|text| xdg_pictures(&text, &home))
+                .or_else(|| Some(home.join("Pictures")))
+        }
+        Platform::MacOs => abs("HOME").map(|h| h.join("Pictures")),
+        Platform::Windows => abs("USERPROFILE").map(|h| h.join("Pictures")),
+    }
+}
+
+/// `XDG_PICTURES_DIR` from a `user-dirs.dirs` file: `"$HOME/..."` or an absolute path in
+/// double quotes. A value that is just `$HOME` means the user turned the folder off, so it
+/// reads as unset, as does anything else.
+fn xdg_pictures(text: &str, home: &Path) -> Option<PathBuf> {
+    let value = text.lines().rev().find_map(|line| {
+        line.trim()
+            .strip_prefix("XDG_PICTURES_DIR=")
+            .map(str::trim)
+            .and_then(|v| v.strip_prefix('"'))
+            .and_then(|v| v.strip_suffix('"'))
+    })?;
+    let (base, rest) = match value.strip_prefix("$HOME") {
+        Some(rest) => (home.to_path_buf(), rest.strip_prefix('/')?),
+        None => (PathBuf::new(), value),
+    };
+    // Escapes and other variables are not supported; refuse rather than guess.
+    if rest.is_empty() || rest.contains(['\\', '$']) {
+        return None;
+    }
+    let path = base.join(rest);
+    path.is_absolute().then_some(path)
+}
+
+/// The file name Snap gives a new screenshot taken at `time`, in UTC:
+/// `Screenshot 2026-11-29 14-03-22.<ext>`.
+pub fn screenshot_file_name(time: SystemTime, ext: &str) -> String {
+    let secs = time
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rem = secs % 86_400;
+    let (y, m, d) = crate::trash::civil_from_days(days);
+    format!(
+        "Screenshot {y:04}-{m:02}-{d:02} {:02}-{:02}-{:02}.{ext}",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
 }
 
 #[cfg(test)]
@@ -250,6 +356,74 @@ mod tests {
             let err = resolve(platform, &[]).unwrap_err();
             assert_eq!(err.code, ErrorCode::Unsupported, "{platform:?}");
         }
+    }
+
+    fn pictures(platform: Platform, vars: &[(&str, &str)], file: Option<&str>) -> Option<PathBuf> {
+        let map: HashMap<String, OsString> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), OsString::from(v)))
+            .collect();
+        resolve_pictures(
+            platform,
+            |key| map.get(key).cloned(),
+            |path| {
+                assert!(path.ends_with("user-dirs.dirs"), "{}", path.display());
+                file.map(str::to_owned)
+            },
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linux_pictures_follow_user_dirs() {
+        let home = [("HOME", "/home/u")];
+        let p = |file| pictures(Platform::Linux, &home, file);
+        assert_eq!(p(None), Some(PathBuf::from("/home/u/Pictures")));
+        let file =
+            "# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_PICTURES_DIR=\"$HOME/Bilder\"\n";
+        assert_eq!(p(Some(file)), Some(PathBuf::from("/home/u/Bilder")));
+        assert_eq!(
+            p(Some("XDG_PICTURES_DIR=\"/media/pics\"")),
+            Some(PathBuf::from("/media/pics"))
+        );
+        // Turned off, relative, escaped or using other variables: the default.
+        for odd in [
+            "XDG_PICTURES_DIR=\"$HOME\"",
+            "XDG_PICTURES_DIR=\"$HOME/\"",
+            "XDG_PICTURES_DIR=\"pics\"",
+            "XDG_PICTURES_DIR=\"$HOME/My\\ Pics\"",
+            "XDG_PICTURES_DIR=\"$OTHER/pics\"",
+            "XDG_PICTURES_DIR=$HOME/unquoted",
+        ] {
+            assert_eq!(
+                p(Some(odd)),
+                Some(PathBuf::from("/home/u/Pictures")),
+                "{odd}"
+            );
+        }
+        assert_eq!(pictures(Platform::Linux, &[], None), None);
+        assert_eq!(
+            pictures(
+                Platform::Linux,
+                &[("HOME", "/home/u"), (PICTURES_DIR_ENV, "/p")],
+                Some("XDG_PICTURES_DIR=\"/x\"")
+            ),
+            Some(PathBuf::from("/p"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_and_windows_pictures() {
+        assert_eq!(
+            pictures(Platform::MacOs, &[("HOME", "/Users/u")], None),
+            Some(PathBuf::from("/Users/u/Pictures"))
+        );
+        assert_eq!(
+            pictures(Platform::Windows, &[("USERPROFILE", "/c/u")], None),
+            Some(PathBuf::from("/c/u/Pictures"))
+        );
+        assert_eq!(pictures(Platform::Windows, &[("HOME", "/h")], None), None);
     }
 
     #[test]

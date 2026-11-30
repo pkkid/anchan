@@ -59,6 +59,9 @@ pub struct SnapState {
     path: Option<PathBuf>,
     format: Option<SourceFormat>,
     dirty: bool,
+    /// The version of `path` this document was read from or last written as, so a save
+    /// never replaces a file another app changed since. `None` when unknown.
+    version: Option<shade_fs::Version>,
     /// The selected annotations (view state, not on the undo stack). Ids an undo or delete
     /// removed are skipped on read.
     selection: Vec<AnnotationId>,
@@ -76,6 +79,7 @@ impl SnapState {
             path,
             format,
             dirty,
+            version: None,
             selection: Vec::new(),
         }
     }
@@ -110,6 +114,30 @@ impl SnapState {
             .copied()
             .filter(|&id| doc.annotation(id).is_some())
             .collect()
+    }
+
+    /// Records that the document now lives in `path` as `format`, holding `version` (a save
+    /// or save as): it becomes clean and later saves go there.
+    pub(crate) fn mark_saved(
+        &mut self,
+        path: PathBuf,
+        format: SourceFormat,
+        version: shade_fs::Version,
+    ) {
+        self.path = Some(path);
+        self.format = Some(format);
+        self.dirty = false;
+        self.version = Some(version);
+    }
+
+    /// The version of the document's file as last read or written, if known.
+    pub(crate) fn version(&self) -> Option<&shade_fs::Version> {
+        self.version.as_ref()
+    }
+
+    /// Sets the version of the document's file as just read.
+    pub(crate) fn set_version(&mut self, version: Option<shade_fs::Version>) {
+        self.version = version;
     }
 
     /// Replaces the selection. `snap.annot.select` checks the ids first.
@@ -236,14 +264,23 @@ pub const MAX_IMAGE_BYTES: u64 = DEFAULT_READ_LIMIT;
 /// over [`MAX_PIXELS`] fail with `bad_params` before any pixels are allocated; so does
 /// anything that is not one of the four formats.
 pub fn read_file(path: &Path) -> Result<(Document, SourceFormat), Error> {
+    read_file_versioned(path).map(|(doc, format, _)| (doc, format))
+}
+
+/// [`read_file`], plus the [`shade_fs::Version`] of the bytes it read, for a later save to
+/// check against.
+pub fn read_file_versioned(
+    path: &Path,
+) -> Result<(Document, SourceFormat, shade_fs::Version), Error> {
     let limit = u64::try_from(MAX_SHADE_BYTES).unwrap_or(u64::MAX);
     let contents = shade_fs::read_limited(path, limit)?;
-    decode(&contents.bytes).map_err(|e| {
+    let (doc, format) = decode(&contents.bytes).map_err(|e| {
         Error::new(
             e.code,
             format!("cannot open {}: {}", path.display(), e.message),
         )
-    })
+    })?;
+    Ok((doc, format, contents.version))
 }
 
 /// Decodes file bytes, sniffing the format from the first bytes.

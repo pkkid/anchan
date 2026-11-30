@@ -10,3 +10,8 @@ whenever an asset is added.
 | Color name list ("best of" subset, 5000 names, `dist/colornames.bestof.csv` of npm `color-name-list` 14.86.0) | `crates/color/data/color-names.csv` (notice in `crates/color/data/color-names.LICENSE`) | David Aerne and contributors, https://github.com/meodai/color-names | MIT |
 | Adwaita Sans 51.0 (variable font, Regular file) | `crates/render/assets/fonts/AdwaitaSans-Regular.ttf` (notice in `crates/render/assets/fonts/OFL.txt`) | The Inter Project Authors, Renzhi Li, Jamie Gravendeel, Florian Müllner and the GNOME project, https://gitlab.gnome.org/GNOME/adwaita-fonts | OFL-1.1 |
 | Adwaita Mono 51.0 Regular | `crates/render/assets/fonts/AdwaitaMono-Regular.ttf` (notice in `crates/render/assets/fonts/OFL.txt`) | Renzhi Li (Iosevka), Jamie Gravendeel, Florian Müllner and the GNOME project, https://gitlab.gnome.org/GNOME/adwaita-fonts | OFL-1.1 |
+
+## Notices for linked code
+
+- Snap's JPEG export uses the `jpeg-encoder` crate (MIT or Apache-2.0, and IJG). This software
+  is based in part on the work of the Independent JPEG Group.

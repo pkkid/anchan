@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod annot_text;
+pub mod codec;
 pub mod fonts;
 pub mod frame;
 pub mod hide;
@@ -9,4 +10,5 @@ pub mod pipeline;
 pub mod shapes;
 pub mod text;
 
+pub use codec::Format;
 pub use pipeline::{Item, Renderer, Scene};

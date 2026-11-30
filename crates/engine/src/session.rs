@@ -36,6 +36,7 @@ pub struct Session {
     pick: PickState,
     loupe: Option<Loupe>,
     snap: SnapState,
+    save_dir: Option<std::path::PathBuf>,
     clock: SharedClock,
     outbox: Outbox,
     ruler: RulerDrag,
@@ -70,6 +71,7 @@ impl Session {
             pick: PickState::default(),
             loupe: None,
             snap: SnapState::default(),
+            save_dir: None,
             clock: SharedClock(Arc::new(ManualClock::default())),
             outbox: Outbox::default(),
             ruler: RulerDrag::default(),
@@ -158,6 +160,18 @@ impl Session {
 
     pub(crate) fn snap_mut(&mut self) -> &mut SnapState {
         &mut self.snap
+    }
+
+    /// Sets where `snap.save` puts a document that has no file yet, such as
+    /// `AppDirs::screenshots_dir`. A new session has none, so that save is `unsupported`.
+    pub fn with_save_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Session {
+        self.save_dir = Some(dir.into());
+        self
+    }
+
+    /// Where `snap.save` puts a document that has no file yet, if set.
+    pub fn save_dir(&self) -> Option<&std::path::Path> {
+        self.save_dir.as_deref()
     }
 
     /// The commands this session runs.

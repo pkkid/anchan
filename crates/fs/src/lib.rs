@@ -25,7 +25,10 @@ pub use atomic::{
     Contents, DEFAULT_READ_LIMIT, create_dir_all, read, read_limited, version, write, write_private,
 };
 pub use backups::Backups;
-pub use dirs::{AppDirs, CONFIG_DIR_ENV, CONFIG_FILE, DATA_DIR_ENV};
+pub use dirs::{
+    AppDirs, CONFIG_DIR_ENV, CONFIG_FILE, DATA_DIR_ENV, PICTURES_DIR_ENV, SCREENSHOTS_FOLDER,
+    screenshot_file_name,
+};
 pub use hash::{ContentHash, Version};
 pub use trash::Trash;
 

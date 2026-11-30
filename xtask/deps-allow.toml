@@ -51,6 +51,11 @@ id = "BSL-1.0"
 reason = "Boost licence, permissive and notice only. Windows clipboard under arboard, which `cargo metadata` lists for egui-winit even with its clipboard feature off (metadata unifies optional features); used unmodified if it is ever built."
 
 [[crate-licence]]
+crate = "jpeg-encoder"
+id = "IJG"
+reason = "Independent JPEG Group licence: permissive, asks for a notice that the software is based in part on the IJG's work (in ATTRIBUTION.md). Pure Rust JPEG encoder for Snap export, used unmodified."
+
+[[crate-licence]]
 crate = "error-code"
 id = "BSL-1.0"
 reason = "Boost licence, permissive and notice only. Error type used by clipboard-win; used unmodified."

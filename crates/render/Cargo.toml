@@ -15,4 +15,11 @@ workspace = true
 cosmic-text.workspace = true
 tiny-skia.workspace = true
 shade-core.workspace = true
+jpeg-encoder.workspace = true
+image-webp.workspace = true
 
+
+[dev-dependencies]
+image-webp.workspace = true
+zune-core.workspace = true
+zune-jpeg.workspace = true

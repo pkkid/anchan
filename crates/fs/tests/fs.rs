@@ -4,5 +4,7 @@
 mod atomic;
 #[path = "fs/backups.rs"]
 mod backups;
+#[path = "fs/dirs.rs"]
+mod dirs;
 #[path = "fs/trash.rs"]
 mod trash;

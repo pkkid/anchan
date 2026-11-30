@@ -31,6 +31,8 @@ base64 = "0.22"
 blocking = "1.7"
 getrandom = "0.4"
 image-webp = "0.2"
+# JPEG encode for Snap export (pure Rust; its IJG notice is in ATTRIBUTION.md).
+jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
 png = "0.18"
 # The UI stack (docs/architecture.md §2): wgpu renderer only (no glow), Wayland and X11, and
 # AccessKit. egui_kittest drives headless UI tests without its wgpu feature; tiny-skia

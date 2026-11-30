@@ -4,7 +4,7 @@
 //! The document lives in [`crate::snap::SnapState`] on the session. Capture, open, paste and
 //! new replace the whole state; crop and rotate apply one `shade_doc::Op`. Each records one
 //! [`crate::snap::DocChange`] on the Doc undo stack and returns the state as `snap.inspect`
-//! does. Export, save, copy and render are in a later area.
+//! does. Export, save, copy and render are in `cmd/snap_output.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -253,6 +253,18 @@ fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
             after.insert("copy_error".into(), json!(e.message));
         }
     }
+    if setting(session, "snap.after_capture.save") {
+        match super::snap_output::save_document(session) {
+            Ok((path, _)) => {
+                after.insert("saved".into(), json!(true));
+                after.insert("save_path".into(), json!(path.to_string_lossy()));
+            }
+            Err(e) => {
+                after.insert("saved".into(), json!(false));
+                after.insert("save_error".into(), json!(e.message));
+            }
+        }
+    }
     if setting(session, "snap.after_capture.open_editor") {
         session.push_window_request(WindowRequest::OpenTool { tool: Tool::Snap });
         after.insert("opened".into(), json!(session.has_window()));
@@ -291,9 +303,12 @@ fn setting(session: &Session, key: &str) -> bool {
 fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: OpenParams = parse(params)?;
     let path = PathBuf::from(&p.path);
-    let (doc, format) = snap::read_file(&path)?;
+    // The version of the bytes read, so a later save notices another app's changes.
+    let (doc, format, version) = snap::read_file_versioned(&path)?;
     let doc = framed(session, doc, Some(format))?;
-    snap::replace(session, SnapState::holding(doc, Some((path, format))));
+    let mut state = SnapState::holding(doc, Some((path, format)));
+    state.set_version(Some(version));
+    snap::replace(session, state);
     Ok(session.snap().to_json())
 }
 

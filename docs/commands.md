@@ -104,11 +104,12 @@ changes fail with `io` until it is fixed.
 | `snap.open` | Open image | `{ path }` | W | H | available |
 | `snap.paste` | Paste image | `{}` | S | Dp | available |
 | `snap.new` | Close current image | `{}` | W | H | available |
-| `snap.export` | Save as | `{ path, format?: png \| jpeg \| webp, scale?, quality? }` | W (D if overwriting) | H | planned |
-| `snap.save` | Save | `{}` | W | H | planned |
-| `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp | planned |
-| `snap.upload` | Upload with command | `{}` | S | H | planned |
-| `snap.render` | Render preview | `{ scale?, path? }` | Q | H | planned |
+| `snap.export` | Save as | `{ path, format?: png \| jpeg \| webp, scale?, quality?, confirm? }` | W (D if overwriting) | H | available |
+| `snap.save` | Save | `{}` | W | H | available |
+| `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp | available |
+| `snap.upload` | Upload with command | `{}` | S | H | available |
+| `snap.open_with` | Open with | `{}` | S | Dp | available |
+| `snap.render` | Render preview | `{ scale?, path? }` | Q | H | available |
 | `snap.inspect` | Describe document | `{}` | Q | H | available |
 | `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H | available |
 | `snap.crop.set` | Crop | `{ target: shot \| image, rect?, aspect? }` | W | H | available |
@@ -125,7 +126,8 @@ changes fail with `io` until it is fixed.
   A cancelled selection answers `cancelled` and changes nothing. Then, per the
   `snap.after_capture.*` settings, it copies the image (best effort: the result's
   `after.copied`, with `copy_error` on failure) and asks the UI to open the Snap window
-  (`after.opened`). `snap.after_capture.save` arrives with `snap.save`. The result adds the
+  (`after.opened`) and saves it as `snap.save` does (`after.saved`, with `save_path`, or
+  `save_error` on failure, also best effort). The result adds the
   screen `scale`. A capture or paste starts `dirty`, with no `path`.
 - `snap.open` reads PNG, JPEG, WebP (first frame) and `.shade` through `shade-fs`, by content
   rather than name, which also picks the cap: image files at 256 MiB, `.shade` files at
@@ -137,6 +139,37 @@ changes fail with `io` until it is fixed.
   crop with an aspect and no `rect` starts from the whole image. An `image` crop needs a
   `rect`. `snap.crop.reset` is disabled when nothing is cropped. `snap.new`, crops and
   rotation are disabled with no document. A rotation by a multiple of 4 records no step.
+- Every way out renders through one renderer, so `snap.export`, `snap.save`, `snap.copy` and
+  `snap.render` give the same pixels at the same scale. `scale` is 1/256 to 16 (the UI offers
+  0.5, 1 and 2); a render over 65536 px a side or 2^28 px is `bad_params`. None of them record
+  an undo step, and all are disabled with no document.
+- `snap.render` returns `{ width, height, scale }` plus the PNG as base64 in `png` (at most
+  16 MiB), or, with `path`, writes the PNG to that new file (an existing file is
+  `bad_params`) and returns `path` instead.
+- `snap.export` writes PNG, JPEG or WebP (`format`, else from the extension: `.png`, `.jpg`,
+  `.jpeg`, `.webp`). PNG and WebP are lossless with alpha; JPEG (`quality` 1 to 100, default
+  90) is laid over white. WebP is at most 16384 px a side, JPEG 65535. Replacing a file
+  that exists needs `confirm` (`needs_confirm`). The document then lives in that file: it is
+  clean and `snap.save` writes there. The result is the `snap.inspect` state plus
+  `saved: { path, format, scale, bytes }`.
+- `snap.save` writes the document to its own file at 1x in that file's format (a `.shade`
+  file is written as a document), else as a new PNG named `Screenshot YYYY-MM-DD HH-MM-SS.png`
+  (UTC, then ` (2)` and on) in the session's save dir, which the surface sets to
+  `~/Pictures/Screenshots` (`shade-fs` `AppDirs::screenshots_dir`). With no save dir that is
+  `unsupported`. It never replaces a file another app changed since Snap opened or last wrote
+  it: that is `io` ("changed on disk") and the document stays dirty; Save as still works. It
+  returns the state plus `saved: { path, format }`.
+- `snap.copy` puts the 1x render on the clipboard, or with `as_file` writes it as a new PNG in
+  a folder of its own in Shade's temp folder (named after the document) and copies that file. It returns `{ copied: image | file, width,
+  height }`, plus `path` for a file.
+- `snap.upload` writes the 1x render as a PNG, as `snap.copy` with `as_file` does, and runs
+  `snap.upload_command` on it through the desktop's launcher (the file is `$1` and
+  `$SHADE_FILE`; at most 60 s and 1 MiB of output). It returns `{ path, output, copied }`:
+  the trimmed output (for example a URL) goes on the clipboard as text, best effort
+  (`copy_error` on failure), and empty output copies nothing. A failing, killed or timed-out
+  command is `io` with its error output. It is disabled with no document or no command.
+- `snap.open_with` writes the same PNG and asks the desktop which app should open it
+  (`cancelled` when the chooser is dismissed). It returns `{ path }`.
 
 ### snap.annot
 
