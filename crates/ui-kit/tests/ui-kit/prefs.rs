@@ -337,9 +337,12 @@ fn spin_row_takes_typed_numbers_and_steps_with_arrows() {
     ui.harness().key_press_modifiers(Modifiers::COMMAND, Key::A);
     ui.type_text("Thickness", "64").unwrap();
     assert_eq!(s.borrow().thickness, 30.0, "nothing changes while typing");
+    let reported = s.borrow().changed.len();
+    assert_eq!(reported, 3, "three steps reported, no keystroke");
     key(&mut ui, Key::Enter).unwrap();
     assert_eq!(s.borrow().thickness, 64.0);
     assert_eq!(value(&ui, "Thickness").as_deref(), Some("64 px"));
+    assert_eq!(s.borrow().changed.len(), 4, "the commit reports once");
 
     // Out of range clamps; text that is not a number puts the old value back.
     focus(&mut ui, "Thickness").unwrap();
@@ -357,6 +360,18 @@ fn spin_row_takes_typed_numbers_and_steps_with_arrows() {
         !s.borrow().close,
         "Enter in the entry does not close the dialog"
     );
+}
+
+#[test]
+fn leaving_an_untouched_spin_entry_keeps_a_finer_value() {
+    let (mut ui, s) = open().unwrap();
+    s.borrow_mut().thickness = 40.4;
+    ui.run().unwrap();
+    assert_eq!(value(&ui, "Thickness").as_deref(), Some("40 px"));
+    focus(&mut ui, "Thickness").unwrap();
+    focus(&mut ui, "Font").unwrap();
+    assert_eq!(s.borrow().thickness, 40.4);
+    assert!(s.borrow().changed.is_empty());
 }
 
 #[test]

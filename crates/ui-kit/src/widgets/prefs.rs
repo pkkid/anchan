@@ -133,7 +133,8 @@ impl Number {
         if value.is_nan() {
             self.min
         } else {
-            value.clamp(self.min, self.max)
+            // Not `f64::clamp`, which panics on bounds set the wrong way round.
+            value.max(self.min).min(self.max)
         }
     }
 
@@ -178,7 +179,13 @@ impl Number {
 
     /// The value at a share of the range, snapped to the step from the minimum.
     fn at_fraction(&self, fraction: f64) -> f64 {
-        let raw = self.min + fraction.clamp(0.0, 1.0) * (self.max - self.min);
+        // The ends are exact, even when the step does not divide the range.
+        if fraction >= 1.0 {
+            return self.max;
+        } else if fraction <= 0.0 {
+            return self.min;
+        }
+        let raw = self.min + fraction * (self.max - self.min);
         let snapped = self.min + ((raw - self.min) / self.step).round() * self.step;
         self.clamp(snapped)
     }
@@ -239,6 +246,8 @@ struct SpinState {
     entry: Option<Id>,
     /// The text being edited while the entry has focus.
     editing: Option<String>,
+    /// The text was typed in since the entry took focus, so leaving it commits.
+    edited: bool,
 }
 
 impl Widget for SpinEntry<'_> {
@@ -263,6 +272,7 @@ impl Widget for SpinEntry<'_> {
             changed |= next != *self.value;
             *self.value = next;
             state.editing = Some(self.number.format(next));
+            state.edited = false;
         }
         let mut text = match (&state.editing, focused) {
             (Some(t), true) => t.clone(),
@@ -274,19 +284,21 @@ impl Widget for SpinEntry<'_> {
                 .width(m.spin_width),
         );
         state.entry = Some(response.id);
+        state.edited |= response.changed();
         if response.has_focus() {
             state.editing = Some(text);
         } else if let Some(typed) = state.editing.take()
+            && std::mem::take(&mut state.edited)
             && let Some(v) = self.number.parse(&typed)
         {
-            // Committed by Enter or by leaving the entry.
+            // Typed text, committed by Enter or by leaving the entry. Text left untouched never
+            // commits, so a value finer than the display keeps its precision.
             changed |= v != *self.value;
             *self.value = v;
         }
         ui.ctx().data_mut(|d| d.insert_temp(id, state));
-        if changed {
-            response.mark_changed();
-        }
+        // Changed only when the number changed, not on each keystroke.
+        response.flags.set(egui::response::Flags::CHANGED, changed);
         let n = &self.number;
         let (value, min, max, step) = (
             *self.value * n.scale,
@@ -860,5 +872,26 @@ impl PrefsDialog {
             inner: modal.inner,
             close,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_ends_are_exact_when_the_step_does_not_divide_the_range() {
+        let n = Number::new(0.0, 10.0).step(3.0);
+        assert_eq!(n.at_fraction(1.0), 10.0);
+        assert_eq!(n.at_fraction(1.5), 10.0);
+        assert_eq!(n.at_fraction(-1.0), 0.0);
+        assert_eq!(n.at_fraction(0.5), 6.0);
+    }
+
+    #[test]
+    fn clamp_never_panics_on_reversed_bounds() {
+        let mut n = Number::new(0.0, 10.0);
+        (n.min, n.max) = (10.0, 0.0);
+        let _ = n.clamp(5.0);
     }
 }
