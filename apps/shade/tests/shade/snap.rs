@@ -264,7 +264,10 @@ fn snap_open_forwards_an_absolute_path_and_snap_alone_forwards_app_open() -> Tes
     assert_eq!(out.status.code(), Some(0));
     let opened: Value = serde_json::from_slice(&out.stdout)?;
     assert_eq!(opened["ok"], true, "{opened}");
-    assert_eq!(opened["result"]["path"], text(&screen)?);
+    let path = PathBuf::from(opened["result"]["path"].as_str().ok_or("no path")?);
+    assert!(path.is_absolute(), "{opened}");
+    // The working dir may resolve through a symlink (macOS `/var` is `/private/var`).
+    assert_eq!(path.canonicalize()?, screen.canonicalize()?);
     assert_eq!(opened["result"]["width"], WIDTH);
 
     // `shade snap` alone is `app.open { tool: snap }`, which a headless primary refuses.
