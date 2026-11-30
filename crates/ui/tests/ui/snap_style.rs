@@ -462,3 +462,35 @@ fn drop_index_counts_from_the_bottom_among_the_others() {
         "under the second row"
     );
 }
+
+#[test]
+fn a_release_that_moves_in_the_same_frame_commits_where_it_lands() {
+    let (app, _png) = open("release");
+    let id = arrow(&app);
+    run(&app, "snap.annot.select", json!({ "ids": [id] }));
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let track = rect(&ui, "Width");
+    let knob = Pos2::new(
+        track.min.x + 10.0 + (track.width() - 20.0) * (4.0 / 39.0),
+        track.center().y,
+    );
+    ui.harness().hover_at(knob);
+    press(&mut ui, knob, true);
+    ui.step();
+    for k in 1..=3 {
+        ui.harness()
+            .hover_at(knob + Vec2::new(10.0 * k as f32, 0.0));
+        ui.step();
+    }
+    // The last move and the release arrive together, at the far end.
+    let end = Pos2::new(track.max.x, knob.y);
+    ui.harness().hover_at(end);
+    press(&mut ui, end, false);
+    ui.step();
+    ui.run().unwrap();
+    let width = annotations(&app)[0]["shape"]["style"]["line"]["width"].as_f64();
+    assert_eq!(width, Some(40.0), "the release position wins");
+    run(&app, "snap.undo", json!({}));
+    let width = annotations(&app)[0]["shape"]["style"]["line"]["width"].as_f64();
+    assert_eq!(width, Some(5.0), "still one undo step");
+}

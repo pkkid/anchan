@@ -6,6 +6,7 @@
 //! Everything goes through commands: `snap.annot.select`, `snap.annot.reorder` and
 //! `snap.annot.delete`. Delete asks nothing: it is one undo step.
 
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Align, Align2, CornerRadius, FontId, Layout, Pos2, Rect, Response, RichText, Role, Sense,
     Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
@@ -345,13 +346,16 @@ fn row(ui: &mut Ui, t: &Tokens, layer: &Layer, selected: bool, moving: bool) -> 
     tile_icon(ui, t, tile, layer.glyph);
     let text_x = tile.max.x + 12.0;
     let painter = ui.painter();
-    painter.text(
-        Pos2::new(text_x, rect.center().y - 1.0),
-        Align2::LEFT_BOTTOM,
-        &layer.title,
+    // One line, cut with an ellipsis before the visibility mark.
+    let mut job = LayoutJob::simple_singleline(
+        layer.title.clone(),
         FontId::proportional(t.type_scale.body),
         c.fg,
     );
+    job.wrap = TextWrapping::truncate_at_width((rect.max.x - 40.0 - text_x).max(0.0));
+    let title = painter.layout_job(job);
+    let at = Pos2::new(text_x, rect.center().y - 1.0 - title.size().y);
+    painter.galley(at, title, c.fg);
     painter.text(
         Pos2::new(text_x, rect.center().y + 1.0),
         Align2::LEFT_TOP,
