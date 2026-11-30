@@ -294,21 +294,15 @@ fn snap_delay_waits_on_the_primary_clock() -> TestResult {
     Ok(())
 }
 
+/// A bad flag combination exits with code 2 and the usage. Which combinations are bad is
+/// `cli::tests::bad_snap_flag_combinations_are_usage_errors`; this checks the process.
 #[test]
 fn bad_snap_flag_combinations_exit_with_code_2() -> TestResult {
     let home = Home::new("M3.21-usage")?;
-    for args in [
-        &["snap", "--area", "--window"][..],
-        &["snap", "--open", "a.png", "--screen"],
-        &["snap", "--open", "a.png", "--delay", "3"],
-        &["snap", "--delay", "3"],
-        &["snap", "--area", "--delay", "-2"],
-        &["snap", "--area", "--bogus"],
-    ] {
-        let out = home.run(args)?;
-        assert_eq!(out.code, Some(2), "{args:?}");
-        assert!(out.stdout.is_empty(), "{args:?}: {}", out.stdout);
-        assert!(out.stderr.contains("Usage:"), "{args:?}: {}", out.stderr);
-    }
+    let args = ["snap", "--area", "--window"];
+    let out = home.run(&args)?;
+    assert_eq!(out.code, Some(2), "{args:?}");
+    assert!(out.stdout.is_empty(), "{args:?}: {}", out.stdout);
+    assert!(out.stderr.contains("Usage:"), "{args:?}: {}", out.stderr);
     Ok(())
 }

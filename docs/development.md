@@ -10,6 +10,15 @@ How to build, run and test Shade, and how work moves through the project board.
 - Linux: GNOME on Wayland is the primary target. No C or C++ toolchain or system UI libraries
   are needed, because Shade is pure Rust.
 - `gh`, the GitHub CLI, for issues and pull requests.
+- `cargo-nextest`, so the gate runs test binaries in parallel. It is a pure Rust dev tool
+  installed on the machine, not a dependency:
+
+  ```sh
+  cargo install cargo-nextest --locked
+  ```
+
+  Without it the gate falls back to `cargo test`, prints a one-line hint, and runs the test
+  binaries one after another.
 
 ## Workspace
 
@@ -37,7 +46,10 @@ cargo run -p shade -- --version
 The dev profile builds third-party crates at `opt-level = 2` (`[profile.dev.package."*"]` in
 the root `Cargo.toml`): unoptimized `png`, `tiny-skia` and `egui` made a `cargo run` Snap
 drag take a large part of a second per frame. Our own crates stay at the dev default, quick
-to rebuild and step through. The first dev build after a clean takes a little longer.
+to rebuild and step through, except `shade-ui-kit`: its snapshot rasterizer
+(`testing::raster`) fills every pixel of every UI snapshot, and at `opt-level = 2` the UI
+tests run about four times faster. A ui-kit edit rebuilds in about the same time either way
+(about 5 s for ui-kit and ui tests). The first dev build after a clean takes a little longer.
 
 To time a Snap drag frame (an edit plus the stage's preview) on a 2560x1440 capture:
 
@@ -50,7 +62,7 @@ A release run also checks it is under 16 ms.
 ## Test
 
 ```sh
-cargo test --workspace          # everything
+cargo nextest run --workspace   # everything, binaries in parallel (or cargo test --workspace)
 cargo test -p shade-color       # one crate on its own
 ```
 
@@ -201,7 +213,8 @@ shell under `dbus-run-session`, and give the Wayland display a name of your own 
 
 ```sh
 cargo xtask ci           # the full gate
-cargo xtask ci --quick   # the same, but skips heavy tests
+cargo xtask ci --quick   # the same, but skips heavy tests and runs few property cases
+cargo xtask ci --deep    # the same, with 1024 cases per property test
 cargo xtask layers       # any single step: fmt, clippy, test, layers, deps, test-layout
 ```
 
@@ -211,13 +224,30 @@ The steps run in this order:
 |---|---|
 | `fmt` | `cargo fmt --all -- --check` |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
-| `test` | `SHADE_FULL_TESTS=1 cargo test --workspace -- --include-ignored` (`--quick` drops `--include-ignored` and the variable) |
+| `test` | `SHADE_FULL_TESTS=1 cargo nextest run --workspace --no-fail-fast --run-ignored all` (see below for `--quick`, `--deep` and the fallback) |
 | `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
 | `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
 | `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
 
-The `test` step cannot reach the live desktop (AGENTS.md rule 13). It runs `cargo test` in a
-scratch sandbox under the temp dir, removed afterwards:
+The `test` step runs every test binary at once with `cargo nextest run`, each test in its
+own process. When `cargo nextest` is not installed it prints a hint and runs
+`cargo test --workspace --lib --bins --tests --no-fail-fast -- --include-ignored` instead
+(`SHADE_NO_NEXTEST=1` forces this fallback). The workspace has no doc-tests, and neither form
+runs them; write examples as tests. The modes:
+
+| Mode | Heavy tests | Variables | Cases per property test |
+|---|---|---|---|
+| `--quick` | skipped | none | 16 (unless the caller sets a variable) |
+| default | run (`--run-ignored all`) | `SHADE_FULL_TESTS=1` | 256 |
+| `--deep` | run | `SHADE_FULL_TESTS=1 SHADE_DEEP_TESTS=1` | 1024 |
+
+Run the deep gate before a release, after a change to a fuzzed area (the engine contract
+tests, the parsers, canvas geometry), or when a property test failed once and you want more
+cases around it.
+
+The test step cannot reach the live desktop (AGENTS.md rule 13). It runs its runner in a
+scratch sandbox under the temp dir, removed afterwards; the runner and every test process it
+starts inherit it:
 
 - `WAYLAND_DISPLAY`, `WAYLAND_SOCKET`, `DISPLAY`, `XAUTHORITY`, `XDG_SESSION_TYPE`, the
   PipeWire and Pulse overrides and `AT_SPI_BUS_ADDRESS` are removed;
@@ -235,9 +265,11 @@ Every step runs even when an earlier one fails, then a summary prints `PASS` or 
 step with the reason, and the run exits non-zero if any step failed.
 
 Heavy tests (slow builds, fuzz runs, screenshots) are marked
-`#[ignore = "heavy: <why>"]`. A plain `cargo test` and `--quick` skip them; the full gate runs
-them. The gate's own tests in `xtask/src/ci.rs` are an example: they build scratch workspaces
-with a formatting error, a clippy warning and a failing test, and check each fails its step.
+`#[ignore = "heavy: <why>"]`. A plain `cargo test` and `--quick` skip them; the full and deep
+gates run them. Never mark a test heavy only to hide slowness: make it faster. The gate's own
+tests in `xtask/src/ci.rs` are an example: they build two scratch workspaces, one with a
+formatting error, a clippy warning and a failing test (each fails its own step) and one clean
+but for a failing heavy test (the quick gate passes, the full gate fails only `test`).
 
 `layers` reads `cargo metadata --no-deps` and checks every dependency a workspace crate
 declares (normal, dev and build) against the table in `xtask/src/layers.rs`:
@@ -260,12 +292,22 @@ is not a Shade workspace and the step skips it.
   with `#[path = "<crate>/<area>.rs"] mod <area>;`;
 - a `.rs` file or folder named after a milestone (`parse_m1.rs`, `m2/`, `milestone_*`);
 - a `proptest!` block without its own `#![proptest_config(..)]` setting a case count, or a
-  `with_cases(..)` / `cases: ..` that is neither `shade_core::testing::proptest_cases()` nor a
-  literal of at most 32.
+  `with_cases(..)` / `cases: ..` that is neither `shade_core::testing::proptest_cases()`
+  (maybe divided by a positive literal) nor a literal of at most 32.
 
-`proptest_cases()` gives 16 cases, or 1024 when `SHADE_FULL_TESTS=1`. The full gate sets
-`SHADE_FULL_TESTS=1` for its test step, so every push runs the large count; `--quick` and a
-plain `cargo test` leave it unset and stay fast.
+`proptest_cases()` gives 16 cases, 256 when `SHADE_FULL_TESTS=1`, or 1024 when
+`SHADE_DEEP_TESTS=1`. The full gate sets `SHADE_FULL_TESTS=1` for its test step, so every
+push runs 256; `cargo xtask ci --deep` adds `SHADE_DEEP_TESTS=1`; `--quick` and a plain
+`cargo test` leave both unset and stay fast. A test that runs one property per registered
+command divides the count (the engine contract tests use `proptest_cases() / 8` per command,
+and one case for a command with no params), since a whole-registry property test already
+fuzzes every command at the full count.
+
+Keep tests fast: the gate's test step should stay well under 12 s. Build expensive fixtures
+once (a `LazyLock` clone of a base `Document`, hostile values made outside the loop), render
+UI checks that do not compare a snapshot in a small window, and leave what a lower crate
+already tests to that crate (a UI test asserts the command it sends and the toast, not the
+file or clipboard the engine writes).
 
 ### Dependencies: `cargo xtask deps`
 

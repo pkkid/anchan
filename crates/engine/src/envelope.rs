@@ -98,29 +98,30 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn ok_serializes() {
-        let env = Envelope::ok(json!({"a": 1}));
-        let wire = serde_json::to_value(&env).unwrap();
-        assert_eq!(wire, json!({"ok": true, "result": {"a": 1}}));
-        assert!(env.is_ok());
-        assert_eq!(env.into_result().unwrap(), json!({"a": 1}));
-    }
-
-    #[test]
-    fn null_result_keeps_its_key() {
-        let wire = serde_json::to_value(Envelope::ok(Value::Null)).unwrap();
-        assert_eq!(wire, json!({"ok": true, "result": null}));
-    }
-
-    #[test]
-    fn err_serializes() {
-        let env = Envelope::err(Error::bad_params("nope"), vec![]);
-        let wire = serde_json::to_value(&env).unwrap();
-        assert_eq!(
-            wire,
-            json!({"ok": false, "error": {"code": "bad_params", "message": "nope"}})
-        );
-        assert!(!env.is_ok());
-        assert_eq!(env.into_result().unwrap_err().code, ErrorCode::BadParams);
+    fn envelopes_serialize_to_the_wire_format() {
+        let table = [
+            (
+                Envelope::ok(json!({"a": 1})),
+                json!({"ok": true, "result": {"a": 1}}),
+            ),
+            // A null result keeps its key.
+            (
+                Envelope::ok(Value::Null),
+                json!({"ok": true, "result": null}),
+            ),
+            (
+                Envelope::err(Error::bad_params("nope"), vec![]),
+                json!({"ok": false, "error": {"code": "bad_params", "message": "nope"}}),
+            ),
+        ];
+        for (env, wire) in table {
+            assert_eq!(serde_json::to_value(&env).unwrap(), wire);
+        }
+        let ok = Envelope::ok(json!({"a": 1}));
+        assert!(ok.is_ok());
+        assert_eq!(ok.into_result().unwrap(), json!({"a": 1}));
+        let err = Envelope::err(Error::bad_params("nope"), vec![]);
+        assert!(!err.is_ok());
+        assert_eq!(err.into_result().unwrap_err().code, ErrorCode::BadParams);
     }
 }

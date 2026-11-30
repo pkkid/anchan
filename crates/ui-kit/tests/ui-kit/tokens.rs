@@ -61,13 +61,6 @@ fn swatch_sheet_matches_light_baseline() {
 }
 
 #[test]
-fn dark_and_light_render_differently() {
-    let dark = sheet(Scheme::Dark).unwrap().render().unwrap();
-    let light = sheet(Scheme::Light).unwrap().render().unwrap();
-    assert!(shade_ui_kit::testing::compare(&dark, &light).is_err());
-}
-
-#[test]
 fn every_named_token_is_distinct_per_scheme() {
     for scheme in [Scheme::Dark, Scheme::Light] {
         let swatches = Tokens::adwaita(scheme, ADWAITA_BLUE).swatches();

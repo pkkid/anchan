@@ -159,19 +159,15 @@ fn ruler_settings_set_in_one_process_are_read_back_by_the_next_and_by_serve() ->
     Ok(())
 }
 
+/// A bad flag exits with code 2 and the usage. Which flags are bad is
+/// `cli::tests::parses_ruler`; this checks the process.
 #[test]
 fn bad_ruler_flags_exit_with_code_2() -> TestResult {
     let home = Home::new("M4.8-usage")?;
-    for args in [
-        &["ruler", "--vertical", "--horizontal"][..],
-        &["ruler", "--vertical=yes"],
-        &["ruler", "--screen", "s.png"],
-        &["ruler", "vertical"],
-    ] {
-        let out = home.run(args)?;
-        assert_eq!(out.code, Some(2), "{args:?}");
-        assert!(out.stdout.is_empty(), "{args:?}: {}", out.stdout);
-        assert!(out.stderr.contains("Usage:"), "{args:?}: {}", out.stderr);
-    }
+    let args = ["ruler", "--vertical", "--horizontal"];
+    let out = home.run(&args)?;
+    assert_eq!(out.code, Some(2), "{args:?}");
+    assert!(out.stdout.is_empty(), "{args:?}: {}", out.stdout);
+    assert!(out.stderr.contains("Usage:"), "{args:?}: {}", out.stderr);
     Ok(())
 }

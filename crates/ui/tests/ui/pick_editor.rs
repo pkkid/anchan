@@ -68,21 +68,17 @@ fn clear(ui: &mut TestUi<'_>) {
     ui.run().unwrap();
 }
 
+/// The RGB editor in dark and light is the default Pick screen, so `shell-dark` and
+/// `shell-light` (shell.rs) are its snapshots; this one covers the HSL model.
 #[test]
-fn editor_snapshots_match_rgb_hsl_and_light() {
+fn editor_snapshot_matches_hsl() {
     let dark = app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&dark, Scheme::Dark, WIDE);
-    assert_snapshot!("pick-editor-rgb", &ui.render().unwrap());
-
     ui.click("Color model").unwrap();
     ui.click("HSL").unwrap();
     assert!(ui.has("Hue") && ui.has("Saturation") && ui.has("Lightness"));
     assert!(!ui.has("Red"));
     assert_snapshot!("pick-editor-hsl", &ui.render().unwrap());
-
-    let light = app(Scheme::Light, Tool::Pick);
-    let mut ui = harness(&light, Scheme::Light, WIDE);
-    assert_snapshot!("pick-editor-light", &ui.render().unwrap());
 }
 
 #[test]

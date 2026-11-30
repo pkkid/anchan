@@ -174,4 +174,4 @@ and `.gpl` readers are fuzzed with random bytes and with valid files mutated a f
 time; every reader takes random text.
 
 Test it alone with `cargo test -p shade-color`. `SHADE_FULL_TESTS=1` runs the property tests
-with 1024 cases.
+with 256 cases, and `SHADE_DEEP_TESTS=1` with 1024.

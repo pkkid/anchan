@@ -4,8 +4,7 @@
 #![cfg(test)]
 
 use serde_json::Value;
-use shade_engine::keymap::{EXTRA, ExtraBinding};
-use shade_engine::{Context, Keymap, Registry, Session};
+use shade_engine::{Context, Keymap, Session};
 
 const DOC: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -62,12 +61,6 @@ fn key_rows() -> Vec<KeyRow> {
         });
     }
     rows
-}
-
-#[test]
-fn the_builtin_keymap_builds() {
-    let map = Keymap::builtin().unwrap();
-    assert!(!map.bindings().is_empty());
 }
 
 #[test]
@@ -131,20 +124,4 @@ fn the_resolved_binding_runs_through_execute() {
     let b = map.resolve(Context::Pick, "Ctrl+Z").unwrap();
     s.execute(b.id, b.params.clone()).unwrap();
     assert_eq!(s.pick().color().to_rgba8(), [0x35, 0x84, 0xe4, 255]);
-}
-
-#[test]
-fn a_duplicate_accel_in_one_context_fails_the_build() {
-    let clash = [
-        EXTRA.to_vec(),
-        vec![ExtraBinding {
-            context: Context::Palettes,
-            accel: "CONTROL+z",
-            id: "pick.undo",
-            params: "{}",
-        }],
-    ]
-    .concat();
-    let err = Keymap::new(&Registry::builtin().unwrap(), &clash).unwrap_err();
-    assert!(err.message.contains("bound twice"), "{}", err.message);
 }

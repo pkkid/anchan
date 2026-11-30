@@ -2,6 +2,8 @@
 //! `tools::factory`: the exact commands each tool and modifier sends, and the preview it shows.
 #![cfg(test)]
 
+use std::sync::LazyLock;
+
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use shade_canvas::display::DisplayItem;
@@ -20,6 +22,10 @@ fn pt(x: f64, y: f64) -> Point {
     Point::new(x, y).unwrap()
 }
 
+/// The empty 400x300 document every rig starts from, made once: making one encodes its image.
+static BLANK: LazyLock<Document> =
+    LazyLock::new(|| Document::new(RgbaImage::filled(400, 300, Color::BLACK).unwrap()).unwrap());
+
 /// A session stand-in: the document, the selection, the tool and its style, as the UI would
 /// keep them, with `snap.tool.set` and `snap.annot.select` applied as they go by.
 struct Rig {
@@ -34,7 +40,7 @@ struct Rig {
 impl Rig {
     fn new(tool: ToolId) -> Rig {
         Rig {
-            doc: Document::new(RgbaImage::filled(400, 300, Color::BLACK).unwrap()).unwrap(),
+            doc: BLANK.clone(),
             selection: Vec::new(),
             tool,
             style: None,

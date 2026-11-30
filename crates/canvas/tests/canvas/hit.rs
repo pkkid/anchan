@@ -2,6 +2,8 @@
 //! each kind's stroke, fill and handles, plus hostile points that must never panic.
 #![cfg(test)]
 
+use std::sync::LazyLock;
+
 use proptest::prelude::*;
 use shade_canvas::display::DisplayItem;
 use shade_canvas::handles::{HandleId, handle_at, handles_of};
@@ -82,8 +84,12 @@ fn shapes() -> Vec<Shape> {
     ]
 }
 
+/// The empty 400x400 document every test starts from, made once: making one encodes its image.
+static BLANK: LazyLock<Document> =
+    LazyLock::new(|| Document::new(RgbaImage::filled(400, 400, Color::BLACK).unwrap()).unwrap());
+
 fn doc_with(shapes: Vec<Shape>) -> Document {
-    let mut doc = Document::new(RgbaImage::filled(400, 400, Color::BLACK).unwrap()).unwrap();
+    let mut doc = BLANK.clone();
     for (i, shape) in shapes.into_iter().enumerate() {
         let annotation = Annotation {
             id: id(i as u64 + 1),

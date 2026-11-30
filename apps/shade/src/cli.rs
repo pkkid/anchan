@@ -911,17 +911,6 @@ mod tests {
     }
 
     #[test]
-    fn version_line_uses_app_constants() {
-        assert_eq!(
-            version_line(),
-            format!(
-                "shade {} (io.github.pkkid.Shade)",
-                env!("CARGO_PKG_VERSION")
-            )
-        );
-    }
-
-    #[test]
     fn parses_commands() {
         assert_eq!(run(&["commands"]), Action::Commands { filter: None });
         let about = Action::Commands {

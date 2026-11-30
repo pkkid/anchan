@@ -90,19 +90,23 @@ fn edit(s: &mut Session, id: u64) {
 #[test]
 fn a_drag_move_frame_on_a_full_size_capture() {
     let (mut s, id) = busy_session();
-    let n = if cfg!(debug_assertions) { 3 } else { 15 };
+    // A dev build only checks the frame works; its times mean nothing, so it runs one.
+    let n = if cfg!(debug_assertions) { 1 } else { 15 };
 
-    // The old preview path: a PNG in base64 through JSON, decoded again by the stage.
-    let png = median(n, || {
-        edit(&mut s, id);
-        let out = run(&mut s, "snap.render", json!({ "scale": 1.0 }));
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(out["png"].as_str().unwrap())
-            .unwrap();
-        let image = RgbaImage::from_png(&bytes).unwrap();
-        assert_eq!(image.width(), out["width"].as_u64().unwrap() as u32);
-    });
-    println!("M3.22 drag-move frame, 2560x1440, png path: {png:?}");
+    // The old preview path, for comparison: a PNG in base64 through JSON, decoded again by
+    // the stage. Only a release build times it (`png_render` covers the path itself).
+    if !cfg!(debug_assertions) {
+        let png = median(n, || {
+            edit(&mut s, id);
+            let out = run(&mut s, "snap.render", json!({ "scale": 1.0 }));
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(out["png"].as_str().unwrap())
+                .unwrap();
+            let image = RgbaImage::from_png(&bytes).unwrap();
+            assert_eq!(image.width(), out["width"].as_u64().unwrap() as u32);
+        });
+        println!("M3.22 drag-move frame, 2560x1440, png path: {png:?}");
+    }
 
     // The stage's path: pixels kept on the session, only the changed box copied out.
     run(

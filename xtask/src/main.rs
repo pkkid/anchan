@@ -13,18 +13,20 @@ const USAGE: &str = "\
 usage: cargo xtask <task> [options]
 
 tasks:
-  ci [--quick]   the local gate: fmt, clippy, test, layers, deps, test-layout
+  ci [--quick | --deep]
+                 the local gate: fmt, clippy, test, layers, deps, test-layout
                  --quick skips heavy tests (#[ignore = \"heavy: ...\"])
+                 --deep runs 1024 cases per property test (SHADE_DEEP_TESTS=1)
   fmt | clippy | test | layers | deps | test-layout
-                 run one step of the gate on its own (test also takes --quick)
+                 run one step of the gate on its own (test also takes --quick or --deep)
   help           show this message";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match parse(&args) {
-        Ok(Some((steps, quick))) => {
+        Ok(Some((steps, mode))) => {
             let ctx = ci::Ctx {
-                quick,
+                mode,
                 ..ci::Ctx::new(workspace_root())
             };
             let report = ci::run_steps(&ctx, &steps);
@@ -46,23 +48,29 @@ fn main() -> ExitCode {
     }
 }
 
-/// Turns the arguments into the steps to run and the quick flag. `None` means show help.
-fn parse(args: &[String]) -> Result<Option<(Vec<ci::Step>, bool)>, String> {
+/// Turns the arguments into the steps to run and the test mode. `None` means show help.
+fn parse(args: &[String]) -> Result<Option<(Vec<ci::Step>, ci::Mode)>, String> {
     let Some((task, rest)) = args.split_first() else {
         return Ok(None);
     };
-    let mut quick = false;
+    let mut mode = None;
     for arg in rest {
-        match arg.as_str() {
-            "--quick" if task == "ci" || task == "test" => quick = true,
+        let wanted = match arg.as_str() {
+            "--quick" if task == "ci" || task == "test" => ci::Mode::Quick,
+            "--deep" if task == "ci" || task == "test" => ci::Mode::Deep,
             other => return Err(format!("unknown option `{other}` for `{task}`")),
+        };
+        if mode.is_some_and(|m| m != wanted) {
+            return Err("--quick and --deep cannot be used together".into());
         }
+        mode = Some(wanted);
     }
+    let mode = mode.unwrap_or_default();
     match task.as_str() {
         "help" | "-h" | "--help" => Ok(None),
-        "ci" => Ok(Some((ci::STEPS.to_vec(), quick))),
+        "ci" => Ok(Some((ci::STEPS.to_vec(), mode))),
         name => match ci::step(name) {
-            Some(step) => Ok(Some((vec![step], quick))),
+            Some(step) => Ok(Some((vec![step], mode))),
             None => Err(format!("unknown task `{name}`")),
         },
     }
@@ -78,20 +86,28 @@ fn workspace_root() -> PathBuf {
 mod tests {
     use super::*;
 
-    fn names(args: &[&str]) -> Result<Option<(Vec<&'static str>, bool)>, String> {
+    fn names(args: &[&str]) -> Result<Option<(Vec<&'static str>, ci::Mode)>, String> {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         parse(&args).map(|o| o.map(|(s, q)| (s.iter().map(|s| s.name).collect(), q)))
     }
 
     #[test]
     fn ci_runs_every_step() {
-        let (steps, quick) = names(&["ci"]).unwrap().unwrap();
+        let (steps, mode) = names(&["ci"]).unwrap().unwrap();
         assert_eq!(
             steps,
             ["fmt", "clippy", "test", "layers", "deps", "test-layout"]
         );
-        assert!(!quick);
-        assert!(names(&["ci", "--quick"]).unwrap().unwrap().1);
+        assert_eq!(mode, ci::Mode::Full);
+        assert_eq!(
+            names(&["ci", "--quick"]).unwrap().unwrap().1,
+            ci::Mode::Quick
+        );
+        assert_eq!(names(&["ci", "--deep"]).unwrap().unwrap().1, ci::Mode::Deep);
+        assert_eq!(
+            names(&["test", "--deep"]).unwrap().unwrap().1,
+            ci::Mode::Deep
+        );
     }
 
     #[test]
@@ -105,6 +121,8 @@ mod tests {
     fn bad_input_is_rejected() {
         assert!(names(&["nope"]).is_err());
         assert!(names(&["deps", "--quick"]).is_err());
+        assert!(names(&["deps", "--deep"]).is_err());
+        assert!(names(&["ci", "--quick", "--deep"]).is_err());
         assert!(names(&["ci", "--fast"]).is_err());
         assert_eq!(names(&[]).unwrap(), None);
     }
