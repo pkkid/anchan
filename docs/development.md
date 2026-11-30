@@ -180,6 +180,21 @@ The steps run in this order:
 | `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
 | `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
 
+The `test` step cannot reach the live desktop (AGENTS.md rule 13). It runs `cargo test` in a
+scratch sandbox under the temp dir, removed afterwards:
+
+- `WAYLAND_DISPLAY`, `WAYLAND_SOCKET`, `DISPLAY`, `XAUTHORITY`, `XDG_SESSION_TYPE`, the
+  PipeWire and Pulse overrides and `AT_SPI_BUS_ADDRESS` are removed;
+- `DBUS_SESSION_BUS_ADDRESS` points at a socket nobody listens on;
+- `XDG_RUNTIME_DIR` (mode 700), `HOME` and the XDG config, data, cache and state dirs are fresh
+  folders in the sandbox, with `CARGO_HOME` and `RUSTUP_HOME` pinned to their real folders;
+- GLib keeps settings in memory and uses no GVfs (as `scripts/headless-run.sh` does).
+
+So a test that forgets to cut itself off finds no display, bus or portal. Tests that need a
+bus or a compositor still start a private one. A plain `cargo test` outside the gate gets no
+sandbox, so tests must still guard themselves; the gate is the backstop. The env builder is
+`sandbox_env` in `xtask/src/ci.rs`.
+
 Every step runs even when an earlier one fails, then a summary prints `PASS` or `FAIL` per
 step with the reason, and the run exits non-zero if any step failed.
 
