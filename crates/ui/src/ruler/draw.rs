@@ -3,8 +3,9 @@
 //! it, the cursor readout in the accent color.
 //!
 //! Every mark comes from `shade_measure`, which places it on the physical pixel grid; this
-//! module only converts those rects to points and paints them. The ruler counts logical px,
-//! the window's points.
+//! module only converts those rects to points and paints them. The ruler counts physical px,
+//! the unit `ruler.length` is saved in (a window `n` points long at `ppp` is `n * ppp` px), so
+//! the numbers agree with the saved length at any display scale.
 
 use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use serde_json::Value;
@@ -56,8 +57,9 @@ impl Style {
     }
 }
 
-/// The measure geometry of a ruler filling `rect` (points) at `ppp` pixels per point, clamped
-/// into what `shade_measure` accepts. `None` for a ruler too small or a scale out of range.
+/// The measure geometry of a ruler filling `rect` (points) at `ppp` pixels per point, in
+/// physical px at measure's scale 1, clamped into what `shade_measure` accepts. `None` for a
+/// ruler too small or a bad scale.
 pub fn ruler(rect: Rect, horizontal: bool, ppp: f32) -> Option<Ruler> {
     let (along, across) = if horizontal {
         (rect.width(), rect.height())
@@ -69,11 +71,13 @@ pub fn ruler(rect: Rect, horizontal: bool, ppp: f32) -> Option<Ruler> {
     } else {
         Orientation::Vertical
     };
-    let length = f64::from(along).min(shade_measure::MAX_LENGTH);
-    let thickness =
-        f64::from(across).clamp(shade_measure::MIN_THICKNESS, shade_measure::MAX_THICKNESS);
-    let scale = ScaleFactor::new(f64::from(ppp)).ok()?;
-    Ruler::new(orientation, length, thickness, scale).ok()
+    if !(ppp.is_finite() && ppp > 0.0) {
+        return None;
+    }
+    let px = |points: f32| (f64::from(points) * f64::from(ppp)).round();
+    let length = px(along).min(shade_measure::MAX_LENGTH);
+    let thickness = px(across).clamp(shade_measure::MIN_THICKNESS, shade_measure::MAX_THICKNESS);
+    Ruler::new(orientation, length, thickness, ScaleFactor::ONE).ok()
 }
 
 /// Paints the ruler over `rect`, with the readout for `pointer` (screen points) when it is
@@ -93,7 +97,7 @@ pub fn paint(painter: &Painter, rect: Rect, style: &Style, pointer: Option<Pos2>
     let Some(ruler) = ruler(rect, style.horizontal, ppp) else {
         return;
     };
-    let font_size = f64::from(style.font_size)
+    let font_size = f64::from(style.font_size * ppp)
         .clamp(shade_measure::MIN_FONT_SIZE, shade_measure::MAX_FONT_SIZE);
     let to_points = |r: PixelRect| pixel_rect(rect.min, r, ppp);
 
@@ -137,7 +141,7 @@ pub fn paint(painter: &Painter, rect: Rect, style: &Style, pointer: Option<Pos2>
     let Some(pointer) = pointer.filter(|p| style.readout && rect.contains(*p)) else {
         return;
     };
-    let local = pointer - rect.min;
+    let local = (pointer - rect.min) * ppp;
     let Some(readout) = fitted_readout(&ruler, local, font_size) else {
         return;
     };
@@ -159,7 +163,7 @@ pub fn paint(painter: &Painter, rect: Rect, style: &Style, pointer: Option<Pos2>
     );
 }
 
-/// The readout for the ruler-local `local` point, its font shrunk (down to measure's smallest)
+/// The readout for the ruler-local `local` point (px), its font shrunk (down to measure's smallest)
 /// so the box fits across the ruler: a box wider than a vertical ruler would be cut off by the
 /// window edge.
 fn fitted_readout(ruler: &Ruler, local: Vec2, font_size: f64) -> Option<Readout> {
@@ -195,9 +199,17 @@ mod tests {
         let r = ruler(rect, true, 2.0);
         assert!(r.is_some());
         let r = r.unwrap();
-        assert_eq!(r.length(), 600.0);
-        assert_eq!(r.thickness(), 40.0);
+        // At 2x a 300 x 20 point window is the 600 x 40 px ruler saved in the settings.
+        assert_eq!(r.length(), 1200.0);
+        assert_eq!(r.thickness(), 80.0);
         assert_eq!(r.physical_size(), (1200, 80));
+        let half = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 20.0));
+        let r = ruler(half, true, 2.0).map(|r| (r.max_value(), r.physical_size()));
+        assert_eq!(r, Some((600, (600, 40))));
+        // A pointer 206 points along reads 412 px there.
+        let r = ruler(half, true, 2.0).unwrap();
+        let readout = fitted_readout(&r, Vec2::new(206.0, 10.0) * 2.0, 22.0).unwrap();
+        assert_eq!(readout.value, 412);
         let tall = Rect::from_min_size(Pos2::ZERO, Vec2::new(40.0, 300.0));
         let v = ruler(tall, false, 1.0).map(|r| r.physical_size());
         assert_eq!(v, Some((40, 300)));
