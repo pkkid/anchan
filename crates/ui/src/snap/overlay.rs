@@ -40,8 +40,8 @@ const POINTS_PER_STEP: f32 = 50.0;
 /// The canvas controller and the input state around it.
 pub struct Canvas {
     controller: Controller,
-    /// The button of the gesture in progress, which gets every move until its release.
-    pressed: Option<PointerButton>,
+    /// A primary press on the stage is held: every move goes to the canvas until its release.
+    pressed: bool,
     /// The modifiers the canvas last saw.
     mods: Modifiers,
 }
@@ -50,7 +50,7 @@ impl Default for Canvas {
     fn default() -> Canvas {
         Canvas {
             controller: Controller::new(tools::factory),
-            pressed: None,
+            pressed: false,
             mods: Modifiers::NONE,
         }
     }
@@ -205,20 +205,29 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
             } => {
                 let Some(b) = button_of(button) else { continue };
                 let mods = mods_of(modifiers);
+                // The middle button pans the stage. Only a primary press is captured (the
+                // canvas drags with it alone); others reach the canvas on the stage only.
+                let primary = button == PointerButton::Primary;
+                if button == PointerButton::Middle {
+                    continue;
+                }
                 if pressed {
-                    // The middle button pans the stage.
-                    if button == PointerButton::Middle || !on_stage(pos) {
+                    if !on_stage(pos) {
                         continue;
                     }
-                    view.canvas.pressed = Some(button);
+                    if primary {
+                        view.canvas.pressed = true;
+                    }
                     let input = Input::PointerDown {
                         pos: doc(pos),
                         button: b,
                         mods,
                     };
                     let _ = view.canvas.send(cx, Some(map), input);
-                } else if view.canvas.pressed == Some(button) {
-                    view.canvas.pressed = None;
+                } else if (primary && view.canvas.pressed) || (!primary && on_stage(pos)) {
+                    if primary {
+                        view.canvas.pressed = false;
+                    }
                     let input = Input::PointerUp {
                         pos: doc(pos),
                         button: b,
@@ -228,7 +237,7 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
                 }
             }
             Event::PointerMoved(pos) => {
-                if view.canvas.pressed.is_some() || on_stage(pos) {
+                if view.canvas.pressed || on_stage(pos) {
                     let input = Input::PointerMove {
                         pos: doc(pos),
                         mods,
@@ -239,7 +248,7 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
                 }
             }
             Event::PointerGone => {
-                if view.canvas.pressed.is_none() {
+                if !view.canvas.pressed {
                     let _ = view.canvas.send(cx, Some(map), Input::PointerLeave);
                 }
             }

@@ -117,6 +117,8 @@ pub struct StageView {
     pub map: Option<DocMap>,
     /// The zoom Fit gave this frame, so a zoom step starts from what is on screen.
     pub fit: f32,
+    /// A middle drag that started on the stage is panning.
+    panning: bool,
     /// The canvas controller and its input state, used by [`super::overlay`].
     pub canvas: Canvas,
     preview: Option<Preview>,
@@ -199,28 +201,32 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
     osd(&ctx, cx, view, stage);
 }
 
-/// Ctrl+wheel (egui's zoom delta) zooms around the pointer; a middle drag pans.
+/// Ctrl+wheel (egui's zoom delta) zooms around the pointer; a middle drag that starts on the
+/// stage pans until the button is released, wherever the pointer goes.
 fn zoom_input(ctx: &Context, ui: &Ui, stage: Rect, view: &mut StageView) {
-    let (zoom, pointer, middle, delta) = ctx.input(|i| {
+    let (zoom, pointer, pressed, down, delta) = ctx.input(|i| {
         (
             i.zoom_delta(),
             i.pointer.hover_pos(),
+            i.pointer.button_pressed(PointerButton::Middle),
             i.pointer.button_down(PointerButton::Middle),
             i.pointer.delta(),
         )
     });
-    let Some(pointer) = pointer.filter(|p| stage.contains(*p)) else {
-        return;
-    };
-    if ctx.layer_id_at(pointer) != Some(ui.layer_id()) {
-        return;
+    let over = pointer.filter(|p| stage.contains(*p) && ctx.layer_id_at(*p) == Some(ui.layer_id()));
+    if !down {
+        view.panning = false;
+    } else if pressed && over.is_some() {
+        view.panning = true;
     }
-    if (zoom - 1.0).abs() > f32::EPSILON {
+    if view.panning && delta != Vec2::ZERO {
+        view.pan += delta;
+    }
+    if let Some(pointer) = over
+        && (zoom - 1.0).abs() > f32::EPSILON
+    {
         let z = view.current_zoom() * zoom;
         view.set_zoom(Some(z), stage, pointer);
-    }
-    if middle && delta != Vec2::ZERO {
-        view.pan += delta;
     }
 }
 
@@ -230,17 +236,17 @@ fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
         view.preview = None;
         return;
     };
-    let same_doc = view.preview.as_ref().is_some_and(|p| p.doc == *doc);
-    if !same_doc {
-        // A new document (not an edit of the one shown) opens at Fit.
-        let replaced = view
-            .preview
-            .as_ref()
-            .is_none_or(|p| p.doc.source() != doc.source());
-        if replaced {
-            view.set_zoom(None, stage, stage.center());
-        }
+    // A new document (not an edit of the one shown) opens at Fit. Edits clone the document
+    // and share its source pixels behind an `Arc`; an open, paste or capture makes new ones,
+    // even of the same image (whose documents then compare equal).
+    let replaced = view
+        .preview
+        .as_ref()
+        .is_none_or(|p| !std::ptr::eq(p.doc.source().image(), doc.source().image()));
+    if replaced {
+        view.set_zoom(None, stage, stage.center());
     }
+    let same_doc = !replaced && view.preview.as_ref().is_some_and(|p| p.doc == *doc);
     let doc = doc.clone();
     // The framed size at 1x: from the last render, or the source size for a first guess.
     let base = view.preview.as_ref().map_or_else(

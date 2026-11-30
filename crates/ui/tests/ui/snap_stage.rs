@@ -208,7 +208,7 @@ fn a_select_drag_moves_as_one_step_and_delete_removes_the_selection() {
 
 #[test]
 fn the_osd_and_ctrl_wheel_zoom_and_fit_brings_it_back() {
-    let (_app, mut ui, _png) = editor("zoom");
+    let (app, mut ui, png) = editor("zoom");
     let width = |ui: &TestUi<'_>| ui.get(IMAGE_LABEL).unwrap().rect().width();
     assert_eq!(width(&ui), W as f32);
     assert!(ui.has("100%"), "the zoom shows beside the OSD");
@@ -238,6 +238,45 @@ fn the_osd_and_ctrl_wheel_zoom_and_fit_brings_it_back() {
 
     ui.click("Fit").unwrap();
     assert_eq!(width(&ui), W as f32);
+
+    // Opening the same file again is a new document: it comes back at Fit.
+    ui.click("Zoom in").unwrap();
+    let reopen = app
+        .borrow_mut()
+        .run("snap.open", json!({ "path": png.path() }));
+    assert!(matches!(reopen, Run::Done(_)), "{reopen:?}");
+    ui.run().unwrap();
+    assert_eq!(width(&ui), W as f32, "a reopened image fits");
+}
+
+#[test]
+fn a_secondary_press_mid_drag_does_not_lose_the_release() {
+    let (app, mut ui, _png) = editor("secondary");
+    ui.press_key(Modifiers::NONE, Key::R).unwrap();
+    let (a, b) = (at(&ui, 20.0, 20.0), at(&ui, 120.0, 90.0));
+    let secondary = |pressed| Event::PointerButton {
+        pos: b,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    frames(
+        &mut ui,
+        vec![
+            Event::PointerMoved(a),
+            button(a, true),
+            Event::PointerMoved(b),
+            secondary(true),
+            secondary(false),
+            button(b, false),
+        ],
+    );
+    let drawn = annotations(&app);
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    // The drag is over: moving on changes nothing.
+    let away = at(&ui, 200.0, 150.0);
+    frames(&mut ui, vec![Event::PointerMoved(away)]);
+    assert_eq!(annotations(&app), drawn);
 }
 
 #[test]
