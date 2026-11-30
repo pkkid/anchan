@@ -41,14 +41,12 @@ fn unknown_flag_fails_with_usage() -> TestResult {
 
 #[test]
 fn shortcut_lines_are_usage_errors_for_now() -> TestResult {
-    // `shade pick` landed in M2.19; it is tested in a private home in `pick.rs`, never here,
-    // where it would reach the real desktop.
-    for args in [&["snap", "--area"][..], &["ruler"][..]] {
-        let out = shade(args)?;
-        assert_eq!(out.code, Some(2), "{args:?}");
-        assert!(out.stderr.contains("unknown command"), "{}", out.stderr);
-        assert!(out.stdout.is_empty());
-    }
+    // `shade pick` (M2.19) and `shade snap` (M3.21) are tested in a private home in `pick.rs`
+    // and `snap.rs`, never here, where they would reach the real desktop.
+    let out = shade(&["ruler"])?;
+    assert_eq!(out.code, Some(2));
+    assert!(out.stderr.contains("unknown command"), "{}", out.stderr);
+    assert!(out.stdout.is_empty());
     Ok(())
 }
 

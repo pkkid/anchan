@@ -30,6 +30,7 @@ Entry points:
 ```text
 shade snap --area | --window | --screen [--delay N] [--pointer]
 shade snap --open FILE
+shade snap                    # open the Snap window
 shade pick                    # loupe straight away; the result is copied
 shade pick --window           # open the Pick editor
 shade pick --mini             # open the mini picker
@@ -37,6 +38,12 @@ shade ruler [--vertical]
 shade run <command-id> --params '{...}'
 shade mcp
 ```
+
+`shade snap --area` captures straight away: the running Shade (or a new one) takes the
+screenshot first and opens the editor after, so no Shade window is in the shot. `--delay` is
+in seconds (fractions allowed, at most an hour), and `--open` takes a path relative to where
+the command runs. Mixing a capture mode with another mode or with `--open`, or `--delay` and
+`--pointer` without a capture, is a usage error (exit code 2).
 
 **Global shortcuts.** Shade does not grab keys itself on GNOME. Users bind GNOME custom
 shortcuts (Settings ▸ Keyboard ▸ Custom Shortcuts) to the lines above, which is the same model
