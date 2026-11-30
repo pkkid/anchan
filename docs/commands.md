@@ -91,6 +91,7 @@ changes fail with `io` until it is fixed.
 | `ruler.font_size` | int 6 to 48 (pt) | 11 |
 | `ruler.lock` | bool: position locked | false |
 | `ruler.readout` | bool: show the cursor readout | true |
+| `ruler.blur` | bool: blur what is behind the ruler, where the compositor can | false |
 | `ruler.position` | point: `[x, y]` px, each -65536 to 65536, or null to let the desktop place it | null |
 | `snap.tool` | select \| pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide \| crop \| eyedropper: the active tool | select |
 | `snap.remember_default` | bool: "Remember as default", editing a selected annotation's style also sets its tool's style | true |
@@ -442,12 +443,13 @@ Behaviour:
 | `ruler.lock.set` | Lock position | `{ on? }` | W | H | available |
 | `ruler.keep_on_top` | Keep on top | `{}` (opens the window menu on GNOME) | S | Wn | available |
 | `ruler.readout.set` | Cursor readout | `{ on? }` | W | H | available |
+| `ruler.blur.set` | Blur background | `{ on? }` | W | H | available |
 
 - The ruler's state is its `ruler.*` settings, so every change is saved to `shade.json` at once
   and a new session reads the same ruler back. Like `settings.set`, the ruler commands have no
   undo stack. `ruler.show` and the commands that change settings return `{ ruler, previous }`: `ruler` holds every ruler setting by its
   short name (`orientation`, `length`, `thickness`, `preset`, `background`, `foreground`,
-  `opacity`, `font_size`, `lock`, `readout`, `position`), and `previous` holds the fields the
+  `opacity`, `font_size`, `lock`, `readout`, `blur`, `position`), and `previous` holds the fields the
   command set, with the values they had. Setting `previous` again restores them.
 - `ruler.show` saves the `orientation` and `length` given, then asks the UI to open or raise
   the ruler (an `open_tool` window request), and returns `{ ruler, previous }`. `ruler.hide`
@@ -472,8 +474,17 @@ Behaviour:
   font size) and `ruler.preset`. Paper is a #FFFFFF background with #000000 ticks at 85%, Ink #1E1E1E with
   #FFFFFF at 85%, Highlighter #F6D32D with #1E1E1E at 85%, and Glass #FFFFFF with #FFFFFF at
   25%. All four are 40 px thick with 11 pt numbers. Paper matches the defaults.
-- `ruler.lock.set` (L) and `ruler.readout.set` without `on` flip the current value. While
-  `ruler.lock` is on, the ruler refuses both drag-moves and end resizes.
+- `ruler.lock.set` (L), `ruler.readout.set` and `ruler.blur.set` without `on` flip the current
+  value. While `ruler.lock` is on, the ruler refuses both drag-moves and end resizes.
+- `ruler.blur` only saves the choice. While it is on, the ruler window asks the compositor to
+  blur what is behind its shape (Wayland `ext-background-effect-v1`, GNOME 51 and Plasma 6.7)
+  and drops the request when it is turned off. The UI asks through
+  `Session::sync_ruler_blur`, window plumbing rather than a command, since it takes the
+  window's native handle. Only a ruler in Shade's root window is blurred (the window the
+  process started with, or the last one left open); a ruler opened beside the main window or
+  the mini picker is not, and its switch says so. Where the compositor lacks the protocol (X11,
+  older GNOME, Windows and macOS for now) the setting stays on but has no effect, and the
+  ruler's menu and settings say the blur is unavailable. No preset changes it.
 
 ## Keys
 

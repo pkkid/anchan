@@ -1,4 +1,4 @@
-//! The `ruler` area: orientation, length, style, lock and readout (docs/product.md §4).
+//! The `ruler` area: orientation, length, style, lock, readout and blur (docs/product.md §4).
 //!
 //! The ruler's state is its `ruler.*` settings (see [`crate::ruler`]), so every change here is
 //! saved at once. Like `settings.set`, these commands have no undo stack (`History::None`):
@@ -140,6 +140,18 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
         enabled: always,
         run: readout_set,
     },
+    CommandSpec {
+        id: "ruler.blur.set",
+        label: "Blur background",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<OnParams>(),
+        effect: Effect::Write,
+        history: History::None,
+        needs: Needs::Headless,
+        enabled: always,
+        run: blur_set,
+    },
 ];
 
 /// A ruler orientation.
@@ -241,7 +253,7 @@ struct PresetParams {
     name: PresetName,
 }
 
-/// `ruler.lock.set` and `ruler.readout.set`.
+/// `ruler.lock.set`, `ruler.readout.set` and `ruler.blur.set`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct OnParams {
@@ -364,6 +376,10 @@ fn lock_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 
 fn readout_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     toggle(session, params, "readout")
+}
+
+fn blur_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    toggle(session, params, "blur")
 }
 
 /// Saves the orientation and length given, then asks the UI to open (or raise) the ruler.

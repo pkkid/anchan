@@ -237,18 +237,22 @@ mockups:
 ### Ruler
 - Ticks and labels use the foreground color. The background can be translucent.
 - The readout uses the accent color.
-- The right-click menu has orientation radios, Background / Opacity / Length submenus, Keep on
-  Top…, Lock Position, Show Cursor Readout, Settings… and Close.
+- The right-click menu has orientation radios, Background / Opacity / Length submenus, Blur
+  Background, Keep on Top…, Lock Position, Show Cursor Readout, Settings… and Close.
 - The settings dialog (double-click, Settings… or the Background "+") is a preferences dialog
   in its own window: the four presets as cards with a small ruler in each style, then
   Appearance (background and tick colors offering the preset and active palette colors,
-  background opacity, thickness, font size) and Ruler (orientation, length, lock, cursor
-  readout). Every change previews on the ruler and saves at once; an opacity drag saves once,
+  background opacity, blur background, thickness, font size) and Ruler (orientation, length,
+  lock, cursor readout). Every change previews on the ruler and saves at once; an opacity drag saves once,
   when it ends.
 - On GNOME, explain platform limits inline: "Keep on Top…" shows a toast saying to press
   Alt+Space on the ruler and choose Always on Top in GNOME's window menu (Shade cannot open that
   menu itself), and the settings dialog says so in a Window group (no keeping itself on top, no
   placing its window) with the menu's Keep on Top… button. Never fail silently.
+- Where the blur cannot show, the Blur background switch keeps working (the choice is saved)
+  and says why, as the settings row's subtitle and the menu check's tooltip: "Not available on
+  this desktop" when the compositor cannot blur, and "Shows when the ruler is Shade's only
+  window" while it is on beside another Shade window.
 
 ## 8. Platform notes
 

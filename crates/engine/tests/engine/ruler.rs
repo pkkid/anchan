@@ -83,6 +83,7 @@ fn a_fresh_ruler_is_the_paper_preset() {
             "font_size": 11,
             "lock": false,
             "readout": true,
+            "blur": false,
             "position": null,
         })
     );
@@ -132,6 +133,7 @@ fn each_command_is_saved_and_a_new_session_reads_it_back() {
             json!({"on": false}),
             json!({"readout": false}),
         ),
+        ("ruler.blur.set", json!({"on": true}), json!({"blur": true})),
     ];
     for (id, params, want) in cases {
         let mut s = disk.open();
@@ -288,6 +290,7 @@ fn other_bad_params_are_rejected() {
         ("ruler.preset.apply", json!({"name": "custom"})),
         ("ruler.lock.set", json!({"on": "yes"})),
         ("ruler.readout.set", json!({"on": 1})),
+        ("ruler.blur.set", json!({"on": "yes"})),
         ("ruler.rotate", json!({"by": 90})),
     ];
     for (id, params) in cases {
@@ -417,11 +420,12 @@ fn a_length_set_elsewhere_during_a_drag_starts_a_new_change() {
 }
 
 #[test]
-fn lock_and_readout_flip_when_on_is_left_out() {
+fn lock_readout_and_blur_flip_when_on_is_left_out() {
     let mut s = Session::new().unwrap();
     for (id, field, start) in [
         ("ruler.lock.set", "lock", false),
         ("ruler.readout.set", "readout", true),
+        ("ruler.blur.set", "blur", false),
     ] {
         let v = run(&mut s, id, json!({}));
         assert_eq!(v["ruler"][field], !start);

@@ -231,6 +231,14 @@ app had.
 
 - **Appearance:** background and tick colors, background opacity (drawn translucent), thickness
   and font. Presets are Paper, Ink, Highlighter and Glass, and palette colors can be used.
+- **Blur background** (off by default, in the menu and the settings): the desktop blurs what is
+  behind the ruler's shape, so a translucent ruler stays readable over busy content. It needs a
+  compositor with the Wayland `ext-background-effect-v1` protocol (GNOME 51, KDE Plasma 6.7);
+  elsewhere (X11, older GNOME, Windows and macOS for now) the switch says it is not available.
+  The blur shows while the ruler is the window Shade started with (alone or with the mini
+  picker beside it) or the last Shade window open. A ruler opened beside the main window or an
+  earlier mini picker is not blurred, and the switch says it shows when the ruler is Shade's
+  only window. No preset turns it on.
 - Settings are saved on every change, including orientation, length and position where the
   platform allows it.
 - **GNOME Wayland limits:** an app cannot keep itself on top, place its own window, or read the

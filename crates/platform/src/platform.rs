@@ -5,7 +5,7 @@ use std::fmt;
 use crate::fixture::Fixture;
 use crate::traits::{
     Appearance, Clipboard, ColorSampler, FileChooser, Instance, Launcher, Notifier, ScreenSource,
-    Shortcuts, Tray,
+    Shortcuts, Tray, WindowEffects,
 };
 
 /// The desktop services a session uses, each behind its trait. A backend crate
@@ -24,6 +24,7 @@ pub struct Platform {
     files: Box<dyn FileChooser>,
     instance: Box<dyn Instance>,
     launcher: Box<dyn Launcher>,
+    effects: Box<dyn WindowEffects>,
 }
 
 impl fmt::Debug for Platform {
@@ -66,7 +67,8 @@ pub struct Services {
 impl Platform {
     /// A platform named `name` (for logs and `app.about`) over the given services. The
     /// launcher starts as a fresh [`Fixture`] (it runs no commands); set a real one with
-    /// [`Platform::with_launcher`].
+    /// [`Platform::with_launcher`]. Window effects likewise start as a fixture (no blur); set
+    /// real ones with [`Platform::with_effects`].
     pub fn new(name: impl Into<String>, services: Services) -> Platform {
         Platform {
             name: name.into(),
@@ -80,7 +82,14 @@ impl Platform {
             files: services.files,
             instance: services.instance,
             launcher: Box::new(Fixture::new()),
+            effects: Box::new(Fixture::new()),
         }
+    }
+
+    /// The same platform with `effects` for compositor effects on windows.
+    pub fn with_effects(mut self, effects: Box<dyn WindowEffects>) -> Platform {
+        self.effects = effects;
+        self
     }
 
     /// The same platform with `launcher` running commands and "Open with...".
@@ -106,6 +115,7 @@ impl Platform {
             },
         )
         .with_launcher(Box::new(fixture.clone()))
+        .with_effects(Box::new(fixture.clone()))
     }
 
     /// The backend's name, such as `"fixture"` or `"linux"`.
@@ -161,5 +171,10 @@ impl Platform {
     /// The upload command and "Open with...".
     pub fn launcher(&mut self) -> &mut dyn Launcher {
         self.launcher.as_mut()
+    }
+
+    /// Compositor effects on windows (the ruler's background blur).
+    pub fn effects(&mut self) -> &mut dyn WindowEffects {
+        self.effects.as_mut()
     }
 }

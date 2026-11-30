@@ -10,7 +10,7 @@ surfaces   ui (egui, all platforms) · shade CLI · MCP · control channel
 engine     Session, command registry, undo history, keymap, jobs, settings, palette store
 core       doc (markup model) · render · canvas (editor behaviour) · color · measure
 platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier,
-           Appearance, FileChooser, Instance, Launcher
+           Appearance, FileChooser, Instance, Launcher, WindowEffects
 backends   linux (portals via ashpd) · windows · macos · fixture (tests, headless)
 ```
 
@@ -38,7 +38,8 @@ shade/
                         commands and a display list for overlays
     platform            traits only, plus the Fixture implementation
     platform-linux      ashpd portals (Screenshot, PickColor, Settings, FileChooser, OpenURI),
-                        X11 clipboard, D-Bus single instance, the upload command launcher;
+                        X11 clipboard, D-Bus single instance, the upload command launcher,
+                        Wayland window effects (ext-background-effect-v1 blur);
                         later the Background portal and the tray via StatusNotifierItem (ksni)
     platform-windows    later
     platform-macos      later
@@ -293,9 +294,21 @@ The traits live in `platform` (crates/platform/README.md has the details):
 | `FileChooser` | `open(FileRequest)` and `save(FileRequest)` return the chosen path, or `cancelled` |
 | `Instance` | `acquire()` returns `Primary` or `Secondary`; `forward(InstanceRequest)` from a secondary, `take_requests()` in the primary |
 | `Launcher` | `run_command(cmdline, file)` runs the upload command and returns its output; `open_with(file)` hands a file to another app |
+| `WindowEffects` | `set_background_blur(window, region \| None)` blurs what is behind a region of one of Shade's windows, or drops it; `unsupported` where the compositor cannot |
 
 The `Session` holds one `Platform`, a boxed service per trait, set with
-`Session::with_platform`. Calls fail with the shared error codes: `unsupported`, `cancelled`,
+`Session::with_platform`.
+
+`WindowEffects` takes a window as its native handles (`NativeWindow`: raw-window-handle's
+`HasWindowHandle` and `HasDisplayHandle`, which `eframe::Frame` is). eframe hands those out for
+the root viewport only, so the ruler is blurred while the root hosts it (the process started
+with it, or it is the last window left open), and not as a child viewport beside the main
+window or the mini picker. Each frame `ShadeApp::sync_blur` passes the root's `Frame` and the
+ruler's shape (or none when the root hosts another window) to `Session::sync_ruler_blur`, which
+asks the platform only when the region changes. The Linux backend (`WaylandEffects`) binds
+`ext_background_effect_manager_v1` on that `wl_display` with a separate event queue
+(libwayland through dlopen, no C build), and reads the display and surface only while their
+handles are borrowed. Calls fail with the shared error codes: `unsupported`, `cancelled`,
 `permission_denied`.
 
 The Fixture backend implements every trait from files and in-memory state, for tests and

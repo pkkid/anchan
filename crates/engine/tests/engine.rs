@@ -16,6 +16,8 @@ mod pick;
 mod platform;
 #[path = "engine/ruler.rs"]
 mod ruler;
+#[path = "engine/ruler_blur.rs"]
+mod ruler_blur;
 #[path = "engine/snap.rs"]
 mod snap;
 #[path = "engine/snap_annot.rs"]

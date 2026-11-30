@@ -3,7 +3,7 @@
 //! menu.
 //!
 //! It is the ui-kit preferences dialog: the four presets as cards, then the Appearance rows
-//! (background and tick colors, background opacity, thickness, font size), the Ruler rows
+//! (background and tick colors, background opacity, blur, thickness, font size), the Ruler rows
 //! (orientation, length, lock, cursor readout) and, on GNOME, a note on Keep on Top and window
 //! placement with the menu's Keep on Top… button. Every row reads the `ruler.*` settings
 //! each frame and runs a `ruler.*` command when it changes, so the ruler previews each change
@@ -50,6 +50,8 @@ pub const BACKGROUND: &str = "Background";
 pub const TICKS: &str = "Ticks and numbers";
 /// The background opacity row.
 pub const OPACITY: &str = "Background opacity";
+/// The blur row. Its subtitle says when the blur cannot show ([`super::blur::note`]).
+pub const BLUR: &str = "Blur background";
 /// The thickness row.
 pub const THICKNESS: &str = "Thickness";
 /// The font size row.
@@ -257,6 +259,7 @@ struct Current {
     length: f64,
     lock: bool,
     readout: bool,
+    blur: bool,
 }
 
 impl Current {
@@ -279,6 +282,7 @@ impl Current {
             length: num("ruler.length", 600.0),
             lock: get("ruler.lock").as_bool().unwrap_or(false),
             readout: get("ruler.readout").as_bool().unwrap_or(true),
+            blur: get("ruler.blur").as_bool().unwrap_or(false),
         }
     }
 }
@@ -373,6 +377,14 @@ fn content(ui: &mut Ui, cx: &mut Cx) {
         }
         if slider.dragged() {
             ctx.request_repaint();
+        }
+        let mut blur = now.blur;
+        let mut row = PrefRow::new(BLUR);
+        if let Some(note) = super::blur::note(cx.session()) {
+            row = row.subtitle(note);
+        }
+        if rows.row(row.switch(&mut blur)).changed() {
+            run(cx, "ruler.blur.set", json!({ "on": blur }));
         }
         let mut thickness = now.thickness;
         if rows

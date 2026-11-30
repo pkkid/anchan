@@ -74,8 +74,13 @@ type State = Rc<RefCell<(Session, Dispatcher)>>;
 
 /// The dialog alone in a window tall enough for all of it, on a fresh session.
 fn dialog() -> (State, TestUi<'static>) {
+    dialog_on(Session::new().unwrap())
+}
+
+/// [`dialog`] on `session`.
+fn dialog_on(session: Session) -> (State, TestUi<'static>) {
     let tokens = Tokens::adwaita(Scheme::Light, ADWAITA_BLUE);
-    let state: State = Rc::new(RefCell::new((Session::new().unwrap(), Dispatcher::new())));
+    let state: State = Rc::new(RefCell::new((session, Dispatcher::new())));
     let shared = Rc::clone(&state);
     let size = egui::Vec2::new(settings::window_size(&tokens).x, 1100.0);
     let mut open = true;
@@ -313,6 +318,9 @@ fn rows_send_their_commands() {
     assert!(did(&state, "ruler.lock.set", json!({ "on": true })));
     ui.click(settings::READOUT).unwrap();
     assert!(did(&state, "ruler.readout.set", json!({ "on": false })));
+    ui.click(settings::BLUR).unwrap();
+    assert!(did(&state, "ruler.blur.set", json!({ "on": true })));
+    assert_eq!(get(&state, "ruler.blur"), json!(true));
 
     ui.click(settings::ORIENTATION).unwrap();
     ui.click("Vertical").unwrap();
@@ -398,4 +406,86 @@ fn hiding_the_ruler_closes_the_dialog() {
         !ui.has(settings::PRESETS),
         "it does not come back with the ruler"
     );
+}
+
+#[test]
+fn the_blur_row_says_when_the_desktop_cannot_blur() {
+    let (_, mut ui) = dialog();
+    ui.run().unwrap();
+    let note = |ui: &TestUi<'_>| {
+        ui.get(settings::BLUR)
+            .unwrap()
+            .accesskit_node()
+            .description()
+    };
+    assert_eq!(note(&ui), None);
+
+    // A compositor without the protocol answered the ruler's first sync.
+    let fx = shade_engine::Fixture::new();
+    let mut session = Session::new()
+        .unwrap()
+        .with_platform(shade_engine::Platform::fixture(&fx));
+    let shape = shade_engine::ruler::RulerShape {
+        width: 600,
+        height: 40,
+        radius: 4,
+    };
+    session.sync_ruler_blur(&NoWindow, Some(shape));
+    assert!(session.ruler_blur().unavailable());
+    let (state, mut ui) = dialog_on(session);
+    ui.run().unwrap();
+    assert_eq!(
+        note(&ui).as_deref(),
+        Some(shade_ui::ruler::blur::UNAVAILABLE)
+    );
+    // The switch still saves the choice.
+    ui.click(settings::BLUR).unwrap();
+    assert_eq!(get(&state, "ruler.blur"), json!(true));
+}
+
+#[test]
+fn the_blur_row_says_when_the_ruler_is_not_alone() {
+    let fx = shade_engine::Fixture::new();
+    fx.set_blur_supported(true);
+    let mut session = Session::new()
+        .unwrap()
+        .with_platform(shade_engine::Platform::fixture(&fx));
+    session
+        .execute("ruler.blur.set", json!({ "on": true }))
+        .unwrap();
+    // The root window shows the editor, not the ruler.
+    session.sync_ruler_blur(&NoWindow, None);
+    let (_, mut ui) = dialog_on(session);
+    ui.run().unwrap();
+    let note = ui
+        .get(settings::BLUR)
+        .unwrap()
+        .accesskit_node()
+        .description();
+    assert_eq!(note.as_deref(), Some(shade_ui::ruler::blur::ALONE));
+}
+
+/// A window with no native handles: the fixture platform never reads them.
+struct NoWindow;
+
+impl shade_engine::raw_window_handle::HasWindowHandle for NoWindow {
+    fn window_handle(
+        &self,
+    ) -> Result<
+        shade_engine::raw_window_handle::WindowHandle<'_>,
+        shade_engine::raw_window_handle::HandleError,
+    > {
+        Err(shade_engine::raw_window_handle::HandleError::Unavailable)
+    }
+}
+
+impl shade_engine::raw_window_handle::HasDisplayHandle for NoWindow {
+    fn display_handle(
+        &self,
+    ) -> Result<
+        shade_engine::raw_window_handle::DisplayHandle<'_>,
+        shade_engine::raw_window_handle::HandleError,
+    > {
+        Err(shade_engine::raw_window_handle::HandleError::Unavailable)
+    }
 }

@@ -380,6 +380,21 @@ impl ShadeApp {
         }
     }
 
+    /// Asks for the ruler's background blur on the root viewport's native `window` (the eframe
+    /// [`Frame`](eframe::Frame)): over the ruler's shape while the root hosts the ruler, none
+    /// once it hosts another window. Only the root has a native handle, so a ruler in a child
+    /// viewport is not blurred ([`ruler::blur::note`] says so). The engine asks the platform
+    /// only when this changes.
+    pub fn sync_blur(&mut self, ctx: &egui::Context, window: &dyn shade_engine::NativeWindow) {
+        let ruler_open = self.is_open(Window::Ruler);
+        if !ruler_open && !self.session.ruler_blur().on() {
+            return;
+        }
+        let shape = (ruler_open && self.root == Window::Ruler)
+            .then(|| ruler::blur::shape(ctx, ctx.content_rect()));
+        self.session.sync_ruler_blur(window, shape);
+    }
+
     /// The window that shows toasts and, outside the shell, the busy state: the main window
     /// when open, else the first open one of the mini picker, the ruler and the loupe.
     fn overlay_host(&self) -> Option<Window> {
@@ -639,8 +654,10 @@ impl eframe::App for ShadeApp {
         ruler::CLEAR.to_normalized_gamma_f32()
     }
 
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.frame(ui);
+        let ctx = ui.ctx().clone();
+        self.sync_blur(&ctx, frame);
     }
 }
 

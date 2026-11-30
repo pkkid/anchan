@@ -100,6 +100,7 @@ fn ruler_menu_snapshot_matches_the_mockup() {
         menu::BACKGROUND,
         menu::OPACITY,
         menu::LENGTH,
+        menu::BLUR,
         menu::KEEP_ON_TOP,
         menu::LOCK,
         menu::READOUT,
@@ -221,6 +222,15 @@ fn lock_and_readout_checks_flip_their_settings() {
         Some(json!({ "on": false }))
     ));
     assert_eq!(setting(&app, "ruler.readout"), json!(false));
+}
+
+#[test]
+fn blur_check_flips_its_setting() {
+    let (app, mut ui) = open_menu();
+    ui.click(menu::BLUR).unwrap();
+    assert!(sent(&app, "ruler.blur.set", Some(json!({ "on": true }))));
+    assert_eq!(setting(&app, "ruler.blur"), json!(true));
+    assert_eq!(toast_title(&app), None);
 }
 
 #[test]

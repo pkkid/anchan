@@ -1,6 +1,6 @@
 //! The ruler's right-click menu (docs/ux-guidelines.md §7 Ruler): the orientation radios, the
-//! Background / Opacity / Length submenus, Keep on Top…, Lock Position, Show Cursor Readout,
-//! Settings… and Close. Every item runs a `ruler.*` command; Settings… opens [`settings`].
+//! Background / Opacity / Length submenus, Blur Background, Keep on Top…, Lock Position, Show
+//! Cursor Readout, Settings… and Close. Every item runs a `ruler.*` command; Settings… opens [`settings`].
 //!
 //! The ruler window is only 40 px thick and an egui popup cannot leave its window, so the menu
 //! gets a window of its own: an undecorated, transparent immediate viewport ([`viewport_id`])
@@ -40,6 +40,8 @@ pub const BACKGROUND: &str = "Background";
 pub const OPACITY: &str = "Opacity";
 /// The Length submenu.
 pub const LENGTH: &str = "Length";
+/// The "Blur Background" check. Its tooltip says when the blur cannot show ([`super::blur::note`]).
+pub const BLUR: &str = "Blur Background";
 /// The "Keep on Top…" item's label.
 pub const KEEP_ON_TOP: &str = "Keep on Top…";
 /// The inline note on "Keep on Top…" (its tooltip).
@@ -225,6 +227,7 @@ struct Current {
     length: i64,
     lock: bool,
     readout: bool,
+    blur: bool,
 }
 
 impl Current {
@@ -232,6 +235,7 @@ impl Current {
         let settings = cx.session().settings();
         let get = |key: &str| settings.get(key).unwrap_or(Value::Null);
         Current {
+            blur: get("ruler.blur").as_bool().unwrap_or(false),
             horizontal: get("ruler.orientation").as_str() != Some("vertical"),
             preset: get("ruler.preset").as_str().unwrap_or_default().to_string(),
             opacity: get("ruler.opacity").as_i64().unwrap_or(-1),
@@ -284,6 +288,15 @@ fn items(menu: &mut Menu<'_, '_>, cx: &mut Cx) {
             }
         }
     });
+    let mut blur = now.blur;
+    let check = menu.check(BLUR, &mut blur, None);
+    let check = match super::blur::note(cx.session()) {
+        Some(note) => check.on_hover_text(note),
+        None => check,
+    };
+    if check.clicked() {
+        run(cx, "ruler.blur.set", json!({ "on": blur }));
+    }
     menu.separator();
 
     if menu

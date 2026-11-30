@@ -258,3 +258,43 @@ pub trait Launcher: Send {
     /// answers `cancelled`.
     fn open_with(&mut self, file: &std::path::Path) -> Result<(), Error>;
 }
+
+/// One rectangle of a window region, in the window's logical pixels (surface coordinates).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RegionRect {
+    /// Left edge.
+    pub x: i32,
+    /// Top edge.
+    pub y: i32,
+    /// Width.
+    pub width: i32,
+    /// Height.
+    pub height: i32,
+}
+
+/// A native window: its window and display handles (`eframe::Frame` is one). A handle is
+/// only valid while it is borrowed, so a backend reads it during the call and keeps nothing
+/// that needs it afterwards.
+pub trait NativeWindow:
+    raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
+{
+}
+
+impl<T: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle + ?Sized>
+    NativeWindow for T
+{
+}
+
+/// Compositor effects on a window: today, blurring what is behind a translucent window
+/// (Wayland `ext-background-effect-v1`).
+pub trait WindowEffects: Send {
+    /// Blurs what is behind `region` (the union of its rectangles) of `window`, or drops the
+    /// blur when `region` is `None`. The change shows when the window next draws. Answers
+    /// `unsupported` when the window system or compositor cannot blur, and changes nothing
+    /// then.
+    fn set_background_blur(
+        &mut self,
+        window: &dyn NativeWindow,
+        region: Option<&[RegionRect]>,
+    ) -> Result<(), Error>;
+}

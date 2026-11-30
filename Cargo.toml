@@ -56,6 +56,13 @@ proptest = { version = "1.11", default-features = false, features = ["std"] }
 sha2 = { version = "0.10", default-features = false }
 zune-core = "0.5"
 zune-jpeg = "0.5"
+# Wayland for the ruler's background blur (ext-background-effect-v1) on winit's own
+# connection: `client_system` gives libwayland's display, loaded with dlopen (no C build).
+wayland-backend = { version = "0.3", default-features = false, features = ["client_system", "dlopen"] }
+wayland-client = { version = "0.31", default-features = false }
+wayland-protocols = { version = "0.32", default-features = false, features = ["client", "staging"] }
+# Native window handles (the ruler's surface for window effects), the version eframe hands out.
+raw-window-handle = "0.6"
 toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }
 x11rb-protocol = { version = "0.13", default-features = false, features = ["std"] }
 # D-Bus for the portals: zbus on its own async-io executor, no tokio. ashpd 0.13 is the newest

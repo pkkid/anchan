@@ -11,11 +11,12 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 | `settings` | `PortalAppearance` (`Appearance` on the Settings portal), cached and kept current by the change signal over a `SettingsBackend` seam, with `DesktopSettings`, the real one. |
 | `file_chooser` | `PortalFileChooser` (`FileChooser` on the FileChooser portal) over a `FileChooserBackend` seam, with `DesktopFileChooser`, the real one. |
 | `launcher` | `LinuxLauncher` (`Launcher`): `run`, the upload command through `/bin/sh` with a timeout and output cap, and "Open with..." over the `Opener` seam, with `DesktopOpener` (the OpenURI portal) the real one. |
+| `effects` | `WaylandEffects` (`WindowEffects`, Linux only): the ruler's blur through `ext-background-effect-v1`, bound on the window's own `wl_display` (winit's) with a separate event queue, the surface taken from the window's borrowed Wayland handle. An effect whose surface is gone is only destroyed, since a blur region on a destroyed surface is a protocol error. The crate is `deny(unsafe_code)` for its two scoped `allow`s here. |
 | `instance` | `DbusInstance` (`Instance` on the session bus name `io.github.pkkid.Shade`) and the checks the primary runs on every forwarded call. |
 
 `shade_platform_linux::platform()` builds the Linux `Platform`: the portals (Screenshot,
-PickColor, Settings, FileChooser), the X11 clipboard, the launcher and single instance over
-D-Bus, with `Fixture` services for what is not built yet (shortcuts, tray, notifier). Building
+PickColor, Settings, FileChooser), the X11 clipboard, the launcher, single instance over
+D-Bus and the Wayland window effects, with `Fixture` services for what is not built yet (shortcuts, tray, notifier). Building
 it touches no desktop; each service connects when first called.
 
 ## Portals

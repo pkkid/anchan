@@ -27,6 +27,9 @@ mod loupe;
 #[path = "ui/ruler_draw.rs"]
 mod ruler_draw;
 
+#[path = "ui/ruler_blur.rs"]
+mod ruler_blur;
+
 #[path = "ui/snap_style.rs"]
 mod snap_style;
 

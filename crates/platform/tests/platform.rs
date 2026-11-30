@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 
 use shade_core::{Color, ErrorCode, PixelRect, ScaleFactor};
+use shade_platform::raw_window_handle;
 use shade_platform::{
     CaptureMode, CaptureRequest, ClipboardData, ColorScheme, FileFilter, FileRequest, Fixture,
-    InstanceRequest, Notification, Platform, RgbaImage, Role, Service, Shortcut, TrayItem,
-    TrayMenu,
+    InstanceRequest, Notification, Platform, RegionRect, RgbaImage, Role, Service, Shortcut,
+    TrayItem, TrayMenu,
 };
 
 #[cfg(test)]
@@ -478,4 +479,53 @@ fn snap_area_and_window_captures_with_the_pointer_survive_a_cancel_mid_selection
     );
     fx.set_area(None);
     assert!(p.screen().capture(area).is_ok());
+}
+
+/// A window with no handles: the fixture never reads them.
+struct NoWindow;
+
+impl raw_window_handle::HasWindowHandle for NoWindow {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
+}
+
+impl raw_window_handle::HasDisplayHandle for NoWindow {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
+}
+
+#[test]
+fn fixture_blur_is_unsupported_until_scripted_and_records_every_request() {
+    let fx = Fixture::new();
+    let mut p = Platform::fixture(&fx);
+    let region = [RegionRect {
+        x: 0,
+        y: 0,
+        width: 600,
+        height: 40,
+    }];
+    let w = &NoWindow;
+    let err = p
+        .effects()
+        .set_background_blur(w, Some(&region))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Unsupported);
+    fx.set_blur_supported(true);
+    p.effects().set_background_blur(w, Some(&region)).unwrap();
+    p.effects().set_background_blur(w, None).unwrap();
+    fx.fail_next(Service::Effects, ErrorCode::Io);
+    assert_eq!(
+        p.effects().set_background_blur(w, None).unwrap_err().code,
+        ErrorCode::Io
+    );
+    assert_eq!(
+        fx.blur_requests(),
+        vec![Some(region.to_vec()), Some(region.to_vec()), None]
+    );
 }

@@ -11,8 +11,10 @@
 //! [`ViewportCommand::BeginResize`], and the new length is saved back to `ruler.length` (one
 //! `coalesce` key per drag). While `ruler.lock` is on (L) both are refused. A middle-click
 //! runs `ruler.rotate` (as R does), right-click opens [`menu::show`], double-click
-//! [`settings::show`]. [`draw`] paints the ticks, numbers and cursor readout.
+//! [`settings::show`]. [`draw`] paints the ticks, numbers and cursor readout, and [`blur`] has
+//! the ruler's shape for the background blur and the note its switch shows.
 
+pub mod blur;
 pub mod draw;
 pub mod menu;
 pub mod settings;
