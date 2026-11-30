@@ -267,10 +267,14 @@ fn a_middle_drag_pans_through_its_release_even_in_one_frame() {
         Event::PointerMoved(from),
         middle(from, true),
         Event::PointerMoved(far),
-        middle(far, false),
+        middle(far + Vec2::new(-50.0, 0.0), false),
     ]);
     ui.run().unwrap();
-    assert_eq!(left(&ui), start - 400.0, "the whole drag pans");
+    assert_eq!(
+        left(&ui),
+        start - 450.0,
+        "the whole drag pans, release included"
+    );
 }
 
 #[test]
