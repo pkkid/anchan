@@ -183,7 +183,8 @@ fn background_swatches_apply_presets_and_plus_opens_settings() {
     right_click(&mut ui);
     open_submenu(&mut ui, menu::BACKGROUND, menu::CUSTOM);
     ui.click(menu::CUSTOM).unwrap();
-    assert_eq!(toast_title(&app).as_deref(), Some(settings::NOT_YET));
+    ui.run().unwrap();
+    assert!(ui.has(settings::PRESETS), "+ opens the settings dialog");
 }
 
 #[test]
@@ -226,8 +227,13 @@ fn lock_and_readout_checks_flip_their_settings() {
 fn settings_opens_the_dialog_and_close_hides_the_ruler() {
     let (app, mut ui) = open_menu();
     ui.click(menu::SETTINGS).unwrap();
-    assert_eq!(toast_title(&app).as_deref(), Some(settings::NOT_YET));
+    ui.run().unwrap();
+    assert!(ui.has(settings::PRESETS), "the dialog is open");
     assert!(!ui.has(menu::SETTINGS), "the menu closed");
+    // The dialog's close button.
+    ui.click("Close").unwrap();
+    ui.run().unwrap();
+    assert!(!ui.has(settings::PRESETS), "the dialog closed");
 
     right_click(&mut ui);
     ui.click(menu::CLOSE).unwrap();
