@@ -324,3 +324,52 @@ fn a_huge_annotation_draws_only_what_lands_on_the_render() {
     let p = render_with(&shot(100, 100), &off, 1.0, 0);
     assert_eq!(px(&p, 99, 99), [238, 238, 238, 255]);
 }
+
+#[test]
+fn an_outline_reaches_into_a_crop_from_glyphs_outside_it() {
+    let source = shot(200, 120);
+    let items = [Item::Text(Text::Text {
+        origin: pt(20.0, 10.0),
+        text: "I".into(),
+        style: style(100.0),
+        background: TextBackground::Outline,
+        background_color: rgba(20, 20, 140, 255),
+        background_opacity: 1.0,
+    })];
+    let frame = Frame {
+        background: Background::None,
+        ..Frame::default()
+    };
+    let render = |export_crop| {
+        let scene = Scene {
+            source: &source,
+            crop: None,
+            rotation: 0,
+            frame: &frame,
+            export_crop,
+            items: &items,
+        };
+        Renderer::new().render_pixmap(&scene, 1.0).unwrap()
+    };
+    let full = render(None);
+    // The first column right of the glyph's red ink: only the outline is there.
+    let last_red = (0..200)
+        .filter(|&x| count_near(&full, (x, 0, x + 1, 120), [230, 40, 50]) > 0)
+        .max()
+        .unwrap();
+    let k = last_red + 2;
+    assert!(count_near(&full, (k, 0, k + 1, 120), [20, 20, 140]) > 0);
+    // A crop starting there shows the same outline, though its glyph is outside the crop.
+    let crop = shade_core::geometry::PixelRect {
+        x: k as i32,
+        y: 0,
+        width: 200 - k,
+        height: 120,
+    };
+    let cropped = render(Some(crop));
+    for y in 0..120 {
+        for x in 0..4 {
+            assert_eq!(px(&cropped, x, y), px(&full, x + k, y), "({x}, {y})");
+        }
+    }
+}

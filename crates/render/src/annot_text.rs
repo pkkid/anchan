@@ -166,6 +166,12 @@ fn draw_text(
         ctx,
         origin,
         [bx - ink, by - ink, bw + 2.0 * ink, bh + 2.0 * ink],
+        // Glyphs just off the output still grow an outline onto it.
+        if background == TextBackground::Outline {
+            pad_x.round()
+        } else {
+            0.0
+        },
     ) else {
         return Ok(());
     };
@@ -204,7 +210,7 @@ fn draw_badge(
     }
     let d = diameter as f32 * ctx.scale;
     let r = d / 2.0;
-    let Some(mut sheet) = Sheet::new(out, ctx, center, [-r, -r, d, d]) else {
+    let Some(mut sheet) = Sheet::new(out, ctx, center, [-r, -r, d, d], 0.0) else {
         return Ok(());
     };
     if let Some(circle) = PathBuilder::from_circle(0.0, 0.0, r) {
@@ -273,12 +279,14 @@ struct Sheet {
 
 impl Sheet {
     /// A sheet for drawing within `[x, y, w, h]` around the anchor at source point `at`, or
-    /// `None` when none of it lands on `out`.
+    /// `None` when none of it lands on `out`. The sheet reaches `bleed` pixels past the
+    /// output's edges, for drawing that spreads (an outline) from what lies just outside.
     fn new(
         out: &PixmapMut<'_>,
         ctx: &DrawCtx<'_>,
         at: Point,
         [x, y, w, h]: [f32; 4],
+        bleed: f32,
     ) -> Option<Sheet> {
         let s = ctx.scale;
         let t = ctx
@@ -302,14 +310,14 @@ impl Sheet {
         ];
         to_out.invert()?.map_points(&mut corners);
         let [a, b] = corners;
-        let left = x.max(a.x.min(b.x)).floor();
-        let top = y.max(a.y.min(b.y)).floor();
-        let right = (x + w).min(a.x.max(b.x)).ceil();
-        let bottom = (y + h).min(a.y.max(b.y)).ceil();
+        let left = x.max(a.x.min(b.x) - bleed).floor();
+        let top = y.max(a.y.min(b.y) - bleed).floor();
+        let right = (x + w).min(a.x.max(b.x) + bleed).ceil();
+        let bottom = (y + h).min(a.y.max(b.y) + bleed).ceil();
         if !(right > left && bottom > top) {
             return None;
         }
-        // At most the output's size, which is checked against the limits.
+        // At most the output's size (checked against the limits) plus the bleed.
         let pixmap = Pixmap::new((right - left) as u32, (bottom - top) as u32)?;
         Some(Sheet {
             pixmap,
