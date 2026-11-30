@@ -209,8 +209,11 @@ impl Sandbox {
             .map_or(0, |d| d.subsec_nanos());
         let dir =
             std::env::temp_dir().join(format!("shade-gate-M2.20-{}-{nanos}", std::process::id()));
-        let made = std::fs::create_dir_all(dir.join("run"))
-            .and_then(|()| std::fs::create_dir_all(dir.join("home")))
+        // `create_dir` fails on a leftover folder, so a stale one is never reused or removed.
+        std::fs::create_dir(&dir)
+            .map_err(|err| format!("could not make the test sandbox: {err}"))?;
+        let made = std::fs::create_dir(dir.join("run"))
+            .and_then(|()| std::fs::create_dir(dir.join("home")))
             .and_then(|()| private(&dir.join("run")));
         match made {
             Ok(()) => Ok(Sandbox { dir }),
