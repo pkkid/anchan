@@ -329,6 +329,8 @@ fn render_preview(session: &mut Session, max_size: u32) -> Value {
     let max = f64::from(max_size);
     let mut scale = fit(longest, max);
     let mut probed = false;
+    // The last render that fit, kept in case growing from the probe fails.
+    let mut fallback: Option<Value> = None;
     for _ in 0..PREVIEW_TRIES {
         let envelope = session.execute_envelope("snap.render", json!({ "scale": scale }));
         let result = match &envelope {
@@ -339,7 +341,10 @@ fn render_preview(session: &mut Session, max_size: u32) -> Value {
                 scale = MIN_SCALE;
                 continue;
             }
-            Envelope::Err(_) => return call_result(&envelope_value(&envelope), false),
+            Envelope::Err(_) => match fallback {
+                Some(result) => return preview_result(&result),
+                None => return call_result(&envelope_value(&envelope), false),
+            },
         };
         let longest = side(result, "width").max(side(result, "height"));
         let png = result
@@ -353,6 +358,7 @@ fn render_preview(session: &mut Session, max_size: u32) -> Value {
             0.9 * (PREVIEW_MAX_BASE64 as f64 / png.len() as f64).sqrt()
         } else if std::mem::take(&mut probed) && longest > 0.0 && scale < 1.0 {
             // Measured at the smallest scale: grow once to fit `max_size`.
+            fallback = Some(result.clone());
             max / longest
         } else {
             return preview_result(result);
@@ -362,6 +368,9 @@ fn render_preview(session: &mut Session, max_size: u32) -> Value {
         }
         // Floor-ish: a fractional pixel can round the render up, so aim just under.
         scale = (scale * factor * 0.999).clamp(MIN_SCALE, 1.0);
+    }
+    if let Some(result) = fallback {
+        return preview_result(&result);
     }
     let envelope = Envelope::err(
         Error::bad_params(format!(
