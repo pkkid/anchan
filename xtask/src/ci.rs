@@ -5,7 +5,7 @@
 //! fails, so one run shows everything that needs fixing.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// What a step reports: `Ok` to pass, `Err` with a one-line reason to fail.
@@ -176,8 +176,119 @@ fn clippy(ctx: &Ctx) -> StepResult {
 }
 
 fn test(ctx: &Ctx) -> StepResult {
-    let (label, cmd) = test_command(ctx);
+    let (label, mut cmd) = test_command(ctx);
+    let sandbox = Sandbox::new()?;
+    sandbox.apply(&mut cmd);
     ctx.run_cmd(label, cmd)
+}
+
+/// Variables that lead to the live desktop session. The test step runs without them.
+pub const LIVE_VARS: &[&str] = &[
+    "WAYLAND_DISPLAY",
+    "WAYLAND_SOCKET",
+    "DISPLAY",
+    "XAUTHORITY",
+    "XDG_SESSION_TYPE",
+    "PIPEWIRE_RUNTIME_DIR",
+    "PIPEWIRE_REMOTE",
+    "PULSE_SERVER",
+    "AT_SPI_BUS_ADDRESS",
+];
+
+/// A scratch folder that stands in for the user's session while the tests run: a dead
+/// session bus, an empty runtime dir and fresh home and XDG dirs. Removed when dropped.
+pub struct Sandbox {
+    dir: PathBuf,
+}
+
+impl Sandbox {
+    /// Creates the folder, with a runtime dir only the user can read, as the XDG spec asks.
+    pub fn new() -> Result<Sandbox, String> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("shade-gate-M2.20-{}-{nanos}", std::process::id()));
+        let made = std::fs::create_dir_all(dir.join("run"))
+            .and_then(|()| std::fs::create_dir_all(dir.join("home")))
+            .and_then(|()| private(&dir.join("run")));
+        match made {
+            Ok(()) => Ok(Sandbox { dir }),
+            Err(err) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                Err(format!("could not make the test sandbox: {err}"))
+            }
+        }
+    }
+
+    /// Points `cmd` at this sandbox instead of the live session (see [`sandbox_env`]).
+    pub fn apply(&self, cmd: &mut Command) {
+        for (key, value) in sandbox_env(&self.dir, |k| std::env::var_os(k)) {
+            match value {
+                Some(value) => cmd.env(key, value),
+                None => cmd.env_remove(key),
+            };
+        }
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(unix)]
+fn private(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn private(_dir: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// The environment changes that cut a test run off from the live desktop, given the
+/// sandbox folder and the current environment. `None` removes the variable.
+///
+/// The display variables go, the session bus address leads to a socket nobody listens on,
+/// the runtime, home and XDG dirs are fresh folders in `dir`, and GLib keeps settings in
+/// memory. Cargo and rustup are pinned to the folders they use now, since `HOME` moves.
+/// Tests that need a bus or a compositor start a private one, as `scripts/headless-run.sh`
+/// does.
+pub fn sandbox_env(
+    dir: &Path,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(&'static str, Option<OsString>)> {
+    let mut out: Vec<(&'static str, Option<OsString>)> =
+        LIVE_VARS.iter().map(|key| (*key, None)).collect();
+    let home = dir.join("home");
+    let real_home = env("HOME").map(PathBuf::from);
+    // Pin before moving HOME, so cargo and rustup still find their toolchains.
+    for (key, default) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        let value =
+            env(key).or_else(|| real_home.as_ref().map(|h| h.join(default).into_os_string()));
+        if value.is_some() {
+            out.push((key, value));
+        }
+    }
+    let path = |p: PathBuf| Some(p.into_os_string());
+    let mut bus = OsString::from("unix:path=");
+    bus.push(dir.join("no-bus"));
+    out.extend([
+        ("DBUS_SESSION_BUS_ADDRESS", Some(bus)),
+        ("XDG_RUNTIME_DIR", path(dir.join("run"))),
+        ("HOME", path(home.clone())),
+        ("XDG_CONFIG_HOME", path(home.join("config"))),
+        ("XDG_DATA_HOME", path(home.join("data"))),
+        ("XDG_CACHE_HOME", path(home.join("cache"))),
+        ("XDG_STATE_HOME", path(home.join("state"))),
+        ("GSETTINGS_BACKEND", Some("memory".into())),
+        ("GIO_USE_VFS", Some("local".into())),
+        ("GVFS_DISABLE_FUSE", Some("1".into())),
+    ]);
+    out
 }
 
 /// The test step's command. The full gate also runs heavy tests and sets
@@ -275,6 +386,135 @@ mod tests {
         assert_eq!(full_tests_env(&quick), None);
         let (_, cmd) = test_command(&quick);
         assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["test", "--workspace"]);
+    }
+
+    /// A live session's environment, as the gate would see it from a GNOME terminal.
+    fn live_env(key: &str) -> Option<OsString> {
+        let value = match key {
+            "HOME" => "/home/someone",
+            "WAYLAND_DISPLAY" => "wayland-0",
+            "WAYLAND_SOCKET" => "3",
+            "DISPLAY" => ":0",
+            "XAUTHORITY" => "/run/user/1000/.mutter-Xwaylandauth",
+            "XDG_SESSION_TYPE" => "wayland",
+            "PIPEWIRE_RUNTIME_DIR" => "/run/user/1000",
+            "PIPEWIRE_REMOTE" => "pipewire-0",
+            "PULSE_SERVER" => "unix:/run/user/1000/pulse/native",
+            "AT_SPI_BUS_ADDRESS" => "unix:path=/run/user/1000/at-spi/bus",
+            "DBUS_SESSION_BUS_ADDRESS" => "unix:path=/run/user/1000/bus",
+            "XDG_RUNTIME_DIR" => "/run/user/1000",
+            "XDG_CONFIG_HOME" => "/home/someone/.config",
+            "XDG_DATA_HOME" => "/home/someone/.local/share",
+            "XDG_CACHE_HOME" => "/home/someone/.cache",
+            "XDG_STATE_HOME" => "/home/someone/.local/state",
+            _ => return None,
+        };
+        Some(value.into())
+    }
+
+    fn lookup<'a>(
+        env: &'a [(&'static str, Option<OsString>)],
+        key: &str,
+    ) -> Option<&'a Option<OsString>> {
+        env.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
+    }
+
+    #[test]
+    fn no_live_session_variable_passes_through_the_sandbox() {
+        let dir = Path::new("/tmp/shade-gate-sandbox");
+        let env = sandbox_env(dir, live_env);
+        for key in LIVE_VARS {
+            assert_eq!(lookup(&env, key), Some(&None), "{key} must be removed");
+        }
+        // Everything the live env sets is either removed or replaced by a value in `dir`.
+        let all = [
+            LIVE_VARS,
+            &[
+                "HOME",
+                "DBUS_SESSION_BUS_ADDRESS",
+                "XDG_RUNTIME_DIR",
+                "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME",
+                "XDG_CACHE_HOME",
+                "XDG_STATE_HOME",
+            ],
+        ]
+        .concat();
+        for key in all {
+            let live = live_env(key);
+            assert!(live.is_some(), "{key} missing from the live fixture");
+            match lookup(&env, key) {
+                Some(None) => {}
+                Some(Some(value)) => {
+                    assert_ne!(Some(value), live.as_ref(), "{key} passed through");
+                    let text = value.to_string_lossy();
+                    assert!(text.contains("/tmp/shade-gate-sandbox"), "{key}={text}");
+                }
+                None => panic!("{key} is left as the live session has it"),
+            }
+        }
+        assert_eq!(
+            lookup(&env, "DBUS_SESSION_BUS_ADDRESS"),
+            Some(&Some("unix:path=/tmp/shade-gate-sandbox/no-bus".into()))
+        );
+        assert_eq!(
+            lookup(&env, "GSETTINGS_BACKEND"),
+            Some(&Some("memory".into()))
+        );
+    }
+
+    #[test]
+    fn cargo_and_rustup_keep_their_folders_when_home_moves() {
+        let dir = Path::new("/tmp/shade-gate-sandbox");
+        let env = sandbox_env(dir, live_env);
+        assert_eq!(
+            lookup(&env, "CARGO_HOME"),
+            Some(&Some("/home/someone/.cargo".into()))
+        );
+        assert_eq!(
+            lookup(&env, "RUSTUP_HOME"),
+            Some(&Some("/home/someone/.rustup".into()))
+        );
+        let set = |key: &str| match key {
+            "CARGO_HOME" => Some("/opt/cargo".into()),
+            other => live_env(other),
+        };
+        let env = sandbox_env(dir, set);
+        assert_eq!(lookup(&env, "CARGO_HOME"), Some(&Some("/opt/cargo".into())));
+        // With no HOME and nothing set, there is nothing to pin.
+        let env = sandbox_env(dir, |_| None);
+        assert_eq!(lookup(&env, "CARGO_HOME"), None);
+        assert_eq!(lookup(&env, "RUSTUP_HOME"), None);
+    }
+
+    #[test]
+    fn the_test_step_runs_in_a_private_sandbox() {
+        let sandbox = Sandbox::new().unwrap();
+        let (_, mut cmd) = test_command(&quiet_ctx(PathBuf::from(".")));
+        sandbox.apply(&mut cmd);
+        let envs: Vec<_> = cmd.get_envs().collect();
+        for key in LIVE_VARS {
+            let found = envs.iter().find(|(k, _)| *k == *key);
+            assert_eq!(found.map(|(_, v)| *v), Some(None), "{key} must be removed");
+        }
+        let get = |key: &str| {
+            envs.iter()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, v)| *v)
+                .map(PathBuf::from)
+        };
+        let run = get("XDG_RUNTIME_DIR").unwrap();
+        assert!(run.starts_with(&sandbox.dir) && run.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&run).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        assert!(get("HOME").unwrap().starts_with(&sandbox.dir));
+        let dir = sandbox.dir.clone();
+        drop(sandbox);
+        assert!(!dir.exists(), "the sandbox is removed after the run");
     }
 
     /// A one-crate workspace in a scratch folder. `lib` is the crate's `src/lib.rs`.
