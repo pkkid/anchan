@@ -279,10 +279,12 @@ fn card(ui: &mut Ui, t: &Tokens, look: &Look, selected: bool, is_default: bool) 
         ui,
         t,
         Pos2::new(tile.center().x, tile.max.y + t.spacing.grid),
+        TILE.x,
         &look.name,
         selected,
     );
-    response
+    // A long name is cut under the card; the tooltip has all of it.
+    response.on_hover_text(&look.name)
 }
 
 /// The replace and delete dialogs, while open.

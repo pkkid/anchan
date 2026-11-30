@@ -9,8 +9,8 @@
 
 use egui::epaint::{Mesh, Vertex};
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Id, Key, Layout, Pos2, Rect, RichText, Role,
-    Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align, Color32, CornerRadius, FontId, Id, Key, Layout, Pos2, Rect, RichText, Role, Sense,
+    Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
 use shade_core::Color;
@@ -1223,13 +1223,16 @@ pub fn paint_miniature(ui: &Ui, t: &Tokens, rect: Rect, frame: &Value) {
     }
 }
 
-/// The text of the dim caption under a Look card.
-pub fn name_text(ui: &Ui, t: &Tokens, at: Pos2, name: &str, strong: bool) {
-    ui.painter().text(
-        at,
-        Align2::CENTER_TOP,
-        name,
+/// The dim caption under a Look card, cut to `width` with an ellipsis.
+pub fn name_text(ui: &Ui, t: &Tokens, at: Pos2, width: f32, name: &str, strong: bool) {
+    let color = if strong { t.colors.fg } else { t.colors.fg_dim };
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        name.to_owned(),
         FontId::proportional(t.type_scale.caption),
-        if strong { t.colors.fg } else { t.colors.fg_dim },
+        color,
     );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    let galley = ui.painter().layout_job(job);
+    let pos = Pos2::new(at.x - galley.size().x / 2.0, at.y);
+    ui.painter().galley(pos, galley, color);
 }
