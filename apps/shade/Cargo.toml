@@ -13,12 +13,15 @@ name = "shade"
 path = "src/main.rs"
 
 [dependencies]
+shade-control.workspace = true
 shade-core.workspace = true
 shade-engine.workspace = true
-shade-platform.workspace = true
-serde_json.workspace = true
 shade-fs.workspace = true
 shade-mcp.workspace = true
+shade-platform.workspace = true
+shade-platform-linux.workspace = true
+shade-ui.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

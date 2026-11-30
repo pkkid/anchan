@@ -47,6 +47,32 @@ Tests never touch the real user dirs. Take scratch dirs from `shade_fs::testing:
 point the app at them with `shade_fs::AppDirs::new` or, for a spawned binary, the
 `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` environment variables.
 
+### A headless primary: `shade serve`
+
+`shade serve [--screen <png>]` is a running Shade with no window, for tests of the launch and
+forwarding path. It becomes primary through single instance, prints one ready line
+(`{"ok": true, "result": {"serving": true, "pid": N}}`), then runs every request later
+processes forward to it until one runs `app.quit`. A Shade already running makes it fail with
+exit code 2 (`a Shade is already running`); a dead one is replaced. `--screen` gives it a
+Fixture screen and clipboard; without it, it uses the desktop platform.
+
+`SHADE_INSTANCE` picks the single-instance transport: `dbus` (the default on Linux, the
+session bus name `io.github.pkkid.Shade`) or `control` (the loopback control channel, token
+file in the data dir). Tests set `SHADE_INSTANCE=control`, so they never take the real bus
+name, and drive the primary with `shade_control::Client` or with a second `shade pick`:
+
+```sh
+export SHADE_DATA_DIR=$(mktemp -d) SHADE_CONFIG_DIR=$(mktemp -d) SHADE_INSTANCE=control
+shade serve --screen fixture.png &            # prints the ready line
+shade pick                                    # forwards pick.loupe.open, prints its envelope
+shade run app.about                           # a separate session; this does not forward
+```
+
+A test that runs `shade pick` or `shade serve` must also cut the child off from the desktop:
+point `DBUS_SESSION_BUS_ADDRESS` at a socket that does not exist, unset `DISPLAY` and set
+`WAYLAND_DISPLAY` to a name nobody serves (`Home::command` in `apps/shade/tests/shade/support.rs`
+does all of this). A bare `shade pick` on the developer's session opens the real loupe.
+
 ### UI tests and snapshots
 
 UI is tested headless through `shade_ui_kit::testing`; no test opens a window or needs a GPU.

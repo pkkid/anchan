@@ -14,14 +14,17 @@ publish = false
 # uses it (Cargo warns on unused entries); crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
 shade-color = { path = "crates/color" }
+shade-control = { path = "crates/control" }
 shade-core = { path = "crates/core" }
 shade-doc = { path = "crates/doc" }
 shade-engine = { path = "crates/engine" }
 shade-fs = { path = "crates/fs" }
 shade-platform = { path = "crates/platform" }
+shade-platform-linux = { path = "crates/platform-linux" }
 shade-mcp = { path = "crates/mcp" }
 shade-measure = { path = "crates/measure" }
 shade-render = { path = "crates/render" }
+shade-ui = { path = "crates/ui" }
 shade-ui-kit = { path = "crates/ui-kit" }
 # `open_uri` for "Open with..." (crates/platform-linux/src/launcher.rs).
 ashpd = { version = "0.13", default-features = false, features = ["open_uri"] }

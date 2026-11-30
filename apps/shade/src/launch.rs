@@ -1,0 +1,559 @@
+//! Launch: the shortcut lines (`shade pick`, later `shade snap` and `shade ruler`) and the
+//! test-only headless primary `shade serve`.
+//!
+//! A launch is one command (`Launch`). Shade first settles which process is primary through
+//! single instance (`Single`):
+//!
+//! - **Secondary**: another Shade runs. The command is forwarded to it, its envelope printed,
+//!   and this process exits at once. That is what makes a GNOME shortcut feel instant.
+//! - **Primary**: this process runs the command itself, on a session over the desktop
+//!   platform (`shade_platform_linux::platform()`) with the UI, or over a Fixture with no
+//!   window when `--screen` is given. Either way it then serves requests later launches
+//!   forward, until its last window closes (headless: until the loupe closes).
+//!
+//! Single instance is D-Bus name ownership on Linux. `SHADE_INSTANCE=control` picks the
+//! loopback control channel instead (tests, and the fallback when there is no session bus).
+//! A forward that fails because the primary went away settles again, so a dead instance never
+//! blocks a launch: the stale one is replaced and this process becomes primary.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use shade_control::ControlInstance;
+use shade_core::{Error, ErrorCode, SystemClock};
+use shade_engine::{Config, Envelope, Session, Tool};
+use shade_fs::AppDirs;
+use shade_platform::{Fixture, Incoming, Instance, InstanceRequest, Platform, Role};
+
+use crate::cli::{EXIT_FAILED, EXIT_OK, Usage};
+
+/// Chooses the single-instance transport: `control` or `dbus` (the default on Linux).
+pub const INSTANCE_ENV: &str = "SHADE_INSTANCE";
+
+/// How long a headless primary waits for a request before it looks at the session again.
+const POLL: Duration = Duration::from_millis(100);
+
+/// What a shortcut line asks for: one command, and the window a new primary starts with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Launch {
+    /// The command id, forwarded as is to a running Shade.
+    pub id: String,
+    /// Its params (an object).
+    pub params: Value,
+    /// The window a new UI primary starts with, or `None` when the command opens its own
+    /// (the loupe). With a tool, the command is that tool's `app.open`.
+    pub opens: Option<Tool>,
+}
+
+impl Launch {
+    /// `app.open { tool }`: a new UI primary starts with that tool's window.
+    pub fn open(tool: Tool) -> Launch {
+        Launch {
+            id: "app.open".to_owned(),
+            params: json!({ "tool": tool }),
+            opens: Some(tool),
+        }
+    }
+
+    /// A command that opens what it needs itself (`pick.loupe.open`).
+    pub fn command(id: &str, params: Value) -> Launch {
+        Launch {
+            id: id.to_owned(),
+            params,
+            opens: None,
+        }
+    }
+}
+
+/// Single instance from `SHADE_INSTANCE`: D-Bus on Linux, or the control channel.
+pub struct Single {
+    transport: Transport,
+    data_dir: PathBuf,
+}
+
+enum Transport {
+    /// The loopback control channel (`shade-control`): tests, and Windows and macOS later.
+    Control(ControlInstance),
+    /// Ownership of `io.github.pkkid.Shade` on the session bus.
+    #[cfg(unix)]
+    Dbus(shade_platform_linux::DbusInstance),
+}
+
+impl Single {
+    /// The transport `SHADE_INSTANCE` asks for (`control`, or `dbus`, the default on Unix),
+    /// with the control channel's token file in `data_dir`. An unknown value is a usage
+    /// error.
+    pub fn from_env(data_dir: &Path) -> Result<Single, Usage> {
+        let value = std::env::var(INSTANCE_ENV).ok();
+        let transport = match value.as_deref() {
+            Some("control") => Transport::Control(ControlInstance::new(data_dir)),
+            #[cfg(unix)]
+            None | Some("" | "dbus") => {
+                Transport::Dbus(shade_platform_linux::DbusInstance::session())
+            }
+            #[cfg(not(unix))]
+            None | Some("") => Transport::Control(ControlInstance::new(data_dir)),
+            Some(other) => {
+                return Err(Usage(format!(
+                    "{INSTANCE_ENV} must be control or dbus, not '{other}'"
+                )));
+            }
+        };
+        Ok(Single {
+            transport,
+            data_dir: data_dir.to_path_buf(),
+        })
+    }
+
+    fn instance(&mut self) -> &mut dyn Instance {
+        match &mut self.transport {
+            Transport::Control(i) => i,
+            #[cfg(unix)]
+            Transport::Dbus(i) => i,
+        }
+    }
+}
+
+impl Instance for Single {
+    /// Claims single instance. With no session bus, D-Bus falls back to the control channel.
+    fn acquire(&mut self) -> Result<Role, Error> {
+        match self.instance().acquire() {
+            Err(e)
+                if e.code == ErrorCode::Unsupported
+                    && !matches!(self.transport, Transport::Control(_)) =>
+            {
+                self.transport = Transport::Control(ControlInstance::new(&self.data_dir));
+                self.instance().acquire()
+            }
+            other => other,
+        }
+    }
+
+    fn forward(&mut self, request: InstanceRequest) -> Result<String, Error> {
+        self.instance().forward(request)
+    }
+
+    fn take_requests(&mut self) -> Vec<Incoming> {
+        self.instance().take_requests()
+    }
+}
+
+/// What settling single instance gave.
+pub enum Settled {
+    /// This process is primary and holds the instance.
+    Primary(Box<dyn Instance>),
+    /// Another Shade ran the command; this is its envelope as JSON text.
+    Forwarded(String),
+}
+
+/// Settles which process runs `launch`: forwards it when another Shade is primary, and
+/// otherwise keeps the claimed instance. `fresh` makes a new, unclaimed instance; a forward
+/// that fails because the primary is gone settles once more with a fresh one, so a stale
+/// primary is replaced instead of failing the launch. A primary that is alive but fails to
+/// answer is reported, never raced by a second primary.
+pub fn settle(
+    launch: &Launch,
+    fresh: &mut dyn FnMut() -> Result<Box<dyn Instance>, Error>,
+) -> Result<Settled, Error> {
+    let request = InstanceRequest {
+        id: launch.id.clone(),
+        params: launch.params.to_string(),
+    };
+    let mut last = None;
+    for _ in 0..2 {
+        let mut instance = fresh()?;
+        match instance.acquire()? {
+            Role::Primary => return Ok(Settled::Primary(instance)),
+            Role::Secondary => match instance.forward(request.clone()) {
+                Ok(envelope) => return Ok(Settled::Forwarded(envelope)),
+                Err(e) if e.code == ErrorCode::Io => last = Some(e),
+                Err(e) => return Err(e),
+            },
+        }
+    }
+    Err(last.unwrap_or_else(|| Error::internal("single instance did not settle")))
+}
+
+/// The app dirs, from `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` or the platform defaults.
+fn dirs() -> Result<AppDirs, Usage> {
+    AppDirs::from_env().map_err(|e| Usage(format!("cannot start: {}", e.message)))
+}
+
+/// A session for a primary: the user's config, the system clock, the screenshots dir for
+/// saves, and the desktop platform, or a Fixture whose screen is `screen` when given.
+fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usage> {
+    let start = |e: Error| Usage(format!("cannot start: {}", e.message));
+    let config = Config::open_in(dirs).map_err(start)?;
+    let platform = match screen {
+        Some(path) => {
+            let fixture = Fixture::from_screen_file(path)
+                .map_err(|e| Usage(format!("--screen: {}", e.message)))?;
+            Platform::fixture(&fixture)
+        }
+        None => desktop_platform(),
+    };
+    let session = Session::new()
+        .map_err(start)?
+        .with_clock(Arc::new(SystemClock))
+        .with_config(config)
+        .with_platform(platform);
+    // Where `snap.save` puts a document that has no file yet (`~/Pictures/Screenshots`).
+    Ok(match dirs.screenshots_dir() {
+        Some(dir) => session.with_save_dir(dir),
+        None => session,
+    })
+}
+
+#[cfg(unix)]
+fn desktop_platform() -> Platform {
+    shade_platform_linux::platform()
+}
+
+// Windows and macOS get their backends in M6; until then a fixture keeps the binary usable.
+#[cfg(not(unix))]
+fn desktop_platform() -> Platform {
+    Platform::default()
+}
+
+/// Runs a shortcut line: forward it, or become primary and run it (with the UI, or headless
+/// with `--screen`).
+pub fn launch(launch: &Launch, screen: Option<&Path>, out: &mut dyn Write) -> Result<u8, Usage> {
+    let dirs = dirs()?;
+    let mut fresh = || -> Result<Box<dyn Instance>, Error> {
+        let single = Single::from_env(dirs.data_dir()).map_err(|Usage(m)| Error::bad_params(m))?;
+        Ok(Box::new(single))
+    };
+    let instance = match settle(launch, &mut fresh) {
+        Ok(Settled::Forwarded(envelope)) => return Ok(print_forwarded(out, &envelope)),
+        Ok(Settled::Primary(instance)) => instance,
+        Err(e) => {
+            return Err(Usage(format!(
+                "cannot reach the running Shade: {}",
+                e.message
+            )));
+        }
+    };
+    let session = primary_session(&dirs, screen)?;
+    match screen {
+        Some(_) => Ok(headless(session, instance, launch, out)),
+        None => ui(session, instance, launch, out),
+    }
+}
+
+/// `shade serve [--screen PNG]`: a primary with no window that runs forwarded requests until
+/// `app.quit`. It prints one ready line first. A running Shade makes it fail: there is never
+/// a second primary.
+pub fn serve(screen: Option<&Path>, out: &mut dyn Write) -> Result<u8, Usage> {
+    let dirs = dirs()?;
+    let mut instance = Single::from_env(dirs.data_dir())?;
+    match instance.acquire() {
+        Ok(Role::Primary) => {}
+        Ok(Role::Secondary) => return Err(Usage("a Shade is already running".to_owned())),
+        Err(e) => return Err(Usage(format!("cannot start: {}", e.message))),
+    }
+    let mut session = primary_session(&dirs, screen)?;
+    let ready = Envelope::ok(json!({ "serving": true, "pid": std::process::id() }));
+    if write_line(out, &ready).is_err() {
+        return Ok(EXIT_FAILED);
+    }
+    serve_while(&mut session, &mut instance, |s| !s.quit_requested());
+    Ok(EXIT_OK)
+}
+
+/// A headless primary: runs the command, prints its envelope, then serves forwarded requests
+/// while the loupe it opened stays open (until a commit, finish or cancel), or `app.quit`.
+fn headless(
+    mut session: Session,
+    mut instance: Box<dyn Instance>,
+    launch: &Launch,
+    out: &mut dyn Write,
+) -> u8 {
+    let envelope = session.execute_envelope(&launch.id, launch.params.clone());
+    let code = if envelope.is_ok() {
+        EXIT_OK
+    } else {
+        EXIT_FAILED
+    };
+    if write_line(out, &envelope).is_err() {
+        return EXIT_FAILED;
+    }
+    serve_while(&mut session, instance.as_mut(), |s| {
+        s.loupe().is_some() && !s.quit_requested()
+    });
+    code
+}
+
+/// Answers forwarded requests while `open` holds. Uses `take_requests` with a short wait so
+/// it works over any `Instance`.
+fn serve_while(
+    session: &mut Session,
+    instance: &mut dyn Instance,
+    open: impl Fn(&Session) -> bool,
+) {
+    while open(session) {
+        let requests = instance.take_requests();
+        if requests.is_empty() {
+            std::thread::park_timeout(POLL);
+        }
+        for incoming in requests {
+            answer(session, incoming);
+        }
+    }
+}
+
+/// Runs one forwarded request on the session and sends its envelope back.
+pub fn answer(session: &mut Session, incoming: Incoming) {
+    let params = serde_json::from_str(&incoming.request.params).unwrap_or(Value::Null);
+    let envelope = session.execute_envelope(&incoming.request.id, params);
+    incoming.reply(envelope_text(&envelope));
+}
+
+/// The UI primary: runs the command first (an `app.open` right after its window is made),
+/// then runs the UI until the last window closes, answering forwarded requests each frame.
+fn ui(
+    mut session: Session,
+    instance: Box<dyn Instance>,
+    launch: &Launch,
+    out: &mut dyn Write,
+) -> Result<u8, Usage> {
+    use shade_ui::Window;
+    let start = launch.opens.unwrap_or(Tool::Pick);
+    if launch.opens.is_none() {
+        let envelope = session.execute_envelope(&launch.id, launch.params.clone());
+        if !envelope.is_ok() {
+            let _ = write_line(out, &envelope);
+            return Ok(EXIT_FAILED);
+        }
+    }
+    let mut app = shade_ui::ShadeApp::new(session, start)
+        .map_err(|e| Usage(format!("cannot start: {}", e.message)))?;
+    let mut options = shade_ui::app::native_options(start);
+    if launch.opens.is_none() {
+        // Only what the command opened (the loupe): the main window stays closed and hidden.
+        app.close(Window::Main);
+        options.viewport = options.viewport.with_visible(false);
+    } else {
+        // The window is already open; run its `app.open` anyway so a new primary goes through
+        // `Session::execute` exactly as a forwarded launch does.
+        if let shade_ui::Run::Failed(e) = app.run(&launch.id, launch.params.clone()) {
+            let _ = write_line(out, &Envelope::err(e, Vec::new()));
+            return Ok(EXIT_FAILED);
+        }
+    }
+    let host = Host { app, instance };
+    match shade_ui::eframe::run_native("Shade", options, Box::new(move |_cc| Ok(Box::new(host)))) {
+        Ok(()) => Ok(EXIT_OK),
+        Err(e) => Err(Usage(format!("cannot open a window: {e}"))),
+    }
+}
+
+/// The eframe app of a UI primary: [`shade_ui::ShadeApp`] plus the forwarded requests.
+struct Host {
+    app: shade_ui::ShadeApp,
+    instance: Box<dyn Instance>,
+}
+
+impl shade_ui::eframe::App for Host {
+    fn logic(&mut self, ctx: &shade_ui::egui::Context, frame: &mut shade_ui::eframe::Frame) {
+        for incoming in self.instance.take_requests() {
+            let params = serde_json::from_str(&incoming.request.params).unwrap_or(Value::Null);
+            let envelope = ui_envelope(
+                self.app.run(&incoming.request.id, params),
+                &incoming.request.id,
+            );
+            incoming.reply(envelope_text(&envelope));
+            ctx.request_repaint();
+        }
+        // Forwarded requests arrive off the UI thread; look again soon even when idle.
+        ctx.request_repaint_after(POLL);
+        self.app.logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut shade_ui::egui::Ui, frame: &mut shade_ui::eframe::Frame) {
+        self.app.ui(ui, frame);
+    }
+}
+
+/// The envelope for a request the UI ran. A command that can block on the desktop is queued
+/// for the next frame (`Dispatcher::pump`), so its answer is `{ "queued": id }`; its failure,
+/// if any, shows as a toast in the running Shade.
+fn ui_envelope(run: shade_ui::Run, id: &str) -> Envelope {
+    match run {
+        shade_ui::Run::Done(value) => Envelope::ok(value),
+        shade_ui::Run::Failed(error) => Envelope::err(error, Vec::new()),
+        shade_ui::Run::Started(_) => Envelope::ok(json!({ "queued": id })),
+    }
+}
+
+fn envelope_text(envelope: &Envelope) -> String {
+    serde_json::to_string(envelope).unwrap_or_else(|e| {
+        json!({"ok": false, "error": {"code": "internal", "message": e.to_string()}}).to_string()
+    })
+}
+
+/// Prints a forwarded envelope line. Exit code `0` when it is ok, `1` otherwise.
+fn print_forwarded(out: &mut dyn Write, envelope: &str) -> u8 {
+    let ok = serde_json::from_str::<Value>(envelope)
+        .ok()
+        .and_then(|v| v.get("ok").and_then(Value::as_bool))
+        .unwrap_or(false);
+    let printed = writeln!(out, "{}", envelope.trim_end()).and_then(|()| out.flush());
+    match printed {
+        Ok(()) if ok => EXIT_OK,
+        _ => EXIT_FAILED,
+    }
+}
+
+fn write_line(out: &mut dyn Write, envelope: &Envelope) -> std::io::Result<()> {
+    writeln!(out, "{}", envelope_text(envelope))?;
+    out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::*;
+
+    /// An instance with a scripted role and forward answer.
+    struct Scripted {
+        role: Role,
+        forward: Result<String, Error>,
+    }
+
+    impl Instance for Scripted {
+        fn acquire(&mut self) -> Result<Role, Error> {
+            Ok(self.role)
+        }
+        fn forward(&mut self, _: InstanceRequest) -> Result<String, Error> {
+            self.forward.clone()
+        }
+        fn take_requests(&mut self) -> Vec<Incoming> {
+            Vec::new()
+        }
+    }
+
+    fn settle_with(script: Vec<Scripted>) -> (Result<Settled, Error>, usize) {
+        let mut script: VecDeque<Scripted> = script.into();
+        let mut made = 0;
+        let mut fresh = || -> Result<Box<dyn Instance>, Error> {
+            made += 1;
+            script
+                .pop_front()
+                .map(|s| Box::new(s) as Box<dyn Instance>)
+                .ok_or_else(|| Error::internal("no more instances"))
+        };
+        let result = settle(&Launch::command("pick.loupe.open", json!({})), &mut fresh);
+        (result, made)
+    }
+
+    fn secondary(forward: Result<String, Error>) -> Scripted {
+        Scripted {
+            role: Role::Secondary,
+            forward,
+        }
+    }
+
+    fn primary() -> Scripted {
+        Scripted {
+            role: Role::Primary,
+            forward: Err(Error::internal("a primary does not forward")),
+        }
+    }
+
+    fn gone() -> Error {
+        Error::new(ErrorCode::Io, "the running Shade did not answer")
+    }
+
+    #[test]
+    fn a_secondary_forwards_and_prints_the_primary_envelope() {
+        let (result, made) = settle_with(vec![secondary(Ok("{\"ok\":true}".to_owned()))]);
+        assert!(matches!(result, Ok(Settled::Forwarded(e)) if e == "{\"ok\":true}"));
+        assert_eq!(made, 1);
+    }
+
+    #[test]
+    fn a_forward_to_a_dead_primary_settles_again_and_becomes_primary() {
+        let (result, made) = settle_with(vec![secondary(Err(gone())), primary()]);
+        assert!(matches!(result, Ok(Settled::Primary(_))));
+        assert_eq!(made, 2);
+    }
+
+    #[test]
+    fn a_live_primary_that_does_not_answer_is_reported_not_raced() {
+        let (result, made) = settle_with(vec![
+            secondary(Err(gone())),
+            secondary(Err(gone())),
+            primary(),
+        ]);
+        assert!(matches!(result, Err(e) if e.code == ErrorCode::Io));
+        assert_eq!(
+            made, 2,
+            "it never makes a third instance that could become primary"
+        );
+    }
+
+    #[test]
+    fn other_forward_errors_are_not_retried() {
+        let (result, made) = settle_with(vec![secondary(Err(Error::bad_params("no"))), primary()]);
+        assert!(matches!(result, Err(e) if e.code == ErrorCode::BadParams));
+        assert_eq!(made, 1);
+    }
+
+    #[test]
+    fn forwarded_envelopes_set_the_exit_code() {
+        let mut out = Vec::new();
+        assert_eq!(
+            print_forwarded(&mut out, "{\"ok\":true,\"result\":1}\n"),
+            EXIT_OK
+        );
+        assert_eq!(print_forwarded(&mut out, "{\"ok\":false}"), EXIT_FAILED);
+        assert_eq!(print_forwarded(&mut out, "not json"), EXIT_FAILED);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "{\"ok\":true,\"result\":1}\n{\"ok\":false}\nnot json\n"
+        );
+    }
+
+    #[test]
+    fn ui_answers_say_when_a_command_was_queued() {
+        let done = ui_envelope(shade_ui::Run::Done(json!({"x": 1})), "a.b");
+        assert_eq!(
+            serde_json::to_value(&done).unwrap(),
+            json!({"ok": true, "result": {"x": 1}})
+        );
+        let failed = ui_envelope(shade_ui::Run::Failed(Error::bad_params("no")), "a.b");
+        assert!(!failed.is_ok());
+        let queued = ui_envelope(shade_ui::Run::Started(ticket()), "pick.loupe.open");
+        assert_eq!(
+            serde_json::to_value(&queued).unwrap(),
+            json!({"ok": true, "result": {"queued": "pick.loupe.open"}})
+        );
+    }
+
+    /// A ticket, as the dispatcher hands out for a queued command.
+    fn ticket() -> shade_ui::Ticket {
+        let mut dispatch = shade_ui::Dispatcher::new();
+        let mut session = Session::new().unwrap();
+        match dispatch.run(&mut session, "pick.loupe.open", json!({})) {
+            shade_ui::Run::Started(ticket) => ticket,
+            other => panic!("pick.loupe.open should queue: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn answer_runs_a_forwarded_request_on_the_session() {
+        let mut session = Session::new().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let request = InstanceRequest {
+            id: "app.about".to_owned(),
+            params: "{}".to_owned(),
+        };
+        answer(&mut session, Incoming::new(request, tx));
+        let reply: Value = serde_json::from_str(&rx.recv().unwrap()).unwrap();
+        assert_eq!(reply["result"]["name"], "Shade");
+    }
+}

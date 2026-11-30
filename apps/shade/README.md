@@ -10,6 +10,8 @@ shade commands [--filter <text>]      # the registry with each command's params 
 shade run <id> [--params <json>] [--confirm] [--screen <png>]
 shade run <script.jsonl | -> [--keep-going] [--screen <png>]
 shade mcp [--screen <png>]            # MCP server on stdin and stdout
+shade pick [--window | --mini] [--screen <png>]   # the shortcut line (src/launch.rs)
+shade serve [--screen <png>]          # headless primary for tests
 ```
 
 - `shade commands` is `app.commands`: `{"ok": true, "result": {"commands": [...]}}`.
@@ -33,9 +35,35 @@ shade mcp [--screen <png>]            # MCP server on stdin and stdout
   (unknown subcommand or option, invalid `--params` JSON, an unreadable script or `--screen`
   file). Usage errors print to stderr and nothing to stdout.
 
-The desktop entry's shortcut lines (`shade snap --area`, `shade pick`, `shade ruler`) are
-usage errors until their tools land. A new subcommand is one arm in `cli::parse` and one in
-`cli::dispatch`, as `shade mcp` is.
+## Launch (`src/launch.rs`)
+
+A shortcut line is one command, a `Launch`: `shade pick` is `pick.loupe.open`, `--window` is
+`app.open { tool: pick }` and `--mini` is `app.open { tool: pick-mini }`.
+
+- **Single instance** first (`launch::settle`). The transport is `Single`: D-Bus name
+  ownership (`DbusInstance::session()`) on Linux, or the control channel
+  (`ControlInstance`) when `SHADE_INSTANCE=control` or when there is no session bus. It is
+  held by the launch, apart from the session's `Platform`.
+- **Secondary:** the command is forwarded and the primary's envelope printed as one line;
+  exit `0` when it is ok, else `1`. A forward that fails with `io` (the primary died) settles
+  once more with a fresh instance, so a stale primary is replaced; a live primary that keeps
+  failing is reported (exit `2`), never raced by a second one.
+- **Primary, with the UI** (no `--screen`): a session on `shade_platform_linux::platform()`
+  with the system clock, the user's config and the screenshots dir as the save dir. It runs the command first (an `app.open` just
+  after `ShadeApp::new` made that window), then runs `shade_ui::ShadeApp` until the last window
+  closes. `shade pick` shows only the loupe (the main window stays hidden). Each frame the
+  host answers forwarded requests through `ShadeApp::run`; a command that can block on the
+  desktop is queued for the next frame and answered `{"ok": true, "result": {"queued": id}}`.
+- **Primary, headless** (`--screen`): a Fixture session and no window. It prints the
+  command's envelope, then answers forwarded requests while the loupe stays open, and exits
+  when it closes (or on `app.quit`).
+- `shade serve` is a headless primary that keeps serving until `app.quit` (see
+  docs/development.md).
+
+`shade snap` and `shade ruler` are usage errors until their tools land. A new shortcut line is
+one arm in `cli::parse` that builds a `Launch` (`Launch::open(tool)` or
+`Launch::command(id, params)`); `cli::dispatch` already runs every `Action::Launch`. A new
+plain subcommand is one arm in `cli::parse` and one in `cli::dispatch`, as `shade mcp` is.
 
 Test it alone with `cargo test -p shade`. The integration tests in `tests/shade/` run the
 built binary with `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` in temp dirs, and compare its
@@ -48,4 +76,8 @@ it byte for byte with `tests/shade/golden/acceptance.gpl`, re-imports it, and re
 back from `shade.json` in a second server. After an intended change to that output, regenerate
 the golden file with `SHADE_BLESS=1 cargo test -p shade --test shade acceptance` and review
 the diff; without `SHADE_BLESS` the test only compares. `tests/shade/packaging.rs` checks `packaging/linux/`
-against `shade_core::app`.
+against `shade_core::app`. `tests/shade/pick.rs` is the M2 exit check across real processes:
+`shade serve --screen`, a forwarded `shade pick`, a commit through the control channel, then
+the Fixture clipboard (`pick.paste`) and "Picked today" in `shade.json`.
+`tests/shade/launch.rs` checks there is never a second primary and that a dead one is
+replaced. Both run every child through `support::Home`, which keeps it off the desktop.
