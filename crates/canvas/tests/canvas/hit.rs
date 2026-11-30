@@ -221,6 +221,53 @@ fn ellipse_hides_miss_their_corners() {
     assert_eq!(hit(&d, 3.0, 3.0), None);
 }
 
+fn hide(shape: HideShape) -> Document {
+    doc_with(vec![Shape::Hide {
+        rect: rect(0.0, 0.0, 100.0, 50.0),
+        style: HideStyle {
+            shape,
+            ..HideStyle::default()
+        },
+    }])
+}
+
+#[test]
+fn hides_are_hit_by_their_real_outline() {
+    // Rounded: the corner arc is centered at (10, 10) with the shared 10 px radius.
+    let d = hide(HideShape::Rounded);
+    assert_eq!(hit(&d, 4.0, 4.0), Some((1, Part::Fill)));
+    assert_eq!(hit(&d, 1.0, 1.0), None);
+    assert_eq!(hit(&d, 99.0, 25.0), Some((1, Part::Fill)));
+    // Ellipse: (6, 15) lies just inside, (6, 10) just outside.
+    let d = hide(HideShape::Ellipse);
+    assert_eq!(hit(&d, 6.0, 15.0), Some((1, Part::Fill)));
+    assert_eq!(hit(&d, 6.0, 10.0), None);
+    // Rect: the corner is hit.
+    let d = hide(HideShape::Rect);
+    assert_eq!(hit(&d, 1.0, 1.0), Some((1, Part::Fill)));
+}
+
+#[test]
+fn a_selection_box_meets_hides_by_their_outline() {
+    let corner = rect(-5.0, -5.0, 7.0, 7.0);
+    let inner = rect(-5.0, -5.0, 9.0, 9.0);
+    assert_eq!(
+        in_area(&hide(HideShape::Rect), corner, &Estimate),
+        vec![id(1)]
+    );
+    assert!(in_area(&hide(HideShape::Rounded), corner, &Estimate).is_empty());
+    assert_eq!(
+        in_area(&hide(HideShape::Rounded), inner, &Estimate),
+        vec![id(1)]
+    );
+    assert!(in_area(&hide(HideShape::Ellipse), inner, &Estimate).is_empty());
+    let edge = rect(-5.0, 20.0, 6.0, 10.0);
+    assert_eq!(
+        in_area(&hide(HideShape::Ellipse), edge, &Estimate),
+        vec![id(1)]
+    );
+}
+
 #[test]
 fn the_topmost_annotation_wins_and_tolerance_widens_the_reach() {
     let mut shapes = shapes();
