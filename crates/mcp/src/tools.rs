@@ -7,11 +7,14 @@
 //! Every call result carries the execute envelope twice: as `structuredContent`, and as JSON
 //! text in `content` for clients that only read text. `isError` is true when the envelope is
 //! not ok.
+//!
+//! `render_preview` is the exception: its PNG goes out as MCP image content, and the envelope
+//! (without the base64 `png`) as text and `structuredContent`.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use shade_core::Error;
+use shade_core::{Error, ErrorCode};
 use shade_engine::spec::parse;
 use shade_engine::{CommandSpec, Effect, Envelope, Session};
 
@@ -59,6 +62,34 @@ struct BatchArgs {
     keep_going: bool,
 }
 
+/// Params for `doc_inspect`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct InspectArgs {}
+
+/// The default for `render_preview`'s `max_size`.
+pub const PREVIEW_DEFAULT_SIZE: u32 = 1024;
+/// The largest `max_size` `render_preview` takes.
+pub const PREVIEW_MAX_SIZE: u32 = 2048;
+/// The longest base64 PNG `render_preview` hands back (about 4.5 MiB of PNG). A larger one
+/// is rendered again at a smaller scale.
+pub const PREVIEW_MAX_BASE64: usize = 6 * 1024 * 1024;
+/// The smallest scale `snap.render` takes.
+const MIN_SCALE: f64 = 1.0 / 256.0;
+/// Renders `render_preview` tries before it gives up on fitting.
+const PREVIEW_TRIES: usize = 6;
+
+/// Params for `render_preview`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PreviewArgs {
+    /// The longest side of the preview in pixels, 1 to 2048. Default 1024. The document is
+    /// never scaled up.
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 2048))]
+    max_size: Option<u32>,
+}
+
 /// The `tools/list` entry for a helper.
 pub(crate) fn helper_tool(helper: Helper) -> Value {
     let (title, description, schema, hints) = match helper {
@@ -82,6 +113,23 @@ pub(crate) fn helper_tool(helper: Helper) -> Value {
              keep_going. Returns {ok, steps: [envelope, ...]}, one envelope per step run.",
             schema_of::<BatchArgs>(),
             hints(Effect::Destructive),
+        ),
+        Helper::Inspect => (
+            "Inspect the document",
+            "Describe the open Snap document: size, path, dirty, rotation, crop, frame, \
+             annotations, selection and undo state (runs `snap.inspect`). Returns the envelope \
+             {ok, result} or {ok, error}.",
+            schema_of::<InspectArgs>(),
+            hints(Effect::Query),
+        ),
+        Helper::Preview => (
+            "Render a preview",
+            "Render the open Snap document as it would be exported (runs `snap.render`) and \
+             return it as a PNG image, scaled down so its longest side is at most max_size \
+             (default 1024). The text holds the envelope: width, height, scale and the \
+             transform from document pixels to preview pixels.",
+            schema_of::<PreviewArgs>(),
+            hints(Effect::Query),
         ),
     };
     json!({
@@ -223,6 +271,19 @@ pub(crate) fn call_helper(session: &mut Session, helper: Helper, args: Value) ->
             Ok(batch) => return run_batch(session, batch),
             Err(e) => bad_args(e),
         },
+        Helper::Inspect => match parse::<InspectArgs>(&args) {
+            Ok(InspectArgs {}) => session.execute_envelope("snap.inspect", json!({})),
+            Err(e) => bad_args(e),
+        },
+        Helper::Preview => match parse::<PreviewArgs>(&args) {
+            Ok(PreviewArgs { max_size }) => match max_size.unwrap_or(PREVIEW_DEFAULT_SIZE) {
+                size @ 1..=PREVIEW_MAX_SIZE => return render_preview(session, size),
+                size => bad_args(Error::bad_params(format!(
+                    "max_size is {size}; it must be 1 to {PREVIEW_MAX_SIZE}"
+                ))),
+            },
+            Err(e) => bad_args(e),
+        },
     };
     call_result(&envelope_value(&envelope), envelope.is_ok())
 }
@@ -249,6 +310,106 @@ fn run_batch(session: &mut Session, batch: BatchArgs) -> Value {
         }
     }
     call_result(&json!({ "ok": all_ok, "steps": steps }), all_ok)
+}
+
+/// `render_preview`: `snap.render` at the scale that fits `max_size`, as image content.
+///
+/// The first scale comes from the `snap.inspect` size; a frame or rotation can make the
+/// render larger, so each render that is still over `max_size` (or over
+/// [`PREVIEW_MAX_BASE64`]) is redone at a smaller scale. A layout too large for `snap.render`
+/// at that scale (`bad_params`) is measured once at the smallest scale and scaled up from
+/// there. A preview that cannot be made to fit is a `bad_params` envelope, never an
+/// oversized image.
+fn render_preview(session: &mut Session, max_size: u32) -> Value {
+    let inspect = session.execute_envelope("snap.inspect", json!({}));
+    let longest = match &inspect {
+        Envelope::Ok(result) => side(result, "width").max(side(result, "height")),
+        Envelope::Err(_) => 0.0,
+    };
+    let max = f64::from(max_size);
+    let mut scale = fit(longest, max);
+    let mut probed = false;
+    // The last render that fit, kept in case growing from the probe fails.
+    let mut fallback: Option<Value> = None;
+    for _ in 0..PREVIEW_TRIES {
+        let envelope = session.execute_envelope("snap.render", json!({ "scale": scale }));
+        let result = match &envelope {
+            Envelope::Ok(result) => result,
+            // Only the scale varies, so `bad_params` here means the render is too large.
+            Envelope::Err(f) if f.code == ErrorCode::BadParams && !probed && scale > MIN_SCALE => {
+                probed = true;
+                scale = MIN_SCALE;
+                continue;
+            }
+            Envelope::Err(_) => match fallback {
+                Some(result) => return preview_result(&result),
+                None => return call_result(&envelope_value(&envelope), false),
+            },
+        };
+        let longest = side(result, "width").max(side(result, "height"));
+        let png = result
+            .get("png")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let factor = if longest > max {
+            max / longest
+        } else if png.len() > PREVIEW_MAX_BASE64 {
+            // PNG bytes grow about with the pixel count; aim a little under the cap.
+            0.9 * (PREVIEW_MAX_BASE64 as f64 / png.len() as f64).sqrt()
+        } else if std::mem::take(&mut probed) && longest > 0.0 && scale < 1.0 {
+            // Measured at the smallest scale: grow once to fit `max_size`.
+            fallback = Some(result.clone());
+            max / longest
+        } else {
+            return preview_result(result);
+        };
+        if factor < 1.0 && scale <= MIN_SCALE {
+            break;
+        }
+        // Floor-ish: a fractional pixel can round the render up, so aim just under.
+        scale = (scale * factor * 0.999).clamp(MIN_SCALE, 1.0);
+    }
+    if let Some(result) = fallback {
+        return preview_result(&result);
+    }
+    let envelope = Envelope::err(
+        Error::bad_params(format!(
+            "the preview does not fit in {max_size} px and {PREVIEW_MAX_BASE64} base64 bytes"
+        )),
+        Vec::new(),
+    );
+    call_result(&envelope_value(&envelope), false)
+}
+
+/// The scale (at most 1, at least [`MIN_SCALE`]) that brings `longest` down to `max`.
+fn fit(longest: f64, max: f64) -> f64 {
+    if longest > max {
+        (max / longest).clamp(MIN_SCALE, 1.0)
+    } else {
+        1.0
+    }
+}
+
+fn side(result: &Value, key: &str) -> f64 {
+    result.get(key).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// The image content plus the `snap.render` envelope without its base64 `png`.
+fn preview_result(result: &Value) -> Value {
+    let mut result = result.clone();
+    let png = match result.as_object_mut().and_then(|m| m.remove("png")) {
+        Some(Value::String(png)) => png,
+        _ => String::new(),
+    };
+    let structured = json!({ "ok": true, "result": result });
+    json!({
+        "content": [
+            { "type": "image", "data": png, "mimeType": "image/png" },
+            { "type": "text", "text": structured.to_string() },
+        ],
+        "structuredContent": structured,
+        "isError": false,
+    })
 }
 
 fn envelope_value(envelope: &Envelope) -> Value {
