@@ -117,8 +117,7 @@ fn document_of(state: &Value) -> Value {
 }
 
 #[test]
-fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_save()
--> TestResult {
+fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_save() -> TestResult {
     let home = Home::new("M3.21-snap")?;
     let screen = screen(&home)?;
 
@@ -135,7 +134,11 @@ fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_sa
     let look_frame = look.lines()?[steps.len() - 2]["result"]["frame"].clone();
 
     let mut primary = home.spawn(&["serve", "--screen", text(&screen)?])?;
-    assert_eq!(primary.first["result"]["serving"], true, "{}", primary.first);
+    assert_eq!(
+        primary.first["result"]["serving"], true,
+        "{}",
+        primary.first
+    );
 
     // The shortcut line forwards `snap.capture { mode: area }` and prints the envelope.
     let snap = home.run(&["snap", "--area"])?;

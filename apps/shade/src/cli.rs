@@ -315,7 +315,9 @@ fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
         mode = Some(picked);
     }
     let launch = match (open, mode) {
-        (Some(_), Some(_)) => return usage("--open cannot be used with --area, --window or --screen"),
+        (Some(_), Some(_)) => {
+            return usage("--open cannot be used with --area, --window or --screen");
+        }
         (Some(_), None) if delay.is_some() || pointer => {
             return usage("--delay and --pointer are for a capture, not --open");
         }
@@ -350,7 +352,9 @@ fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
 fn delay_seconds(text: &str) -> Result<f64, Usage> {
     match text.trim().parse::<f64>() {
         Ok(s) if (0.0..=MAX_DELAY_SECONDS).contains(&s) => Ok(s),
-        Ok(_) => usage(format!("--delay is 0 to {MAX_DELAY_SECONDS} seconds, not {text}")),
+        Ok(_) => usage(format!(
+            "--delay is 0 to {MAX_DELAY_SECONDS} seconds, not {text}"
+        )),
         Err(_) => usage(format!("--delay needs a number of seconds, not '{text}'")),
     }
 }
@@ -731,8 +735,14 @@ mod tests {
     #[test]
     fn parses_snap_captures() {
         let area = snap(&["snap", "--area"]);
-        assert_eq!(area, Launch::command("snap.capture", json!({"mode": "area"})));
-        assert_eq!(area.opens, None, "the editor opens after the capture, not before");
+        assert_eq!(
+            area,
+            Launch::command("snap.capture", json!({"mode": "area"}))
+        );
+        assert_eq!(
+            area.opens, None,
+            "the editor opens after the capture, not before"
+        );
         assert_eq!(
             snap(&["snap", "--window", "--pointer"]).params,
             json!({"mode": "window", "pointer": true})
@@ -771,12 +781,27 @@ mod tests {
     #[test]
     fn bad_snap_flag_combinations_are_usage_errors() {
         for (list, message) in [
-            (&["snap", "--area", "--window"][..], "cannot be used together"),
+            (
+                &["snap", "--area", "--window"][..],
+                "cannot be used together",
+            ),
             (&["snap", "--screen", "--area"], "cannot be used together"),
-            (&["snap", "--open", "a.png", "--area"], "--open cannot be used"),
-            (&["snap", "--window", "--open", "a.png"], "--open cannot be used"),
-            (&["snap", "--open", "a.png", "--delay", "3"], "are for a capture"),
-            (&["snap", "--open", "a.png", "--pointer"], "are for a capture"),
+            (
+                &["snap", "--open", "a.png", "--area"],
+                "--open cannot be used",
+            ),
+            (
+                &["snap", "--window", "--open", "a.png"],
+                "--open cannot be used",
+            ),
+            (
+                &["snap", "--open", "a.png", "--delay", "3"],
+                "are for a capture",
+            ),
+            (
+                &["snap", "--open", "a.png", "--pointer"],
+                "are for a capture",
+            ),
             (&["snap", "--open", "a", "--open", "b"], "one file"),
             (&["snap", "--delay", "3"], "need --area"),
             (&["snap", "--pointer"], "need --area"),
