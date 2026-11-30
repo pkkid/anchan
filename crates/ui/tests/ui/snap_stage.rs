@@ -250,6 +250,30 @@ fn the_osd_and_ctrl_wheel_zoom_and_fit_brings_it_back() {
 }
 
 #[test]
+fn a_middle_drag_pans_through_its_release_even_in_one_frame() {
+    let (_app, mut ui, _png) = editor("pan");
+    let left = |ui: &TestUi<'_>| ui.get(IMAGE_LABEL).unwrap().rect().left();
+    let start = left(&ui);
+    let from = at(&ui, 100.0, 100.0);
+    let middle = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Middle,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    // Press, a move off the stage and the release, all in one frame.
+    let far = from + Vec2::new(-400.0, 0.0);
+    ui.harness().input_mut().events.extend([
+        Event::PointerMoved(from),
+        middle(from, true),
+        Event::PointerMoved(far),
+        middle(far, false),
+    ]);
+    ui.run().unwrap();
+    assert_eq!(left(&ui), start - 400.0, "the whole drag pans");
+}
+
+#[test]
 fn a_secondary_press_mid_drag_does_not_lose_the_release() {
     let (app, mut ui, _png) = editor("secondary");
     ui.press_key(Modifiers::NONE, Key::R).unwrap();

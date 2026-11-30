@@ -13,7 +13,7 @@
 
 use base64::Engine as _;
 use egui::{
-    Align2, ColorImage, Context, Order, PointerButton, Pos2, Rect, Sense, TextureHandle,
+    Align2, ColorImage, Context, Event, Order, PointerButton, Pos2, Rect, Sense, TextureHandle,
     TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::{Value, json};
@@ -117,8 +117,9 @@ pub struct StageView {
     pub map: Option<DocMap>,
     /// The zoom Fit gave this frame, so a zoom step starts from what is on screen.
     pub fit: f32,
-    /// A middle drag that started on the stage is panning.
-    panning: bool,
+    /// Where the pointer was in a middle drag that started on the stage (it pans until the
+    /// release, wherever the pointer goes).
+    pan_from: Option<Pos2>,
     /// The canvas controller and its input state, used by [`super::overlay`].
     pub canvas: Canvas,
     preview: Option<Preview>,
@@ -204,25 +205,34 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
 /// Ctrl+wheel (egui's zoom delta) zooms around the pointer; a middle drag that starts on the
 /// stage pans until the button is released, wherever the pointer goes.
 fn zoom_input(ctx: &Context, ui: &Ui, stage: Rect, view: &mut StageView) {
-    let (zoom, pointer, pressed, down, delta) = ctx.input(|i| {
-        (
-            i.zoom_delta(),
-            i.pointer.hover_pos(),
-            i.pointer.button_pressed(PointerButton::Middle),
-            i.pointer.button_down(PointerButton::Middle),
-            i.pointer.delta(),
-        )
-    });
-    let over = pointer.filter(|p| stage.contains(*p) && ctx.layer_id_at(*p) == Some(ui.layer_id()));
-    if !down {
-        view.panning = false;
-    } else if pressed && over.is_some() {
-        view.panning = true;
+    let on_stage = |p: Pos2| stage.contains(p) && ctx.layer_id_at(p) == Some(ui.layer_id());
+    let (events, zoom, pointer) =
+        ctx.input(|i| (i.events.clone(), i.zoom_delta(), i.pointer.hover_pos()));
+    // Events in order, so a press, moves and the release in one frame all count.
+    for event in events {
+        match event {
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Middle,
+                pressed,
+                ..
+            } => {
+                if pressed {
+                    view.pan_from = on_stage(pos).then_some(pos);
+                } else if let Some(from) = view.pan_from.take() {
+                    view.pan += pos - from;
+                }
+            }
+            Event::PointerMoved(pos) => {
+                if let Some(from) = view.pan_from {
+                    view.pan += pos - from;
+                    view.pan_from = Some(pos);
+                }
+            }
+            _ => {}
+        }
     }
-    if view.panning && delta != Vec2::ZERO {
-        view.pan += delta;
-    }
-    if let Some(pointer) = over
+    if let Some(pointer) = pointer.filter(|p| on_stage(*p))
         && (zoom - 1.0).abs() > f32::EPSILON
     {
         let z = view.current_zoom() * zoom;
