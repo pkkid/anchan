@@ -165,6 +165,57 @@ pub fn render(renderer: &mut Renderer, doc: &Document, scale: f64) -> Result<Rgb
     renderer.render(&scene, scale)
 }
 
+/// Where the source image lands in a render: the output size and the affine map from source
+/// pixels (the space annotations live in) to output pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    /// The output size at this scale, as [`render`] makes it.
+    pub size: (u32, u32),
+    /// `[a, b, c, d, e, f]`: `out_x = a*x + c*y + e`, `out_y = b*x + d*y + f`, with `(x, y)`
+    /// in source pixels. It folds in the shot crop, the rotation, the frame and the export
+    /// crop.
+    pub source_to_output: [f64; 6],
+}
+
+impl Placement {
+    /// The output position of source pixel position `(x, y)`.
+    pub fn to_output(&self, x: f64, y: f64) -> (f64, f64) {
+        let [a, b, c, d, e, f] = self.source_to_output;
+        (a * x + c * y + e, b * x + d * y + f)
+    }
+}
+
+/// Where `doc`'s source image lands in its render at `scale`, without drawing it.
+pub fn placement(doc: &Document, scale: f64) -> Result<Placement, Error> {
+    let frame = frame(doc.frame());
+    let crop = doc.crop();
+    let scene = Scene {
+        source: doc.source().image(),
+        crop: crop.shot,
+        rotation: doc.rotation().quarter_turns(),
+        frame: &frame,
+        export_crop: crop.image,
+        items: &[],
+    };
+    let layout = Renderer::layout(&scene)?;
+    let size = shade_render::pipeline::output_size(&layout, scale)?;
+    let t = layout.source_to_canvas();
+    let (vx, vy) = (f64::from(layout.view.x), f64::from(layout.view.y));
+    // canvas_to_output is a uniform scale after dropping the view origin.
+    let source_to_output = [
+        f64::from(t.sx) * scale,
+        f64::from(t.ky) * scale,
+        f64::from(t.kx) * scale,
+        f64::from(t.sy) * scale,
+        (f64::from(t.tx) - vx) * scale,
+        (f64::from(t.ty) - vy) * scale,
+    ];
+    Ok(Placement {
+        size,
+        source_to_output,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,5 +279,51 @@ mod tests {
         );
         assert!(f.balance);
         assert_eq!(f.aspect, Some((16, 9)));
+    }
+
+    #[test]
+    fn placement_maps_source_pixels_onto_the_render() {
+        use shade_core::PixelRect;
+        use shade_doc::{CropTarget, FrameField, Op};
+        let mut px = Vec::new();
+        for y in 0..10u32 {
+            for x in 0..20u32 {
+                px.extend_from_slice(&[(x * 12) as u8, (y * 25) as u8, 99, 255]);
+            }
+        }
+        let mut doc = Document::new(RgbaImage::new(20, 10, px).unwrap()).unwrap();
+        let padding = serde_json::from_str("25").unwrap();
+        doc.apply(Op::Batch(vec![
+            Op::SetFrame(FrameField::Padding(padding)),
+            Op::Crop {
+                target: CropTarget::Shot,
+                rect: Some(PixelRect {
+                    x: 2,
+                    y: 1,
+                    width: 12,
+                    height: 8,
+                }),
+            },
+            Op::Rotate { quarter_turns: 1 },
+        ]))
+        .unwrap();
+        for scale in [1.0, 2.0] {
+            let out = render(&mut Renderer::new(), &doc, scale).unwrap();
+            let place = placement(&doc, scale).unwrap();
+            assert_eq!(place.size, (out.width(), out.height()));
+            for (x, y) in [(2u32, 1u32), (13, 8), (7, 4), (3, 7)] {
+                let (ox, oy) = place.to_output(f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let got = out.pixel(ox.floor() as u32, oy.floor() as u32).unwrap();
+                // Scaled renders filter, so a neighbour (12 apart in red, 25 in green) may
+                // bleed in a little; a wrong mapping is off by a whole pixel step or more.
+                let [r, g, b, _] = got.to_rgba8();
+                let (wr, wg) = ((x * 12) as u8, (y * 25) as u8);
+                let near = r.abs_diff(wr) <= 6 && g.abs_diff(wg) <= 12 && b == 99;
+                assert!(
+                    near,
+                    "source ({x}, {y}) at {scale}x lands on ({ox}, {oy}): {got:?}"
+                );
+            }
+        }
     }
 }

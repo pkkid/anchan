@@ -10,7 +10,7 @@
 //! | Module | Called as | Area it gets |
 //! |---|---|---|
 //! | [`stage`] | `stage::show(ui, cx, &mut view)` | The stage (margins applied), with an image |
-//! | [`overlay`] | `overlay::show(ui, cx, &view)` | The same stage, after [`stage`]: canvas handles |
+//! | [`overlay`] | `overlay::show(ui, cx, &mut view)` | The same stage, after [`stage`]: canvas handles and input |
 //! | [`style`] | `style::show(ui, cx)` | The inspector's scroll area, Style tab |
 //! | [`frame`] | `frame::show(ui, cx)` | The inspector's scroll area, Frame tab, above the Looks |
 //! | [`looks`] | `looks::show(ui, cx)` | The Frame tab, under [`frame`] |
@@ -269,10 +269,11 @@ impl Screen for SnapScreen {
     fn stage(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.editing {
             stage::show(ui, cx, &mut self.view);
-            overlay::show(ui, cx, &self.view);
+            overlay::show(ui, cx, &mut self.view);
         } else {
             start::show(ui, cx, &mut self.start);
         }
+        stage::drop_files(ui, cx);
         close::show(ui, cx, &mut self.close);
     }
 

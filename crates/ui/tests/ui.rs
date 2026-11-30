@@ -12,6 +12,9 @@ mod shell;
 #[path = "ui/snap_start.rs"]
 mod snap_start;
 
+#[path = "ui/snap_stage.rs"]
+mod snap_stage;
+
 #[path = "ui/ruler.rs"]
 mod ruler;
 

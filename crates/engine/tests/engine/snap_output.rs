@@ -322,6 +322,9 @@ fn render_returns_or_writes_a_png() {
         .unwrap();
     assert_eq!(RgbaImage::from_png(&png).unwrap(), export_px);
     assert_eq!(r["width"], export_px.width());
+    let place = shade_engine::output::placement(s.snap().document().unwrap(), 1.0).unwrap();
+    assert_eq!(r["transform"], json!(place.source_to_output));
+    assert_eq!(r["transform"].as_array().map(Vec::len), Some(6));
 
     let path = tmp.path().join("preview.png");
     let r = run(&mut s, "snap.render", json!({ "path": path, "scale": 2 }));

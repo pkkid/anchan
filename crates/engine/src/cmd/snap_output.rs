@@ -181,8 +181,18 @@ fn render(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: RenderParams = parse(params)?;
     let scale = p.scale.unwrap_or(1.0);
     let image = rendered(session, scale)?;
+    let place = session
+        .snap()
+        .document()
+        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))
+        .and_then(|doc| output::placement(doc, scale))?;
     let png = codec::encode(&image, Format::Png, None)?;
-    let mut out = json!({ "width": image.width(), "height": image.height(), "scale": scale });
+    let mut out = json!({
+        "width": image.width(),
+        "height": image.height(),
+        "scale": scale,
+        "transform": place.source_to_output,
+    });
     match p.path {
         Some(path) => {
             let path = PathBuf::from(path);

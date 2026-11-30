@@ -143,9 +143,12 @@ changes fail with `io` until it is fixed.
   `snap.render` give the same pixels at the same scale. `scale` is 1/256 to 16 (the UI offers
   0.5, 1 and 2); a render over 65536 px a side or 2^28 px is `bad_params`. None of them record
   an undo step, and all are disabled with no document.
-- `snap.render` returns `{ width, height, scale }` plus the PNG as base64 in `png` (at most
-  16 MiB), or, with `path`, writes the PNG to that new file (an existing file is
-  `bad_params`) and returns `path` instead.
+- `snap.render` returns `{ width, height, scale, transform }` plus the PNG as base64 in `png`
+  (at most 16 MiB), or, with `path`, writes the PNG to that new file (an existing file is
+  `bad_params`) and returns `path` instead. `transform` is `[a, b, c, d, e, f]`, the map from
+  source pixels (where annotations live) to render pixels: `x' = a*x + c*y + e`,
+  `y' = b*x + d*y + f`. It folds in the crop, rotation and frame, so a UI can place overlays
+  on the preview and turn pointer positions back into document coordinates.
 - `snap.export` writes PNG, JPEG or WebP (`format`, else from the extension: `.png`, `.jpg`,
   `.jpeg`, `.webp`). PNG and WebP are lossless with alpha; JPEG (`quality` 1 to 100, default
   90) is laid over white. WebP is at most 16384 px a side, JPEG 65535. Replacing a file
