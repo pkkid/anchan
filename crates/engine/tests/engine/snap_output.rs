@@ -290,6 +290,16 @@ fn export_formats_and_scales() {
             .unwrap()
             .starts_with(&[0xFF, 0xD8, 0xFF])
     );
+    // A path with no extension takes its format from `format` (the Save as… chooser's case).
+    let bare = tmp.path().join("out");
+    let r = run(
+        &mut s,
+        "snap.export",
+        json!({ "path": bare, "format": "webp" }),
+    );
+    assert_eq!(r["format"], "webp");
+    let bytes = std::fs::read(&bare).unwrap();
+    assert_eq!(&bytes[8..12], b"WEBP");
 
     for bad in [
         json!({ "path": tmp.path().join("x.gif") }),

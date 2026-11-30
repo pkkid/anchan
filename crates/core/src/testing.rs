@@ -23,12 +23,6 @@ pub fn proptest_cases() -> u32 {
     )
 }
 
-/// Whether this is a deep run (`SHADE_DEEP_TESTS=1`), for tests that sample a large table
-/// in a normal run and walk all of it in a deep one.
-pub fn deep_tests() -> bool {
-    std::env::var("SHADE_DEEP_TESTS").ok().as_deref() == Some("1")
-}
-
 /// The case count for given values of `SHADE_FULL_TESTS` and `SHADE_DEEP_TESTS`.
 fn cases_for(full: Option<&str>, deep: Option<&str>) -> u32 {
     if deep == Some("1") {

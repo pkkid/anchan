@@ -20,8 +20,7 @@ pub enum Mode {
     /// Heavy tests too, and `SHADE_FULL_TESTS=1` (256 cases per property test).
     #[default]
     Full,
-    /// Heavy tests and `SHADE_DEEP_TESTS=1` too (1024 cases, and every case of tests that
-    /// sample a large table).
+    /// Heavy tests and `SHADE_DEEP_TESTS=1` too (1024 cases per property test).
     Deep,
 }
 
