@@ -17,3 +17,6 @@ mod ruler;
 
 #[path = "ui/pick_editor.rs"]
 mod pick_editor;
+
+#[path = "ui/loupe.rs"]
+mod loupe;
