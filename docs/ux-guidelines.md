@@ -236,7 +236,7 @@ mockups:
   when it ends.
 - On GNOME, explain platform limits inline: "Keep on Top…" opens GNOME's window menu, and the
   settings dialog says so in a Window group (no keeping itself on top, no placing its window)
-  with a Window Menu… button. Never fail silently.
+  with the menu's Keep on Top… button. Never fail silently.
 
 ## 8. Platform notes
 

@@ -359,10 +359,10 @@ fn palette_color_name(state: &State) -> String {
 }
 
 #[test]
-fn keep_on_top_is_explained_and_opens_the_window_menu() {
+fn keep_on_top_is_explained_and_runs_keep_on_top() {
     let (state, mut ui) = dialog();
     assert!(ui.has(settings::GNOME_NOTE), "the GNOME note is inline");
-    ui.click(settings::WINDOW_MENU).unwrap();
+    ui.click(settings::KEEP_ON_TOP_BUTTON).unwrap();
     assert!(did(&state, "ruler.keep_on_top", json!({})));
 }
 

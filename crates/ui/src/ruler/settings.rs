@@ -5,7 +5,7 @@
 //! It is the ui-kit preferences dialog: the four presets as cards, then the Appearance rows
 //! (background and tick colors, background opacity, thickness, font size), the Ruler rows
 //! (orientation, length, lock, cursor readout) and, on GNOME, a note on Keep on Top and window
-//! placement with a button that opens the window menu. Every row reads the `ruler.*` settings
+//! placement with the menu's Keep on Top… button. Every row reads the `ruler.*` settings
 //! each frame and runs a `ruler.*` command when it changes, so the ruler previews each change
 //! and it is saved at once (there is no Apply button). The color buttons offer the preset colors
 //! and the active palette.
@@ -75,8 +75,8 @@ pub const GNOME_NOTE: &str = "GNOME does not let an app keep itself on top or ch
 pub const KEEP_ON_TOP: &str = "Keep on top";
 /// The keep on top row's subtitle.
 pub const KEEP_ON_TOP_NOTE: &str = "Choose Always on Top in the window menu (Alt+Space)";
-/// The keep on top row's button.
-pub const WINDOW_MENU: &str = "Window Menu…";
+/// The keep on top row's button: the menu's item, running the same `ruler.keep_on_top`.
+pub const KEEP_ON_TOP_BUTTON: &str = "Keep on Top…";
 
 /// The opacity slider: whole percents.
 pub fn opacity_number() -> Number {
@@ -155,10 +155,15 @@ pub fn show(ui: &mut Ui, _cx: &mut Cx) {
 
 /// Opens the dialog: the ruler draws it from the next [`window`] call.
 pub fn open(ctx: &egui::Context) {
-    let mut s = state(ctx);
-    s.open = true;
-    s.fresh = true;
-    set_state(ctx, s);
+    // A fresh state: one left from an earlier dialog must not look like a hidden ruler.
+    set_state(
+        ctx,
+        State {
+            open: true,
+            fresh: true,
+            ..State::default()
+        },
+    );
 }
 
 /// Whether the dialog is open.
@@ -436,7 +441,7 @@ fn content(ui: &mut Ui, cx: &mut Cx) {
                 let row = PrefRow::new(KEEP_ON_TOP)
                     .subtitle(KEEP_ON_TOP_NOTE)
                     .custom(|ui| {
-                        let r = ui.add(Button::new(&tokens, WINDOW_MENU));
+                        let r = ui.add(Button::new(&tokens, KEEP_ON_TOP_BUTTON));
                         clicked = r.clicked();
                         r
                     });
