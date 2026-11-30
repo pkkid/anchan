@@ -12,8 +12,8 @@
 //! | [`stage`] | `stage::show(ui, cx, &mut view)` | The stage (margins applied), with an image |
 //! | [`overlay`] | `overlay::show(ui, cx, &mut view)` | The same stage, after [`stage`]: canvas handles and input |
 //! | [`style`] | `style::show(ui, cx)` | The inspector's scroll area, Style tab |
-//! | [`frame`] | `frame::show(ui, cx)` | The inspector's scroll area, Frame tab, above the Looks |
-//! | [`looks`] | `looks::show(ui, cx)` | The Frame tab, under [`frame`] |
+//! | [`looks`] | `looks::show(ui, cx)` | The inspector's scroll area, Frame tab: the Looks, on top |
+//! | [`frame`] | `frame::show(ui, cx)` | The Frame tab, under [`looks`] |
 //! | [`layers`] | `layers::show(ui, cx)` | The inspector's scroll area, Layers tab |
 //! | [`export`] | `export::header(ui, cx, &mut export)` | The header's end (right to left): Copy split button |
 //! | [`close`] | `close::show(ui, cx, &mut close)` | The stage, every frame: the "Keep this screenshot?" dialog |
@@ -288,8 +288,8 @@ impl Screen for SnapScreen {
         }
         match tab {
             1 => {
-                frame::show(ui, cx);
                 looks::show(ui, cx);
+                frame::show(ui, cx);
             }
             2 => layers::show(ui, cx),
             _ => style::show(ui, cx),

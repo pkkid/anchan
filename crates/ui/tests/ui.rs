@@ -41,3 +41,6 @@ mod palettes;
 
 #[path = "ui/mini.rs"]
 mod mini;
+
+#[path = "ui/snap_frame.rs"]
+mod snap_frame;
