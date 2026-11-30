@@ -13,8 +13,8 @@
 //!   Wayland. A maximized or full screen window has none.
 
 use egui::{
-    Color32, Context, CornerRadius, CursorIcon, Painter, Pos2, Rect, ResizeDirection, Sense,
-    Stroke, StrokeKind, Ui,
+    Area, Color32, Context, CornerRadius, CursorIcon, Order, Painter, PointerButton, Pos2, Rect,
+    ResizeDirection, Sense, Stroke, StrokeKind, Ui,
 };
 
 use crate::Tokens;
@@ -116,8 +116,9 @@ pub fn cursor(dir: ResizeDirection) -> CursorIcon {
     }
 }
 
-/// The invisible resize band around the window over `rect`. Call it after the window's
-/// content, so the band sits on top of it. Shows the resize cursor over the band and returns
+/// The invisible resize band around the window over `rect`. Each edge is its own small area
+/// on the tooltip layer, so the band stays above overlays such as a sidebar or a popover that
+/// reaches the edge, while everything inside the band keeps its own input. Shows the resize cursor over the band and returns
 /// the direction of a press on it; nothing while the window is maximized or full screen.
 pub fn resize_edges(ui: &mut Ui, rect: Rect) -> Option<ResizeDirection> {
     if !is_rounded(ui.ctx()) {
@@ -132,15 +133,20 @@ pub fn resize_edges(ui: &mut Ui, rect: Rect) -> Option<ResizeDirection> {
     ];
     let mut pressed = None;
     for (i, strip) in strips.into_iter().enumerate() {
-        let response = ui.interact(
-            strip,
-            ui.scope_id().with(("shade-resize-edge", i)),
-            Sense::drag(),
-        );
+        let id = ui.scope_id().with(("shade-resize-edge", i));
+        let area = Area::new(id)
+            .order(Order::Tooltip)
+            .fixed_pos(strip.min)
+            .constrain(false)
+            .show(ui.ctx(), |ui| {
+                let (_, response) = ui.allocate_exact_size(strip.size(), Sense::drag());
+                response
+            });
+        let response = area.inner;
         if let Some(dir) = response.hover_pos().and_then(|p| edge_at(rect, p)) {
             ui.ctx().set_cursor_icon(cursor(dir));
         }
-        if response.drag_started() {
+        if response.drag_started_by(PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin());
             pressed = pressed.or(origin.and_then(|p| edge_at(rect, p)));
         }

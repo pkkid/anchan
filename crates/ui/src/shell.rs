@@ -178,10 +178,20 @@ pub fn show(
                 .order(Order::Foreground)
                 .fixed_pos(Pos2::new(body.max.x - width, body.min.y))
                 .show(ui.ctx(), |ui| {
+                    // The shadow stops short of the bottom corner, which stays transparent
+                    // when the window is rounded.
+                    let panel =
+                        Rect::from_min_max(Pos2::new(body.max.x - width, body.min.y), body.max);
+                    let clip = Rect::from_min_max(
+                        Pos2::new(rect.min.x, rect.min.y),
+                        Pos2::new(rect.max.x, rect.max.y - f32::from(r)),
+                    );
+                    ui.painter()
+                        .with_clip_rect(clip)
+                        .add(t.shadows.large.as_shape(panel, bottom_right));
                     Frame::new()
                         .fill(t.colors.sidebar_bg)
                         .corner_radius(bottom_right)
-                        .shadow(t.shadows.large)
                         .inner_margin(t.spacing.panel)
                         .show(ui, |ui| {
                             let inner = Vec2::new(

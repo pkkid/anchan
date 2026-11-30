@@ -19,14 +19,19 @@ use shade_ui_kit::widgets::ButtonLayout;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 use tiny_skia::Pixmap;
 
-use crate::support::{WIDE, app, harness};
+use crate::support::{NARROW, WIDE, app, harness};
 
-/// A press and release at `at`, one frame each, and every viewport command they sent.
+/// A primary press and release at `at`, one frame each, and every viewport command they sent.
 fn press(ui: &mut TestUi<'_>, at: Pos2) -> Vec<ViewportCommand> {
+    press_with(ui, at, PointerButton::Primary)
+}
+
+/// [`press`] with any pointer button.
+fn press_with(ui: &mut TestUi<'_>, at: Pos2, which: PointerButton) -> Vec<ViewportCommand> {
     let mut commands = Vec::new();
     let button = |pressed| Event::PointerButton {
         pos: at,
-        button: PointerButton::Primary,
+        button: which,
         pressed,
         modifiers: Modifiers::NONE,
     };
@@ -102,6 +107,36 @@ fn a_press_on_each_edge_or_corner_resizes_the_main_window() {
     assert!(resizes(&commands).is_empty(), "{commands:?}");
     let commands = press(&mut ui, pos2(WIDE.x / 2.0, WIDE.y / 2.0));
     assert!(resizes(&commands).is_empty(), "{commands:?}");
+}
+
+#[test]
+fn only_a_primary_press_resizes() {
+    let app = app(Scheme::Dark, Tool::Pick);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    for which in [PointerButton::Secondary, PointerButton::Middle] {
+        let commands = press_with(&mut ui, pos2(2.0, WIDE.y / 2.0), which);
+        assert!(resizes(&commands).is_empty(), "{which:?}: {commands:?}");
+    }
+}
+
+#[test]
+fn the_narrow_overlay_inspector_keeps_the_edges_and_the_corner() {
+    let app = app(Scheme::Dark, Tool::Pick);
+    let mut ui = harness(&app, Scheme::Dark, NARROW);
+    ui.click("Inspector").unwrap();
+    assert!(ui.has("Color value"), "the overlay inspector is open");
+    for (at, dir) in edges(NARROW) {
+        let commands = press(&mut ui, at);
+        assert_eq!(resizes(&commands), vec![dir], "{at:?}: {commands:?}");
+    }
+    assert!(ui.has("Color value"), "the presses left the inspector open");
+    let image = ui.render_over(Color32::TRANSPARENT).unwrap();
+    let (w, h) = (image.width() - 1, image.height() - 1);
+    assert_eq!(
+        alpha(&image, w, h),
+        0,
+        "the bottom-right corner stays clear"
+    );
 }
 
 #[test]
