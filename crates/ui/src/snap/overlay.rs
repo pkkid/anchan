@@ -13,17 +13,28 @@
 //! - Keys reach the canvas when no text field has focus and the keymap did not take them
 //!   (Delete, Esc, the tool letters). A key the canvas handled is taken out of the input.
 //! - The wheel without Ctrl goes to the canvas (tool size); Ctrl+wheel is the stage's zoom.
+//! - With the text tool, characters come from egui's text events (shifted by the layout, with
+//!   spaces and punctuation), not its key presses; Ctrl shortcuts still come from the keys.
+//!
+//! For the tools that draw nothing, [`Context::style`] carries their options instead of a
+//! style: the crop gets [`CropSetup`] (its target, aspect, the export's box for the image target
+//! and window edges), and the eyedropper gets the tool active before it and that tool's style.
+//! The text being edited ([`DisplayItem::TextEdit`]) is laid out with egui's fonts at the zoom,
+//! with its selection and caret.
 
+use egui::text::{CCursor, LayoutJob};
 use egui::{
-    Color32, CornerRadius, Event, Key as EKey, MouseWheelUnit, PointerButton, Pos2, Rect, Shape,
-    Stroke, StrokeKind, Ui, Vec2, pos2,
+    Align, Color32, CornerRadius, Event, FontFamily, FontId, ImeEvent, Key as EKey, MouseWheelUnit,
+    PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, TextFormat, Ui, Vec2, pos2,
 };
-use shade_canvas::display::{GuideKind, OutlinePath, OutlineRole};
+use serde_json::{Value, json};
+use shade_canvas::display::{GuideKind, OutlinePath, OutlineRole, TextEdit};
 use shade_canvas::{
     Button, Context, Controller, DisplayItem, Input, Key, Modifiers, Output, ToolId, View, tools,
 };
 use shade_core::{Color, Point};
-use shade_doc::Shape as DocShape;
+use shade_doc::style::TextAlign;
+use shade_doc::{Aspect, CropTarget, Shape as DocShape};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::on_fill;
 
@@ -36,6 +47,36 @@ const CROP_DIM: f32 = 0.65;
 const HANDLE_RADIUS: f32 = 5.0;
 /// One wheel line is one canvas step; pixel wheels give this many points per step.
 const POINTS_PER_STEP: f32 = 50.0;
+/// The text caret's width, in points.
+const CARET_WIDTH: f32 = 1.5;
+/// How strongly the accent tints selected text.
+const SELECTION_TINT: f32 = 0.4;
+
+/// The crop tool's options (`shade_canvas::tools::CropOptions`), kept by the stage.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CropSetup {
+    /// What to crop: the screenshot (`None` or `shot`) or the whole export (`image`).
+    pub target: Option<CropTarget>,
+    /// An aspect preset; `None` is free.
+    pub aspect: Option<Aspect>,
+    /// The export's box in document coordinates, for the image target
+    /// ([`super::stage::export_area`]).
+    pub area: Option<shade_core::Rect>,
+    /// Window bounds in document coordinates to snap to.
+    pub windows: Vec<shade_core::Rect>,
+}
+
+impl CropSetup {
+    /// The options as the crop tool reads them from [`Context::style`].
+    pub fn to_json(&self) -> Value {
+        json!({
+            "target": self.target,
+            "aspect": self.aspect,
+            "area": self.area,
+            "windows": self.windows,
+        })
+    }
+}
 
 /// The canvas controller and the input state around it.
 pub struct Canvas {
@@ -44,6 +85,13 @@ pub struct Canvas {
     pressed: bool,
     /// The modifiers the canvas last saw.
     mods: Modifiers,
+    /// The active tool the canvas last saw.
+    seen: Option<ToolId>,
+    /// The tool active before the current one (never the eyedropper): what the eyedropper
+    /// picks for and returns to.
+    previous: Option<ToolId>,
+    /// The crop tool's options.
+    pub crop: CropSetup,
 }
 
 impl Default for Canvas {
@@ -52,6 +100,9 @@ impl Default for Canvas {
             controller: Controller::new(tools::factory),
             pressed: false,
             mods: Modifiers::NONE,
+            seen: None,
+            previous: None,
+            crop: CropSetup::default(),
         }
     }
 }
@@ -62,6 +113,8 @@ impl std::fmt::Debug for Canvas {
             .field("tool", &self.controller.tool())
             .field("dragging", &self.controller.dragging())
             .field("pressed", &self.pressed)
+            .field("previous", &self.previous)
+            .field("crop", &self.crop)
             .finish_non_exhaustive()
     }
 }
@@ -71,7 +124,11 @@ impl Canvas {
     /// commands. Returns whether the canvas used it.
     pub fn send(&mut self, cx: &mut Cx, map: Option<DocMap>, input: Input) -> bool {
         let view = map.map_or_else(View::default, |m| View::new(m.zoom(), 0.0, 0.0));
-        let Some(out) = with_context(cx, view, |ctx| self.controller.handle(ctx, input)) else {
+        let (tool, style) = self.options(cx);
+        let controller = &mut self.controller;
+        let Some(out) = with_context(cx, view, tool, style.as_ref(), |ctx| {
+            controller.handle(ctx, input)
+        }) else {
             return false;
         };
         run(cx, &out);
@@ -91,24 +148,61 @@ impl Canvas {
     }
 }
 
-/// Runs `f` on a canvas context built from the session: the document, the selection, the
-/// active tool and its style. `None` with no document.
-fn with_context<R>(cx: &Cx, view: View, f: impl FnOnce(&Context<'_>) -> R) -> Option<R> {
-    let session = cx.session();
-    let doc = session.snap().document()?;
-    let selection = session.snap().selection();
-    let tool = session
+impl Canvas {
+    /// The active tool and what its [`Context::style`] carries: the style the settings hold
+    /// for a drawing tool, the crop's options, or the eyedropper's (the previous tool and its
+    /// style). Notes a tool switch from anywhere (the rail, a key, the eyedropper itself).
+    fn options(&mut self, cx: &Cx) -> (ToolId, Option<Value>) {
+        let tool = active_tool(cx);
+        if self.seen != Some(tool) {
+            if let Some(old) = self.seen.filter(|t| *t != ToolId::Eyedropper) {
+                self.previous = Some(old);
+            }
+            self.seen = Some(tool);
+        }
+        let style = match tool {
+            ToolId::Crop => Some(self.crop.to_json()),
+            ToolId::Eyedropper => self
+                .previous
+                .map(|p| json!({ "tool": p.as_str(), "style": tool_style(cx, p) })),
+            other => tool_style(cx, other),
+        };
+        (tool, style)
+    }
+}
+
+/// The active tool (`snap.tool`).
+fn active_tool(cx: &Cx) -> ToolId {
+    cx.session()
         .settings()
         .get("snap.tool")
         .ok()
         .and_then(|v| v.as_str().and_then(ToolId::from_name))
-        .unwrap_or(ToolId::Select);
-    let style = session
+        .unwrap_or(ToolId::Select)
+}
+
+/// The style the settings hold for `tool` (`snap.style.<tool>`), if it has one.
+fn tool_style(cx: &Cx, tool: ToolId) -> Option<Value> {
+    cx.session()
         .settings()
         .get(&format!("snap.style.{}", tool.as_str()))
-        .ok();
+        .ok()
+}
+
+/// Runs `f` on a canvas context built from the session (the document and the selection) with
+/// the active `tool` and its `style`. `None` with no document.
+fn with_context<R>(
+    cx: &Cx,
+    view: View,
+    tool: ToolId,
+    style: Option<&Value>,
+    f: impl FnOnce(&Context<'_>) -> R,
+) -> Option<R> {
+    let session = cx.session();
+    let doc = session.snap().document()?;
+    let selection = session.snap().selection();
     let mut ctx = Context::new(doc, &selection, tool).with_view(view);
-    if let Some(style) = &style {
+    if let Some(style) = style {
         ctx = ctx.with_style(style);
     }
     Some(f(&ctx))
@@ -127,10 +221,14 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
         return;
     };
     let stage = ui.max_rect();
+    view.canvas.crop.area = super::stage::export_area(cx);
     route_input(ui, cx, view, map, stage);
     let view_zoom = View::new(map.zoom(), 0.0, 0.0);
-    let canvas = &view.canvas;
-    let list = with_context(cx, view_zoom, |ctx| canvas.controller.display(ctx));
+    let (tool, style) = view.canvas.options(cx);
+    let controller = &view.canvas.controller;
+    let list = with_context(cx, view_zoom, tool, style.as_ref(), |ctx| {
+        controller.display(ctx)
+    });
     if let Some(list) = list {
         let painter = ui.painter_at(stage);
         for item in &list.items {
@@ -285,12 +383,38 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
                 ..
             } if !typing => {
                 let Some(k) = key_of(key) else { continue };
+                // The text tool takes characters from the text events, shifted and with
+                // punctuation; only its Ctrl and Alt shortcuts come from the keys.
+                if matches!(k, Key::Char(_))
+                    && !(modifiers.ctrl || modifiers.mac_cmd || modifiers.alt)
+                    && active_tool(cx) == ToolId::Text
+                {
+                    continue;
+                }
                 let input = Input::Key {
                     key: k,
                     mods: mods_of(modifiers),
                 };
                 if view.canvas.send(cx, Some(map), input) {
                     taken.push((modifiers, key));
+                }
+            }
+            Event::Text(text) | Event::Ime(ImeEvent::Commit(text)) if !typing => {
+                if active_tool(cx) != ToolId::Text {
+                    continue;
+                }
+                // Shift is part of the character; Ctrl shortcuts arrive as keys.
+                let mods = Modifiers {
+                    shift: mods.shift,
+                    ctrl: false,
+                    alt: false,
+                };
+                for c in text.chars().filter(|c| !c.is_control()) {
+                    let input = Input::Key {
+                        key: Key::Char(c),
+                        mods,
+                    };
+                    let _ = view.canvas.send(cx, Some(map), input);
                 }
             }
             _ => {}
@@ -366,9 +490,69 @@ fn draw(painter: &egui::Painter, t: &Tokens, map: &DocMap, item: &DisplayItem) {
         }
         DisplayItem::CropDim { bounds, keep } => crop_dim(painter, t, map, *bounds, *keep),
         DisplayItem::Preview(shape) => preview(painter, t, map, shape),
-        // The text caret and selection need the UI's text layout; not drawn yet.
-        DisplayItem::TextEdit(_) => {}
+        DisplayItem::TextEdit(edit) => text_edit(painter, t, map, edit),
     }
+}
+
+/// The egui layout of the text being edited, at `zoom` points per document pixel.
+pub fn text_layout(edit: &TextEdit, zoom: f32) -> LayoutJob {
+    let style = &edit.style;
+    let size = (style.size.get() as f32 * zoom).clamp(1.0, 2048.0);
+    let family = if style.font.as_str().to_ascii_lowercase().contains("mono") {
+        FontFamily::Monospace
+    } else {
+        FontFamily::Proportional
+    };
+    let mut job = LayoutJob::single_section(
+        edit.text.clone(),
+        TextFormat {
+            font_id: FontId::new(size, family),
+            color: color32(style.color),
+            italics: style.italic,
+            ..TextFormat::default()
+        },
+    );
+    job.halign = match style.align {
+        TextAlign::Left => Align::LEFT,
+        TextAlign::Center => Align::Center,
+        TextAlign::Right => Align::RIGHT,
+    };
+    job
+}
+
+/// The char index of byte offset `byte` in `text` (clamped to a boundary at or before it).
+fn char_index(text: &str, byte: usize) -> usize {
+    text.char_indices().take_while(|(i, _)| *i < byte).count()
+}
+
+/// Draws the text being edited: its selection, the text in its style and the caret.
+fn text_edit(painter: &egui::Painter, t: &Tokens, map: &DocMap, edit: &TextEdit) {
+    let galley = painter.layout_job(text_layout(edit, map.zoom() as f32));
+    // The galley's left edge sits on the origin, whatever the alignment.
+    let pos = map.to_screen(edit.origin) - galley.rect.min.to_vec2();
+    let caret = char_index(&edit.text, edit.caret);
+    let anchor = char_index(&edit.text, edit.anchor);
+    let fill = t.colors.accent_bg.gamma_multiply(SELECTION_TINT);
+    for i in caret.min(anchor)..caret.max(anchor) {
+        let (a, b) = (
+            galley.pos_from_cursor(CCursor::new(i)),
+            galley.pos_from_cursor(CCursor::new(i + 1)),
+        );
+        // A line break moves to the next row; it has no glyph to tint.
+        if (a.min.y - b.min.y).abs() < f32::EPSILON && b.min.x > a.min.x {
+            let r = Rect::from_min_max(pos2(a.min.x, a.min.y), pos2(b.min.x, a.max.y));
+            painter.rect_filled(r.translate(pos.to_vec2()), 0.0, fill);
+        }
+    }
+    let color = color32(edit.style.color);
+    painter.galley(pos, galley.clone(), color);
+    let at = galley
+        .pos_from_cursor(CCursor::new(caret))
+        .translate(pos.to_vec2());
+    painter.line_segment(
+        [at.center_top(), at.center_bottom()],
+        Stroke::new(CARET_WIDTH, color),
+    );
 }
 
 /// Dims `bounds` outside `keep` and draws corner brackets on `keep`.
@@ -502,6 +686,37 @@ mod tests {
         assert_eq!(key_of(EKey::Delete), Some(Key::Delete));
         assert_eq!(key_of(EKey::Escape), Some(Key::Escape));
         assert_eq!(key_of(EKey::F1), None);
+    }
+
+    #[test]
+    fn byte_offsets_become_char_indices() {
+        let text = "aé\nb";
+        assert_eq!(char_index(text, 0), 0);
+        assert_eq!(char_index(text, 1), 1);
+        assert_eq!(char_index(text, 3), 2, "é is two bytes");
+        assert_eq!(char_index(text, text.len()), 4);
+        assert_eq!(char_index(text, 99), 4);
+    }
+
+    #[test]
+    fn the_crop_setup_is_what_the_crop_tool_reads() {
+        let setup = CropSetup {
+            target: Some(CropTarget::Image),
+            aspect: Some(Aspect::Ratio {
+                width: 16,
+                height: 9,
+            }),
+            area: shade_core::Rect::new(-10.0, -5.0, 340.0, 210.0).ok(),
+            windows: vec![shade_core::Rect::new(1.0, 2.0, 3.0, 4.0).unwrap()],
+        };
+        let back: tools::CropOptions = serde_json::from_value(setup.to_json()).unwrap();
+        assert_eq!(back.target, setup.target);
+        assert_eq!(back.aspect, setup.aspect);
+        assert_eq!(back.area, setup.area);
+        assert_eq!(back.windows, setup.windows);
+        let none: tools::CropOptions =
+            serde_json::from_value(CropSetup::default().to_json()).unwrap();
+        assert!(none.target.is_none() && none.area.is_none());
     }
 
     #[test]

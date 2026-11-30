@@ -387,3 +387,158 @@ fn ctrl_v_pastes_the_clipboard_image() {
     assert_eq!(state["path"], Value::Null, "a paste is not tied to a file");
     assert!(ui.has(IMAGE_LABEL));
 }
+
+#[test]
+fn typing_with_the_text_tool_adds_shifted_text_and_draws_the_caret() {
+    let (app, mut ui, _png) = editor("text");
+    ui.press_key(Modifiers::NONE, Key::T).unwrap();
+    assert_eq!(tool(&app), json!("text"));
+    let p = at(&ui, 40.0, 60.0);
+    frames(
+        &mut ui,
+        vec![Event::PointerMoved(p), button(p, true), button(p, false)],
+    );
+    // Characters come from text events: capitals, spaces and punctuation, and tool letters
+    // (v is select) insert instead of switching tools.
+    frames(&mut ui, vec![Event::Text("Hi v!".into())]);
+    let text = annotations(&app);
+    assert_eq!(text.len(), 1, "{text:?}");
+    assert_eq!(text[0]["shape"]["kind"], "text");
+    assert_eq!(text[0]["shape"]["text"], "Hi v!");
+    assert_eq!(text[0]["shape"]["origin"], json!({ "x": 40.0, "y": 60.0 }));
+    assert_eq!(tool(&app), json!("text"), "v typed into the text");
+
+    // Shift+Left twice selects "v!"; the stage tints it and draws the caret before it.
+    ui.press_key(Modifiers::SHIFT, Key::ArrowLeft).unwrap();
+    ui.press_key(Modifiers::SHIFT, Key::ArrowLeft).unwrap();
+    ui.run().unwrap();
+    let image = ui.render().unwrap();
+    assert_snapshot!("snap-stage-text", &image);
+
+    // Typing replaces the selection. The first character added the text; every later change
+    // is one coalesced step.
+    frames(&mut ui, vec![Event::Text("there".into())]);
+    assert_eq!(annotations(&app)[0]["shape"]["text"], "Hi there");
+    ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+    ui.press_key(Modifiers::CTRL, Key::Z).unwrap();
+    assert_eq!(
+        annotations(&app)[0]["shape"]["text"],
+        "H",
+        "the edits undo at once"
+    );
+    ui.press_key(Modifiers::CTRL, Key::Z).unwrap();
+    assert!(annotations(&app).is_empty(), "then the add");
+}
+
+#[test]
+fn the_eyedropper_picks_for_the_previous_tool_and_returns_to_it() {
+    let (app, mut ui, _png) = editor("eyedropper");
+    ui.press_key(Modifiers::NONE, Key::P).unwrap();
+    assert_eq!(tool(&app), json!("pen"));
+    ui.press_key(Modifiers::NONE, Key::I).unwrap();
+    assert_eq!(tool(&app), json!("eyedropper"));
+    // The gradient at (160, 100) is (127, 127, 160).
+    let p = at(&ui, 160.5, 100.5);
+    frames(
+        &mut ui,
+        vec![Event::PointerMoved(p), button(p, true), button(p, false)],
+    );
+    let pen = app
+        .borrow()
+        .session()
+        .settings()
+        .get("snap.style.pen")
+        .unwrap();
+    let want = json!([
+        (160 * 255 / W) as f64 / 255.0,
+        (100 * 255 / H) as f64 / 255.0,
+        160.0 / 255.0
+    ]);
+    let got = &pen["color"];
+    let channels = ["r", "g", "b"].map(|c| got[c].as_f64().unwrap_or(-1.0));
+    for (i, c) in channels.iter().enumerate() {
+        assert!(
+            (c - want[i].as_f64().unwrap()).abs() < 1e-6,
+            "the pen got the pixel: {got}"
+        );
+    }
+    assert!(sent(&app, "snap.tool.style.set", None));
+    assert_eq!(tool(&app), json!("pen"), "the pick returns to the pen");
+}
+
+#[test]
+fn the_osd_crops_the_whole_export_with_the_image_target() {
+    let (app, mut ui, _png) = editor("crop-image");
+    ui.press_key(Modifiers::NONE, Key::C).unwrap();
+    ui.run().unwrap();
+    ui.click("Crop the whole export").unwrap();
+    ui.run().unwrap();
+    drag(&mut ui, (20.0, 10.0), (220.0, 150.0));
+    ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
+    let state = app.borrow().session().snap().to_json();
+    assert_eq!(state["crop"]["shot"], Value::Null, "{state}");
+    assert_eq!(
+        state["crop"]["image"],
+        json!({ "x": 20, "y": 10, "width": 200, "height": 140 })
+    );
+
+    // Back to the screenshot: the next crop is a shot crop.
+    ui.click("Crop the whole export").unwrap();
+    ui.run().unwrap();
+    ui.click("Reset").unwrap();
+    ui.run().unwrap();
+    drag(&mut ui, (10.0, 10.0), (110.0, 60.0));
+    ui.click("Apply").unwrap();
+    let state = app.borrow().session().snap().to_json();
+    assert_eq!(
+        state["crop"]["shot"],
+        json!({ "x": 10, "y": 10, "width": 100, "height": 50 })
+    );
+}
+
+#[test]
+fn the_image_target_crops_in_export_pixels_with_a_padded_frame() {
+    let (app, mut ui, _png) = editor("crop-padded");
+    let pad = app
+        .borrow_mut()
+        .run("snap.frame.padding.set", json!({ "percent": 10 }));
+    assert!(matches!(pad, Run::Done(_)), "{pad:?}");
+    // Where the source's top left lands in the export at 1x.
+    let out = match app.borrow_mut().run("snap.render", json!({})) {
+        Run::Done(v) => v,
+        other => panic!("snap.render: {other:?}"),
+    };
+    let (e, f) = (
+        out["transform"][4].as_f64().unwrap(),
+        out["transform"][5].as_f64().unwrap(),
+    );
+    assert!(e > 0.0 && f > 0.0, "the frame pads the source: {out}");
+    ui.run().unwrap();
+    ui.press_key(Modifiers::NONE, Key::C).unwrap();
+    ui.run().unwrap();
+    ui.click("Crop the whole export").unwrap();
+    ui.run().unwrap();
+    // The stage shows the whole export; drag from the padding into the source, in export
+    // pixels.
+    let rect = ui.get(IMAGE_LABEL).unwrap().rect();
+    let k = rect.width() / out["width"].as_f64().unwrap() as f32;
+    let export = |x: f32, y: f32| rect.min + Vec2::new(x, y) * k;
+    let (a, b) = (export(10.0, 10.0), export(110.0, 60.0));
+    frames(
+        &mut ui,
+        vec![
+            Event::PointerMoved(a),
+            button(a, true),
+            Event::PointerMoved(a + (b - a) * 0.5),
+            Event::PointerMoved(b),
+            button(b, false),
+        ],
+    );
+    ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
+    let state = app.borrow().session().snap().to_json();
+    assert_eq!(
+        state["crop"]["image"],
+        json!({ "x": 10, "y": 10, "width": 100, "height": 50 }),
+        "{state}"
+    );
+}
