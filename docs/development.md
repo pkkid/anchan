@@ -34,6 +34,19 @@ cargo build --workspace
 cargo run -p shade -- --version
 ```
 
+The dev profile builds third-party crates at `opt-level = 2` (`[profile.dev.package."*"]` in
+the root `Cargo.toml`): unoptimized `png`, `tiny-skia` and `egui` made a `cargo run` Snap
+drag take a large part of a second per frame. Our own crates stay at the dev default, quick
+to rebuild and step through. The first dev build after a clean takes a little longer.
+
+To time a Snap drag frame (an edit plus the stage's preview) on a 2560x1440 capture:
+
+```sh
+cargo test -p shade-engine --release --test engine snap_preview -- --nocapture
+```
+
+A release run also checks it is under 16 ms.
+
 ## Test
 
 ```sh

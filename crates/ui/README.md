@@ -66,9 +66,12 @@ the helpers. Snapshot baselines live in `tests/ui/snapshots/`; rewrite them with
 - Real-window behaviour (hidden main window still painting the mini picker, dragging the header
   bar, compositor close, the ruler's transparency, move and resize) is checked by hand on GNOME,
   not in the harness. The harness reads the viewport commands each frame sends.
-- The stage re-renders the preview through `snap.render` (a PNG, base64) whenever the document
-  changes, so a select drag renders every frame it moves; fine at screen sizes, and the seam
-  for a cached or incremental preview later. The texture is capped at 4096 px a side.
+- The stage re-renders the preview through `snap.render` with `preview` whenever the document
+  changes: the engine keeps the frame and screenshot drawn and redraws only the annotations,
+  the pixels stay on the session (`Session::snap_preview`, premultiplied, no PNG), and the
+  stage uploads only the box that changed. A drag-move frame on a 2560x1440 capture is a few
+  ms in release (`crates/engine/tests/engine/snap_preview.rs`). The texture is capped at
+  4096 px a side.
 - File drop: winit's drag and drop on Wayland is limited, so a drop is checked by hand on
   GNOME; the harness feeds `RawInput::dropped_files`.
 - eframe has no window-menu command and only hands out the root viewport's winit window, so

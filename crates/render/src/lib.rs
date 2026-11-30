@@ -12,3 +12,5 @@ pub mod text;
 
 pub use codec::Format;
 pub use pipeline::{Item, Renderer, Scene};
+/// The premultiplied pixmap renders draw into.
+pub use tiny_skia::Pixmap;

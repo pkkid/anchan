@@ -4,7 +4,8 @@
 //!
 //! The preview is a texture of `snap.render` at the zoom times the screen's pixel density
 //! (capped at [`MAX_TEXTURE_SIDE`]), rendered again only when the document or that scale
-//! changes. The render's `transform` maps source pixels onto it, and [`StageView::map`] carries
+//! changes. It asks for the render with `preview`, so the pixels stay on the session
+//! (`Session::snap_preview`, no PNG round trip), and uploads only the box that changed. The render's `transform` maps source pixels onto it, and [`StageView::map`] carries
 //! that on to the screen, so [`super::overlay`] can place handles and turn pointer positions
 //! into document coordinates, whatever the crop, rotation and frame.
 //!
@@ -15,15 +16,16 @@
 //! [`drop_files`] opens a file dropped anywhere on the Snap screen with `snap.open`; Ctrl+V is
 //! the keymap's `snap.paste` (crates/ui/src/keys.rs).
 
-use base64::Engine as _;
 use egui::{
     Align2, ColorImage, Context, Event, Order, PointerButton, Pos2, Rect, Sense, TextureHandle,
     TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::{Value, json};
 use shade_canvas::Pos;
-use shade_core::{Point, RgbaImage};
+use shade_core::Point;
+use shade_core::geometry::PixelRect;
 use shade_doc::{CropTarget, Document, Op};
+use shade_engine::preview::Preview as Shown;
 use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::widgets::pill::{OsdButton, OsdPill, ValuePill};
 
@@ -107,6 +109,8 @@ struct Preview {
     transform: [f64; 6],
     /// The framed image's size at 1x, in image pixels.
     base: Vec2,
+    /// The `Session::snap_preview` serial the texture shows.
+    serial: u64,
 }
 
 /// The stage's view state (not a command: docs/architecture.md §3).
@@ -309,23 +313,44 @@ fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     if same_doc && scale_ok {
         return;
     }
-    let Some((image, transform, scale)) = render(cx, want) else {
+    if cx
+        .query("snap.render", json!({ "scale": want, "preview": true }))
+        .is_err()
+    {
+        return;
+    }
+    let Some(shown) = cx.session().snap_preview() else {
         return;
     };
-    let base = vec2(
-        (f64::from(image.width()) / scale) as f32,
-        (f64::from(image.height()) / scale) as f32,
-    );
-    let color = ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.pixels(),
-    );
+    let (scale, transform, serial) = (shown.scale(), shown.transform(), shown.serial());
+    let (w, h) = (shown.width() as usize, shown.height() as usize);
+    let base = vec2((w as f64 / scale) as f32, (h as f64 / scale) as f32);
     let texture = match view.preview.take() {
-        Some(mut p) => {
-            p.texture.set(color, TextureOptions::LINEAR);
+        Some(mut p) if p.texture.size() == [w, h] && serial == p.serial.wrapping_add(1) => {
+            // Only the box that changed; nothing when the pixels are the same.
+            let changed = shown.changed().unwrap_or(PixelRect {
+                x: 0,
+                y: 0,
+                width: w as u32,
+                height: h as u32,
+            });
+            if changed.width > 0 && changed.height > 0 {
+                let (x, y) = (changed.x.max(0) as usize, changed.y.max(0) as usize);
+                let region = region(shown.pixels(), w, changed);
+                p.texture
+                    .set_partial([x, y], region, TextureOptions::LINEAR);
+            }
             p.texture
         }
-        None => ctx.load_texture("shade-snap-stage", color, TextureOptions::LINEAR),
+        Some(mut p) => {
+            p.texture.set(whole(shown, w, h), TextureOptions::LINEAR);
+            p.texture
+        }
+        None => ctx.load_texture(
+            "shade-snap-stage",
+            whole(shown, w, h),
+            TextureOptions::LINEAR,
+        ),
     };
     view.fit = fit(stage, base);
     view.preview = Some(Preview {
@@ -334,6 +359,7 @@ fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
         texture,
         transform,
         base,
+        serial,
     });
     ctx.request_repaint();
 }
@@ -353,20 +379,22 @@ fn scale_for(zoom: f32, ppp: f32, base: Vec2) -> f64 {
     s.min(MAX_TEXTURE_SIDE / side).clamp(MIN_SCALE, MAX_SCALE)
 }
 
-/// Runs `snap.render` at `scale` and decodes its PNG and transform.
-fn render(cx: &mut Cx, scale: f64) -> Option<(RgbaImage, [f64; 6], f64)> {
-    let out = cx.query("snap.render", json!({ "scale": scale })).ok()?;
-    let png = base64::engine::general_purpose::STANDARD
-        .decode(out.get("png")?.as_str()?)
-        .ok()?;
-    let image = RgbaImage::from_png(&png).ok()?;
-    let t = out.get("transform")?.as_array()?;
-    let mut transform = [0.0; 6];
-    for (slot, v) in transform.iter_mut().zip(t) {
-        *slot = v.as_f64()?;
+/// All of a preview's pixels as an image.
+fn whole(shown: &Shown, w: usize, h: usize) -> ColorImage {
+    ColorImage::from_rgba_premultiplied([w, h], shown.pixels())
+}
+
+/// The box `r` of premultiplied `pixels` (`w` wide) as an image.
+fn region(pixels: &[u8], w: usize, r: PixelRect) -> ColorImage {
+    let (x, y) = (r.x.max(0) as usize, r.y.max(0) as usize);
+    let (rw, rh) = (r.width as usize, r.height as usize);
+    let mut bytes = Vec::with_capacity(rw * rh * 4);
+    for row in pixels.chunks_exact(w * 4).skip(y).take(rh) {
+        if let Some(px) = row.get(x * 4..(x + rw) * 4) {
+            bytes.extend_from_slice(px);
+        }
     }
-    let scale = out.get("scale").and_then(Value::as_f64).unwrap_or(scale);
-    Some((image, transform, scale))
+    ColorImage::from_rgba_premultiplied([rw, rh], &bytes)
 }
 
 /// The OSD buttons, by id.

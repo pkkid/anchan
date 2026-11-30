@@ -16,6 +16,7 @@ pub mod loupe;
 pub mod output;
 pub mod palettes;
 pub mod pick;
+pub mod preview;
 pub mod registry;
 pub mod ruler;
 pub mod session;

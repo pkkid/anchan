@@ -220,6 +220,8 @@ impl Change for DocChange {
 /// Replaces the Snap state with `next` and records the change on the Doc stack.
 pub(crate) fn replace(session: &mut Session, next: SnapState) {
     let before = std::mem::replace(session.snap_mut(), next);
+    // A new document never reuses the old one's preview; drop its pixels now.
+    session.snap_and_preview().1.clear();
     session.record(Box::new(DocChange::Replace {
         other: Box::new(before),
     }));

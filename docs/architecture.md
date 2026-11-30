@@ -289,7 +289,13 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   always live. Before step 1 the renderer paints every source pixel under a redact in the
   redact's color, so no later step (resampling, a nearby blur) can read what a redact covers.
 - The editor shows a preview rendered at screen resolution. Export renders at full resolution
-  through the same code.
+  through the same code. The preview (`snap.render` with `preview`, `engine/src/preview.rs`)
+  keeps the render's base (`Renderer::base`: background, shadow, shot and border, and the
+  redacted source) on the session while the screenshot, frame, crops, rotation, redacts and
+  scale stay the same, and draws only the annotations on a copy of it
+  (`Renderer::render_on`) for each edit. Its premultiplied pixels stay on the session for the
+  UI (`Session::snap_preview`, no PNG), with the box that changed since the last one, so the
+  stage uploads only that part of its texture.
 - Building blocks:
 
   | Need | Crate |

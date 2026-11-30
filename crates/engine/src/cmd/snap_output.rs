@@ -114,6 +114,11 @@ struct RenderParams {
     /// back as base64 in `png`.
     #[serde(default)]
     path: Option<String>,
+    /// Keep the render on the session for the stage (`Session::snap_preview`, premultiplied
+    /// RGBA) instead of returning a PNG; the result says what `changed` since the last one.
+    /// For in-process callers; not with `path`. Default false.
+    #[serde(default)]
+    preview: bool,
 }
 
 /// An output format, as commands name it.
@@ -180,6 +185,9 @@ pub(crate) fn rendered(session: &Session, scale: f64) -> Result<RgbaImage, Error
 fn render(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: RenderParams = parse(params)?;
     let scale = p.scale.unwrap_or(1.0);
+    if p.preview {
+        return preview(session, scale, p.path.is_some());
+    }
     let image = rendered(session, scale)?;
     let place = session
         .snap()
@@ -215,6 +223,25 @@ fn render(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         }
     }
     Ok(out)
+}
+
+/// `snap.render` with `preview`: render into the session's preview cache.
+fn preview(session: &mut Session, scale: f64, with_path: bool) -> Result<Value, CmdError> {
+    if with_path {
+        return Err(Error::bad_params("preview does not write a file; drop `path`"));
+    }
+    let (snap, cache) = session.snap_and_preview();
+    let doc = snap
+        .document()
+        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))?;
+    let shown = cache.render(doc, scale)?;
+    Ok(json!({
+        "width": shown.width(),
+        "height": shown.height(),
+        "scale": scale,
+        "transform": shown.transform(),
+        "changed": shown.changed(),
+    }))
 }
 
 /// The format `path`'s extension names.

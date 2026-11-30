@@ -24,3 +24,5 @@ mod snap_annot;
 mod snap_frame;
 #[path = "engine/snap_output.rs"]
 mod snap_output;
+#[path = "engine/snap_preview.rs"]
+mod snap_preview;

@@ -207,6 +207,41 @@ fn a_select_drag_moves_as_one_step_and_delete_removes_the_selection() {
 }
 
 #[test]
+fn a_drag_uploads_only_what_changed_and_shows_what_a_full_upload_shows() {
+    let (app, mut ui, _png) = editor("partial");
+    ui.press_key(Modifiers::NONE, Key::R).unwrap();
+    drag(&mut ui, (40.0, 40.0), (140.0, 100.0));
+    ui.press_key(Modifiers::NONE, Key::V).unwrap();
+    // Each move of this drag edits the document and uploads only the box that changed.
+    drag(&mut ui, (40.0, 70.0), (95.0, 120.0));
+    ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+    let moved = annotations(&app);
+    assert_eq!(
+        moved[0]["shape"]["rect"],
+        json!({ "x": 95.0, "y": 90.0, "width": 100.0, "height": 60.0 })
+    );
+    assert!(
+        app.borrow()
+            .session()
+            .snap_preview()
+            .unwrap()
+            .changed()
+            .is_some(),
+        "the last frames were partial uploads"
+    );
+    ui.click("Fit").unwrap();
+    let partial = ui.render().unwrap();
+    // A zoom away and back renders at a new size and uploads the whole texture again.
+    ui.click("Zoom in").unwrap();
+    ui.click("Fit").unwrap();
+    let whole = ui.render().unwrap();
+    assert!(
+        partial.data() == whole.data(),
+        "the partly updated texture differs from a whole upload"
+    );
+}
+
+#[test]
 fn the_osd_and_ctrl_wheel_zoom_and_fit_brings_it_back() {
     let (app, mut ui, png) = editor("zoom");
     let width = |ui: &TestUi<'_>| ui.get(IMAGE_LABEL).unwrap().rect().width();

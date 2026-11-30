@@ -17,6 +17,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `ruler` | The ruler's fields (its `ruler.*` settings), the presets, and `RulerDrag`, which groups a resize drag's `ruler.length.set` calls. |
 | `palettes` | The palette store in the `palettes` section: `Store` (palettes, ids, the active palette, "Picked today"), its reversible `Op`s and `PaletteChange`, their undo step. |
+| `preview` | `Preview`: the stage's live render (`snap.render` with `preview`, read through `Session::snap_preview`), premultiplied, with the box that changed since the last one; the cache keeps `shade_render`'s base while only annotations change. |
 | `output` | The bridge from `shade_doc::Document` to `shade_render::Scene` (frame, crops, rotation, and strokes and shapes; text, numbers and hides join in `item` as render learns to draw them) and `render`, the one render every Snap output uses; `placement` maps source pixels onto a render at any scale (the `transform` of `snap.render`). |
 | `looks` | Saved Looks in the `looks` section: read, find, save (replacing needs confirm) and delete by name, keeping unknown keys; `default_frame` for the `snap.default_look` setting. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
