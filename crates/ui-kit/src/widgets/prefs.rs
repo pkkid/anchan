@@ -287,11 +287,12 @@ impl Widget for SpinEntry<'_> {
         state.edited |= response.changed();
         if response.has_focus() {
             state.editing = Some(text);
-        } else if let Some(typed) = state.editing.take()
+        } else if state.editing.take().is_some()
             && std::mem::take(&mut state.edited)
-            && let Some(v) = self.number.parse(&typed)
+            && let Some(v) = self.number.parse(&text)
         {
-            // Typed text, committed by Enter or by leaving the entry. Text left untouched never
+            // Typed text (this frame's, which may hold keys that came with the Enter), committed
+            // by Enter or by leaving the entry. Text left untouched never
             // commits, so a value finer than the display keeps its precision.
             changed |= v != *self.value;
             *self.value = v;

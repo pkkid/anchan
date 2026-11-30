@@ -375,6 +375,26 @@ fn leaving_an_untouched_spin_entry_keeps_a_finer_value() {
 }
 
 #[test]
+fn spin_text_and_enter_in_one_frame_commit_together() {
+    let (mut ui, s) = open().unwrap();
+    focus(&mut ui, "Thickness").unwrap();
+    ui.harness().key_press_modifiers(Modifiers::COMMAND, Key::A);
+    ui.run().unwrap();
+    // Both arrive in one frame.
+    ui.harness().event(egui::Event::Text("72".into()));
+    ui.harness().event(egui::Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+    ui.run().unwrap();
+    assert_eq!(s.borrow().thickness, 72.0);
+}
+
+#[test]
 fn slider_row_steps_with_arrows_page_keys_home_and_end() {
     let (mut ui, s) = open().unwrap();
     focus(&mut ui, "Background opacity").unwrap();
