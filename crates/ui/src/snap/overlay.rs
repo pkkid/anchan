@@ -19,8 +19,9 @@
 //! For the tools that draw nothing, [`Context::style`] carries their options instead of a
 //! style: the crop gets [`CropSetup`] (its target, aspect, the export's box for the image target
 //! and window edges), and the eyedropper gets the tool active before it and that tool's style.
-//! The text being edited ([`DisplayItem::TextEdit`]) is laid out with egui's fonts at the zoom,
-//! with its selection and caret.
+//! The renderer draws the text being edited ([`DisplayItem::TextEdit`]) as part of the
+//! document; the overlay lays it out again with egui's fonts (the same Adwaita faces and line
+//! height) only to place its selection and caret.
 
 use egui::text::{CCursor, LayoutJob};
 use egui::{
@@ -49,6 +50,8 @@ const HANDLE_RADIUS: f32 = 5.0;
 const POINTS_PER_STEP: f32 = 50.0;
 /// The text caret's width, in points.
 const CARET_WIDTH: f32 = 1.5;
+/// The renderer's line height, as a multiple of the font size (`shade_render::text`).
+const LINE_HEIGHT: f32 = 1.25;
 /// How strongly the accent tints selected text.
 const SELECTION_TINT: f32 = 0.4;
 
@@ -499,7 +502,9 @@ fn draw(painter: &egui::Painter, t: &Tokens, map: &DocMap, item: &DisplayItem) {
 pub fn text_layout(edit: &TextEdit, zoom: f32) -> LayoutJob {
     let style = &edit.style;
     let size = (style.size.get() as f32 * zoom).clamp(1.0, 2048.0);
-    let family = if style.font.as_str().to_ascii_lowercase().contains("mono") {
+    // The renderer's rule for a monospace face.
+    let name = style.font.as_str().trim().to_ascii_lowercase();
+    let family = if name == "mono" || name == "monospace" || name == "adwaita mono" {
         FontFamily::Monospace
     } else if style.bold {
         shade_ui_kit::fonts::bold()
@@ -512,6 +517,7 @@ pub fn text_layout(edit: &TextEdit, zoom: f32) -> LayoutJob {
             font_id: FontId::new(size, family),
             color: color32(style.color),
             italics: style.italic,
+            line_height: Some(size * LINE_HEIGHT),
             ..TextFormat::default()
         },
     );
@@ -528,7 +534,7 @@ fn char_index(text: &str, byte: usize) -> usize {
     text.char_indices().take_while(|(i, _)| *i < byte).count()
 }
 
-/// Draws the text being edited: its selection, the text in its style and the caret.
+/// Draws the selection and caret of the text being edited; the render shows the text.
 fn text_edit(painter: &egui::Painter, t: &Tokens, map: &DocMap, edit: &TextEdit) {
     let galley = painter.layout_job(text_layout(edit, map.zoom() as f32));
     // The galley's left edge sits on the origin, whatever the alignment.
@@ -548,7 +554,6 @@ fn text_edit(painter: &egui::Painter, t: &Tokens, map: &DocMap, edit: &TextEdit)
         }
     }
     let color = color32(edit.style.color);
-    painter.galley(pos, galley.clone(), color);
     let at = galley
         .pos_from_cursor(CCursor::new(caret))
         .translate(pos.to_vec2());
