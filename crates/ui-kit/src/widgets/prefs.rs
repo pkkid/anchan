@@ -274,9 +274,11 @@ impl Widget for SpinEntry<'_> {
             state.editing = Some(self.number.format(next));
             state.edited = false;
         }
-        let mut text = match (&state.editing, focused) {
-            (Some(t), true) => t.clone(),
-            _ => self.number.format(*self.value),
+        // Pending text stays shown until it is committed, even when focus already moved away
+        // before this frame (a click or Tab to another control).
+        let mut text = match &state.editing {
+            Some(t) => t.clone(),
+            None => self.number.format(*self.value),
         };
         let mut response = ui.add(
             Entry::new(self.tokens, &mut text, &self.name)

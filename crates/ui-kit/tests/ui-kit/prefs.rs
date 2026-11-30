@@ -395,6 +395,17 @@ fn spin_text_and_enter_in_one_frame_commit_together() {
 }
 
 #[test]
+fn moving_focus_away_commits_typed_spin_text() {
+    let (mut ui, s) = open().unwrap();
+    focus(&mut ui, "Thickness").unwrap();
+    ui.harness().key_press_modifiers(Modifiers::COMMAND, Key::A);
+    ui.type_text("Thickness", "64").unwrap();
+    focus(&mut ui, "Font").unwrap();
+    assert_eq!(s.borrow().thickness, 64.0);
+    assert_eq!(value(&ui, "Thickness").as_deref(), Some("64 px"));
+}
+
+#[test]
 fn slider_row_steps_with_arrows_page_keys_home_and_end() {
     let (mut ui, s) = open().unwrap();
     focus(&mut ui, "Background opacity").unwrap();
