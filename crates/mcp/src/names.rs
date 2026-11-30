@@ -24,11 +24,21 @@ pub enum Helper {
     Run,
     /// `command_batch`: several commands in order on the same session.
     Batch,
+    /// `doc_inspect`: the open Snap document (runs `snap.inspect`).
+    Inspect,
+    /// `render_preview`: the Snap document as a PNG image, size capped (runs `snap.render`).
+    Preview,
 }
 
 impl Helper {
     /// Every helper, in the order `tools/list` shows them.
-    pub const ALL: [Helper; 3] = [Helper::List, Helper::Run, Helper::Batch];
+    pub const ALL: [Helper; 5] = [
+        Helper::List,
+        Helper::Run,
+        Helper::Batch,
+        Helper::Inspect,
+        Helper::Preview,
+    ];
 
     /// The tool name.
     pub const fn name(self) -> &'static str {
@@ -36,6 +46,8 @@ impl Helper {
             Helper::List => "command_list",
             Helper::Run => "command_run",
             Helper::Batch => "command_batch",
+            Helper::Inspect => "doc_inspect",
+            Helper::Preview => "render_preview",
         }
     }
 }
