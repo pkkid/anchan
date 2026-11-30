@@ -153,8 +153,8 @@ pub struct SnapScreen {
     pub close: close::CloseState,
     /// An `app.choose_file` for "Open" in flight.
     opening: Option<Ticket>,
-    /// A click on the stage changed the selection to something: the inspector shows Style in
-    /// place of Frame (Layers stays, its rows highlight the same selection).
+    /// A Select tool click or drag on the stage ended with something selected: the inspector
+    /// shows Style in place of Frame (Layers stays, its rows highlight the same selection).
     picked: bool,
 }
 
@@ -292,13 +292,9 @@ impl Screen for SnapScreen {
     fn stage(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.editing {
             stage::show(ui, cx, &mut self.view);
-            let before = cx.session().snap().selection();
             overlay::show(ui, cx, &mut self.view);
-            let after = cx.session().snap().selection();
-            if after != before && !after.is_empty() {
+            if self.view.canvas.take_released() && !cx.session().snap().selection().is_empty() {
                 self.picked = true;
-                // The inspector showed before the stage; show the new tab now.
-                ui.ctx().request_repaint();
             }
         } else {
             start::show(ui, cx, &mut self.start);
@@ -320,7 +316,7 @@ impl Screen for SnapScreen {
         if self.editing { TABS } else { &[] }
     }
 
-    /// Frame gives way to Style when the stage selects something (see [`SnapScreen`]).
+    /// Frame gives way to Style when a click on the stage selects something (see [`SnapScreen`]).
     fn take_tab(&mut self, current: usize) -> Option<usize> {
         (std::mem::take(&mut self.picked) && current == FRAME_TAB).then_some(STYLE_TAB)
     }

@@ -67,7 +67,7 @@ pub trait Screen {
     fn inspector(&mut self, ui: &mut Ui, cx: &mut Cx, tab: usize);
 
     /// A tab the screen wants open instead of `current`, such as Snap's Style after a click on
-    /// the stage selects a shape. Polled every frame, before the inspector shows; `Some` once.
+    /// the stage selects a shape. Polled every frame after the stage and before the inspector; `Some` once.
     fn take_tab(&mut self, _current: usize) -> Option<usize> {
         None
     }

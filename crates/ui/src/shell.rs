@@ -100,10 +100,6 @@ pub fn show(
     layout: &ButtonLayout,
 ) -> ShellOutput {
     let t = cx.tokens;
-    let tool = screen.tool();
-    if let Some(tab) = screen.take_tab(state.tab(tool)) {
-        state.set_tab(tool, tab);
-    }
     let narrow = is_narrow(rect.width());
     let header_h = headerbar::metrics(&t).height;
     let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
@@ -136,6 +132,11 @@ pub fn show(
     let tray_rect = Rect::from_min_max(Pos2::new(main.min.x, tray_top), main.max);
 
     stage(ui, stage_rect, cx, screen);
+    // After the stage, so a tab its input asks for shows in the same frame.
+    let tool = screen.tool();
+    if let Some(tab) = screen.take_tab(state.tab(tool)) {
+        state.set_tab(tool, tab);
+    }
     tray(ui, tray_rect, cx, screen, narrow);
     match inspector_rect {
         Some(r) => {

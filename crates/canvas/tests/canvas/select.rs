@@ -760,8 +760,8 @@ fn a_click_inside_an_unfilled_box_selects_it() {
 
 #[test]
 fn a_shape_inside_a_box_beats_the_box() {
-    // The line lies inside the box, under it in the stack, and still wins where it is drawn;
-    // a filled rect above it wins over its own inside too.
+    // The line lies inside the big box, under it in the stack, and still wins where it is
+    // drawn; a small unfilled box nested in the big one wins over the big one's inside.
     let inner_line = Shape::Line {
         start: pt(150.0, 100.0),
         end: pt(250.0, 100.0),
