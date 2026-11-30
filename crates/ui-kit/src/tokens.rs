@@ -57,6 +57,10 @@ pub struct Colors {
     pub card_bg_raised: Color32,
     /// Popovers, menus and dialogs.
     pub popover_bg: Color32,
+    /// The track of a segmented control, over the surface it sits on.
+    pub segment_track_bg: Color32,
+    /// The active segment, raised on the track: at least 1.4:1 against it.
+    pub segment_active_bg: Color32,
     /// Separators and outlines.
     pub border: Color32,
     /// Primary text.
@@ -165,6 +169,8 @@ impl Tokens {
                 card_bg: hex(0xffffff0f),
                 card_bg_raised: hex(0xffffff17),
                 popover_bg: hex(0x38383dff),
+                segment_track_bg: hex(0xffffff14),
+                segment_active_bg: hex(0x5e5e64ff),
                 border: hex(0xffffff1a),
                 fg: hex(0xffffffff),
                 fg_dim: hex(0xffffff99),
@@ -181,6 +187,8 @@ impl Tokens {
                 card_bg: hex(0xffffffff),
                 card_bg_raised: hex(0xf4f4f5ff),
                 popover_bg: hex(0xffffffff),
+                segment_track_bg: hex(0x0000062a),
+                segment_active_bg: hex(0xffffffff),
                 border: hex(0x00000626),
                 fg: hex(0x000006cc),
                 fg_dim: hex(0x0000068c),
@@ -232,7 +240,7 @@ impl Tokens {
     }
 
     /// Every named color with its token name, in the order of docs/ux-guidelines.md §4.
-    pub fn swatches(&self) -> [(&'static str, Color32); 14] {
+    pub fn swatches(&self) -> [(&'static str, Color32); 16] {
         let c = &self.colors;
         [
             ("window_bg", c.window_bg),
@@ -242,6 +250,8 @@ impl Tokens {
             ("card_bg", c.card_bg),
             ("card_bg_raised", c.card_bg_raised),
             ("popover_bg", c.popover_bg),
+            ("segment_track_bg", c.segment_track_bg),
+            ("segment_active_bg", c.segment_active_bg),
             ("border", c.border),
             ("fg", c.fg),
             ("fg_dim", c.fg_dim),

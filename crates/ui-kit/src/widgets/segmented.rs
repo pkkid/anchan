@@ -1,14 +1,15 @@
 //! The segmented control (docs/ux-guidelines.md §5): 2 to 5 exclusive choices in a track, the
-//! active one raised with a soft shadow. Click a segment to choose it; with a segment focused,
+//! active one raised in `segment_active_bg` with a soft shadow and a medium label, the others in
+//! dim text. Click a segment to choose it; with a segment focused,
 //! Left and Right (and Home and End) move the choice and the focus together.
 
 use egui::{
-    CornerRadius, Id, IdSalt, Key, Modifiers, Pos2, Rect, Response, Role, Sense, TextStyle, Ui,
-    Vec2, Widget, WidgetInfo,
+    CornerRadius, FontId, Id, IdSalt, Key, Modifiers, Pos2, Rect, Response, Role, Sense, TextStyle,
+    Ui, Vec2, Widget, WidgetInfo,
 };
 
 use super::{enabled_color, flat_overlay, focus_ring};
-use crate::Tokens;
+use crate::{Tokens, fonts};
 
 /// Segmented control metrics from the tokens.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,16 +81,20 @@ impl Widget for Segmented<'_> {
         let enabled = ui.is_enabled();
         let count = self.labels.len().max(1);
         let fg = enabled_color(c.fg, enabled);
+        let dim = enabled_color(c.fg_dim, enabled);
         let font = TextStyle::Button.resolve(ui.style());
-        let galleys: Vec<_> = self
+        // The active label is medium, so size every segment by its medium width: choosing a
+        // segment never moves the others.
+        let active_font = FontId::new(font.size, fonts::medium());
+        let text = ui.painter().clone();
+        let layout = |label: &str, font: &FontId, color| {
+            text.layout_no_wrap(label.to_string(), font.clone(), color)
+        };
+        let widest = self
             .labels
             .iter()
-            .map(|l| {
-                ui.painter()
-                    .layout_no_wrap((*l).to_string(), font.clone(), fg)
-            })
-            .collect();
-        let widest = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
+            .map(|l| layout(l, &active_font, fg).size().x)
+            .fold(0.0, f32::max);
         let segment_w = widest + 2.0 * m.padding_x;
         let natural = segment_w * count as f32 + 2.0 * m.inset;
         let width = if self.expand {
@@ -168,18 +173,24 @@ impl Widget for Segmented<'_> {
             painter.rect_filled(
                 track,
                 CornerRadius::same(m.track_radius()),
-                c.fg.gamma_multiply(0.08),
+                c.segment_track_bg,
             );
             let radius = CornerRadius::same(m.radius);
-            for (i, (r, galley)) in segments.iter().zip(galleys).enumerate() {
-                if *self.selected == i {
+            for (i, (r, label)) in segments.iter().zip(self.labels).enumerate() {
+                let on = *self.selected == i;
+                if on {
                     painter.add(self.tokens.shadows.small.as_shape(r.rect, radius));
-                    painter.rect_filled(r.rect, radius, c.popover_bg);
+                    painter.rect_filled(r.rect, radius, c.segment_active_bg);
                 } else if let Some(fill) = flat_overlay(self.tokens, r) {
                     painter.rect_filled(r.rect, radius, fill);
                 }
+                let (galley, color) = if on {
+                    (layout(label, &active_font, fg), fg)
+                } else {
+                    (layout(label, &font, dim), dim)
+                };
                 let pos = r.rect.center() - galley.size() / 2.0;
-                painter.galley(pos, galley, fg);
+                painter.galley(pos, galley, color);
                 focus_ring(painter, self.tokens, r, r.rect, radius);
             }
         }
