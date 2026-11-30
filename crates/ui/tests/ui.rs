@@ -14,3 +14,6 @@ mod snap_start;
 
 #[path = "ui/ruler.rs"]
 mod ruler;
+
+#[path = "ui/pick_editor.rs"]
+mod pick_editor;

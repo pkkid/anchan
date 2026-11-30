@@ -38,6 +38,10 @@ pub use segmented::Segmented;
 pub use switch::Switch;
 pub use toast::{Toast, ToastEvent, Toasts};
 
+/// The color model types the color slider takes, so a frontend can name a model without
+/// depending on the color crate itself.
+pub use shade_color::{Model, ModelColor};
+
 use egui::{Color32, CornerRadius, Painter, Rect, Response, Stroke, StrokeKind};
 
 use crate::tokens::{Scheme, Tokens};
