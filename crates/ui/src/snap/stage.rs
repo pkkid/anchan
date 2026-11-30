@@ -8,6 +8,10 @@
 //! that on to the screen, so [`super::overlay`] can place handles and turn pointer positions
 //! into document coordinates, whatever the crop, rotation and frame.
 //!
+//! While cropping, the OSD also switches the crop between the screenshot and the whole export
+//! (the canvas's crop options, [`super::overlay::CropSetup`]); [`export_area`] places the
+//! uncropped export in document coordinates for the image target.
+//!
 //! [`drop_files`] opens a file dropped anywhere on the Snap screen with `snap.open`; Ctrl+V is
 //! the keymap's `snap.paste` (crates/ui/src/keys.rs).
 
@@ -19,7 +23,7 @@ use egui::{
 use serde_json::{Value, json};
 use shade_canvas::Pos;
 use shade_core::{Point, RgbaImage};
-use shade_doc::Document;
+use shade_doc::{CropTarget, Document, Op};
 use shade_ui_kit::widgets::pill::{OsdButton, OsdPill, ValuePill};
 
 use super::overlay::Canvas;
@@ -165,6 +169,35 @@ fn image_center(stage: Rect) -> Pos2 {
         stage.center().x,
         stage.top() + (stage.height() - OSD_SPACE) / 2.0,
     )
+}
+
+/// The export's box in document coordinates (one unit per export pixel), without its image
+/// crop: what the crop tool's image target crops. Only while the crop tool is active, and not
+/// on a rotated document: the crop tool measures the image crop along the source's axes, which
+/// a quarter turn swaps, so there the image target does nothing.
+pub fn export_area(cx: &Cx) -> Option<shade_core::Rect> {
+    let session = cx.session();
+    let cropping = session.settings().get("snap.tool").ok()? == "crop";
+    let doc = session.snap().document()?;
+    if !cropping || doc.rotation().quarter_turns() != 0 {
+        return None;
+    }
+    let mut doc = doc.clone();
+    doc.apply(Op::Crop {
+        target: CropTarget::Image,
+        rect: None,
+    })
+    .ok()?;
+    let place = shade_engine::output::placement(&doc, 1.0).ok()?;
+    let map = DocMap(place.source_to_output);
+    let (w, h) = (place.size.0 as f32, place.size.1 as f32);
+    let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for corner in [pos2(0.0, 0.0), pos2(w, 0.0), pos2(0.0, h), pos2(w, h)] {
+        let p = map.to_doc(corner);
+        lo = (lo.0.min(p.x), lo.1.min(p.y));
+        hi = (hi.0.max(p.x), hi.1.max(p.y));
+    }
+    shade_core::Rect::new(lo.0, lo.1, hi.0 - lo.0, hi.1 - lo.1).ok()
 }
 
 /// Draws the image and the OSD.
@@ -346,6 +379,7 @@ mod osd_id {
     pub const DELETE: &str = "delete";
     pub const APPLY: &str = "apply";
     pub const RESET: &str = "reset";
+    pub const EXPORT: &str = "crop-export";
 }
 
 /// The floating OSD pill at the bottom center, with the zoom readout beside it.
@@ -402,7 +436,24 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
         label: "Delete selection",
         active: false,
     }];
+    // The whole export cannot be cropped on a rotated document yet (see `export_area`), so
+    // the toggle hides there and the crop falls back to the screenshot.
+    let rotated = cx
+        .session()
+        .snap()
+        .document()
+        .is_some_and(|d| d.rotation().quarter_turns() != 0);
+    if rotated {
+        view.canvas.crop.target = None;
+    }
+    let whole = view.canvas.crop.target == Some(CropTarget::Image);
     let crop = [
+        OsdButton {
+            id: osd_id::EXPORT,
+            icon: "⬚",
+            label: "Crop the whole export",
+            active: whole,
+        },
         OsdButton {
             id: osd_id::APPLY,
             icon: "✓",
@@ -418,7 +469,7 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     ];
     let mut groups: Vec<&[OsdButton<'_>]> = vec![&zoom, &history, &edit];
     if cropping {
-        groups.push(&crop);
+        groups.push(if rotated { &crop[1..] } else { &crop });
     }
     let percent = format!("{:.0}%", view.current_zoom() * 100.0);
     let t = cx.tokens;
@@ -458,6 +509,18 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
         }
         osd_id::APPLY => view.canvas.apply_crop(cx, view.map),
         osd_id::RESET => run_if_enabled(cx, "snap.crop.reset", json!({})),
+        osd_id::EXPORT => {
+            // Esc first, so a crop pending on one target does not carry to the other.
+            let _ = view.canvas.send(
+                cx,
+                view.map,
+                shade_canvas::Input::Key {
+                    key: shade_canvas::Key::Escape,
+                    mods: shade_canvas::Modifiers::NONE,
+                },
+            );
+            view.canvas.crop.target = (!whole).then_some(CropTarget::Image);
+        }
         _ => {}
     }
 }
