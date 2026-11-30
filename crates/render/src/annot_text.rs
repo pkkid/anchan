@@ -26,7 +26,8 @@
 
 use shade_core::{Color, Error, Point};
 use tiny_skia::{
-    FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Transform,
+    FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint,
+    PremultipliedColorU8, Transform,
 };
 
 use crate::frame::{paint_color, rounded_rect};
@@ -175,11 +176,11 @@ fn draw_text(
         TextBackground::Outline => {
             let solid = TextStyle {
                 size,
-                color: bg.with_alpha(1.0).unwrap_or(bg),
+                color: Color::BLACK,
                 ..*style
             };
             let solid = ctx.text.layout(text, &solid, None)?;
-            sheet.outline(ctx, &solid, pad_x, bg.a());
+            sheet.outline(ctx, &solid, pad_x, bg);
         }
     }
     sheet.text(ctx, &layout, 0.0, 0.0);
@@ -347,26 +348,27 @@ impl Sheet {
         );
     }
 
-    /// Draws the glyphs of `solid` (laid out in an opaque color, text box at the anchor)
-    /// dilated by `r`, as one layer at `opacity` so overlaps do not darken.
-    fn outline(&mut self, ctx: &mut DrawCtx<'_>, solid: &TextLayout, r: f32, opacity: f64) {
+    /// Draws the glyphs of `solid` (laid out in `color` made opaque, text box at the anchor)
+    /// dilated by a disk of radius `r`, as one layer at `color`'s alpha so overlaps do not
+    /// darken.
+    fn outline(&mut self, ctx: &mut DrawCtx<'_>, solid: &TextLayout, r: f32, color: Color) {
+        let (w, h) = (self.pixmap.width() as usize, self.pixmap.height() as usize);
         let Some(mut ring) = Pixmap::new(self.pixmap.width(), self.pixmap.height()) else {
             return;
         };
-        // Sixteen directions around a circle plus two inner rings fill the dilation in solidly.
-        for ring_r in [r, r * 2.0 / 3.0, r / 3.0] {
-            for i in 0..16 {
-                let a = i as f32 * std::f32::consts::TAU / 16.0;
-                ctx.text.draw(
-                    &mut ring.as_mut(),
-                    solid,
-                    ring_r * a.cos() - self.left,
-                    ring_r * a.sin() - self.top,
-                );
-            }
+        ctx.text
+            .draw(&mut ring.as_mut(), solid, -self.left, -self.top);
+        let mask: Vec<u8> = ring.pixels().iter().map(|p| p.alpha()).collect();
+        // Whole pixels: the glyph mask keeps the edge antialiased.
+        let grown = dilate(&mask, w, h, r.round());
+        let [cr, cg, cb, _] = color.to_rgba8();
+        let m = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+        for (px, &a) in ring.pixels_mut().iter_mut().zip(&grown) {
+            *px = PremultipliedColorU8::from_rgba(m(cr, a), m(cg, a), m(cb, a), a)
+                .unwrap_or(PremultipliedColorU8::TRANSPARENT);
         }
         let paint = PixmapPaint {
-            opacity: opacity as f32,
+            opacity: color.a() as f32,
             ..PixmapPaint::default()
         };
         self.pixmap
@@ -381,5 +383,80 @@ impl Sheet {
         };
         let t = self.to_out.pre_translate(self.left, self.top);
         out.draw_pixmap(0, 0, self.pixmap.as_ref(), &paint, t, None);
+    }
+}
+
+/// The grey `mask` (`w` by `h`) dilated by a disk of radius `r`: each pixel takes the largest
+/// value within `r` of it. A sliding window maximum per row offset keeps it `O(w h r)`.
+fn dilate(mask: &[u8], w: usize, h: usize, r: f32) -> Vec<u8> {
+    let mut out = vec![0u8; mask.len()];
+    let reach = r.max(0.0).floor() as usize;
+    let mut window = std::collections::VecDeque::new();
+    for dy in 0..=reach {
+        let half = (r * r - (dy * dy) as f32).max(0.0).sqrt().floor() as usize;
+        for src_y in 0..h {
+            let Some(row) = mask.get(src_y * w..(src_y + 1) * w) else {
+                continue;
+            };
+            if row.iter().all(|&a| a == 0) {
+                continue;
+            }
+            // The row's maximum over [x - half, x + half] for every x.
+            window.clear();
+            let mut maxes = vec![0u8; w];
+            for x in 0..w + half {
+                if x < w {
+                    while window.back().is_some_and(|&j: &usize| row[j] <= row[x]) {
+                        window.pop_back();
+                    }
+                    window.push_back(x);
+                }
+                if x >= half {
+                    let c = x - half;
+                    while window.front().is_some_and(|&j| j + half < c) {
+                        window.pop_front();
+                    }
+                    if let (Some(&j), Some(m)) = (window.front(), maxes.get_mut(c)) {
+                        *m = row[j];
+                    }
+                }
+            }
+            let targets = [src_y.checked_sub(dy), src_y.checked_add(dy)];
+            for y in targets.into_iter().flatten().filter(|&y| y < h) {
+                for (o, &m) in out[y * w..(y + 1) * w].iter_mut().zip(&maxes) {
+                    *o = (*o).max(m);
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dilate_grows_a_dot_into_a_solid_disk() {
+        // A large radius, where shifted copies would leave scallops: every pixel within the
+        // radius is filled and none outside it.
+        let (w, h, r) = (101usize, 91usize, 40.0f32);
+        let mut mask = vec![0u8; w * h];
+        mask[45 * w + 50] = 200;
+        let out = dilate(&mask, w, h, r);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x as f32 - 50.0, y as f32 - 45.0);
+                let inside = dy.abs() <= r && dx.abs() <= (r * r - dy * dy).sqrt().floor();
+                assert_eq!(out[y * w + x], if inside { 200 } else { 0 }, "({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn dilate_keeps_the_largest_value_and_a_zero_radius_is_identity() {
+        let mask = [0, 10, 0, 0, 90, 0];
+        assert_eq!(dilate(&mask, 6, 1, 1.0), [10, 10, 10, 90, 90, 90]);
+        assert_eq!(dilate(&mask, 3, 2, 0.0), mask);
     }
 }
