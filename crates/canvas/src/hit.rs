@@ -8,17 +8,18 @@
 //! | rect (corner radius included), oval | within half the width of the outline | inside, only when filled |
 //! | text | none | its text box |
 //! | number | none | its badge |
-//! | hide | none | its area (rect, rounded or ellipse) |
+//! | hide | none | its outline: the rect, the rect with [`HIDE_CORNER_RADIUS`] corners, or the ellipse |
 //!
 //! An unfilled rectangle or oval is not hit inside, so a click there reaches what lies
-//! beneath. Tests run top to bottom and the first hit wins. Distances are in document pixels;
+//! beneath. A selection box ([`in_area`]) meets a hide only where it meets that outline, and
+//! every other kind by its bounds. Tests run top to bottom and the first hit wins. Distances are in document pixels;
 //! callers pass a tolerance (the screen slop over the zoom) that is added to every reach.
 //!
 //! Arrow paths (straight, curved and elbow) come from `shade_core::arrow`, so the editor
 //! hit-tests the same polyline the renderer strokes: see [`arrow_path`].
 
 use shade_core::arrow::{self, Route};
-use shade_core::geometry::MAX_COORD;
+use shade_core::geometry::{HIDE_CORNER_RADIUS, MAX_COORD};
 use shade_core::{AnnotationId, Point, Rect};
 use shade_doc::style::{ArrowHeads, ArrowPath, HideShape, TextStyle};
 use shade_doc::{Annotation, Document, Shape, Text};
@@ -140,7 +141,8 @@ pub fn hit_annotation(
         Shape::Hide { rect, style } => {
             let inside = match style.shape {
                 HideShape::Ellipse => in_ellipse(p, *rect) || dist_to_ellipse(p, *rect) <= tol,
-                HideShape::Rect | HideShape::Rounded => dist_to_rect(p, *rect) <= tol,
+                HideShape::Rounded => rounded_rect_distance(p, *rect, HIDE_CORNER_RADIUS) <= tol,
+                HideShape::Rect => dist_to_rect(p, *rect) <= tol,
             };
             inside.then_some(Part::Fill)
         }
@@ -158,19 +160,52 @@ pub fn hit_annotation(
     }
 }
 
-/// The ids of every annotation whose bounds meet `area` (a selection box), bottom to top.
+/// The ids of every annotation that meets `area` (a selection box), bottom to top: hides by
+/// their outline, everything else by its bounds.
 pub fn in_area(doc: &Document, area: Rect, measure: &dyn TextMeasure) -> Vec<AnnotationId> {
     doc.annotations()
         .iter()
-        .filter(|a| {
-            let b = bounds(&a.shape, measure);
-            b.x() <= area.right()
-                && area.x() <= b.right()
-                && b.y() <= area.bottom()
-                && area.y() <= b.bottom()
+        .filter(|a| match &a.shape {
+            Shape::Hide { rect, style } => hide_meets(*rect, style.shape, area),
+            shape => rects_meet(bounds(shape, measure), area),
         })
         .map(|a| a.id)
         .collect()
+}
+
+/// True when the rectangles share a point (touching edges count).
+fn rects_meet(a: Rect, b: Rect) -> bool {
+    a.x() <= b.right() && b.x() <= a.right() && a.y() <= b.bottom() && b.y() <= a.bottom()
+}
+
+/// True when the hide outline of `shape` in `r` meets `area`.
+fn hide_meets(r: Rect, shape: HideShape, area: Rect) -> bool {
+    if !rects_meet(r, area) {
+        return false;
+    }
+    let (hw, hh) = (r.width() / 2.0, r.height() / 2.0);
+    let (cx, cy) = (r.x() + hw, r.y() + hh);
+    // The point of `area` nearest the center, relative to it.
+    let near = |c: f64, lo: f64, hi: f64| c.clamp(lo, hi) - c;
+    let (nx, ny) = (
+        near(cx, area.x(), area.right()),
+        near(cy, area.y(), area.bottom()),
+    );
+    match shape {
+        HideShape::Rect => true,
+        HideShape::Rounded => {
+            // A rounded rect is its inner rect grown by the radius, so the area meets it when
+            // it lies within the radius of that inner rect.
+            let rad = HIDE_CORNER_RADIUS.min(hw.min(hh)).max(0.0);
+            let dx = (nx.abs() - (hw - rad)).max(0.0);
+            let dy = (ny.abs() - (hh - rad)).max(0.0);
+            dx.hypot(dy) <= rad
+        }
+        // Scaling each axis keeps the area a box and makes the ellipse a unit circle. A flat
+        // ellipse is a segment, which the bounds test above already settles.
+        HideShape::Ellipse if hw <= 0.0 || hh <= 0.0 => true,
+        HideShape::Ellipse => (nx / hw).hypot(ny / hh) <= 1.0,
+    }
 }
 
 /// The box a shape covers, its stroke included.

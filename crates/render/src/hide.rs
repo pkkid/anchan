@@ -44,7 +44,8 @@ pub const MIN_BLOCK: f64 = 4.0;
 pub const MAX_BLOCK: f64 = 40.0;
 
 /// The corner radius of a rounded hide, in source pixels (at most half the shorter side).
-pub const ROUNDED_RADIUS: f64 = 10.0;
+/// Shared with the canvas hit test through core.
+pub const ROUNDED_RADIUS: f64 = shade_core::geometry::HIDE_CORNER_RADIUS;
 
 /// How a hide covers the pixels under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
