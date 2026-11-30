@@ -13,15 +13,20 @@
 //! - [`toast`]: toasts with an optional Undo.
 //! - [`dialog`]: the alert dialog with a safe default.
 //! - [`slider`], [`swatch`], [`pill`] and [`checker`]: the color widgets.
+//! - [`prefs`]: the preferences dialog, groups and rows (switch, spin, combo, slider and color
+//!   button rows).
+//! - [`color_button`]: the color button with its palette and hex popover.
 
 pub mod button;
 pub mod card;
 pub mod checker;
+pub mod color_button;
 pub mod dialog;
 pub mod entry;
 pub mod headerbar;
 pub mod menu;
 pub mod pill;
+pub mod prefs;
 pub mod segmented;
 pub mod slider;
 pub mod swatch;
@@ -30,10 +35,12 @@ pub mod toast;
 
 pub use button::{Button, ButtonKind, Icon};
 pub use card::{Card, Row, Trailing};
+pub use color_button::ColorButton;
 pub use dialog::{AlertDialog, Appearance};
 pub use entry::Entry;
 pub use headerbar::{ButtonLayout, HeaderBar, WindowButton};
 pub use menu::{Dropdown, Menu, popover};
+pub use prefs::{Group, Number, PrefRow, PrefsDialog, PrefsOutput, Slider, SpinEntry};
 pub use segmented::Segmented;
 pub use switch::Switch;
 pub use toast::{Toast, ToastEvent, Toasts};
