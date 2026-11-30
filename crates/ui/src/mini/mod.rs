@@ -92,6 +92,8 @@ pub struct MiniState {
     pub import: Option<Ticket>,
     /// The file chooser of an export and the palette exported, while it is open.
     pub export: Option<(Ticket, String)>,
+    /// The root pass the window was last drawn in, to tell a reopened window.
+    pub last_pass: Option<u64>,
 }
 
 impl Default for MiniState {
@@ -110,6 +112,7 @@ impl Default for MiniState {
             rename: None,
             import: None,
             export: None,
+            last_pass: None,
         }
     }
 }
@@ -124,12 +127,21 @@ pub fn show(
 ) -> Option<WindowButton> {
     let t = cx.tokens;
     palettes::collect_files(cx, state);
+    // A new viewport starts at the normal level: a window reopened while pinned asks again.
+    let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
+    let drawn_before = state
+        .last_pass
+        .is_some_and(|last| last == pass || last + 1 == pass);
+    state.last_pass = Some(pass);
+    if state.on_top && !drawn_before {
+        set_on_top(ui, state, true);
+    }
     ui.painter().rect_filled(rect, 0.0, t.colors.window_bg);
     let header_h = headerbar::metrics(&t).height;
     let body = Rect::from_min_max(rect.min + Vec2::new(0.0, header_h), rect.max);
-    // The window background takes the right-click for the context menu; everything drawn
-    // after it sits on top and keeps its own clicks.
-    let background = ui.interact(body, ui.scope_id().with("shade-mini-body"), Sense::click());
+    // The whole window, header included, takes the right-click for the context menu;
+    // everything drawn after it sits on top and keeps its own clicks.
+    let background = ui.interact(rect, ui.scope_id().with("shade-mini-body"), Sense::click());
 
     let mut header = ui.new_child(
         UiBuilder::new()

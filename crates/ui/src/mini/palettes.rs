@@ -173,7 +173,11 @@ fn card(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, p: &PaletteRow) {
         .toggled
         .iter()
         .any(|n| n.eq_ignore_ascii_case(&p.name));
-    let expanded = p.active != toggled;
+    let renaming = state
+        .rename
+        .as_ref()
+        .is_some_and(|r| r.target.palette.eq_ignore_ascii_case(&p.name));
+    let expanded = p.active != toggled || renaming;
     let pad = t.spacing.panel;
     let width = ui.available_width();
     let top = ui.cursor().min;
@@ -185,11 +189,10 @@ fn card(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, p: &PaletteRow) {
     } else {
         STRIP_CELL.y + pad - 4.0
     };
-    let rename_h = match &state.rename {
-        Some(r) if expanded && r.target.palette.eq_ignore_ascii_case(&p.name) => {
-            t.spacing.control + t.spacing.grid
-        }
-        _ => 0.0,
+    let rename_h = if renaming {
+        t.spacing.control + t.spacing.grid
+    } else {
+        0.0
     };
     let card = Rect::from_min_size(top, Vec2::new(width, HEADER + rename_h + body_h));
     ui.painter()

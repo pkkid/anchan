@@ -108,7 +108,9 @@ pub fn swatch(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState, target: 
             target: target.clone(),
             text: name,
         });
+        // The editor sits on the palette's card: make sure the card shows, expanded.
         state.tab = 1;
+        state.search.clear();
     }
     let list = super::palette_list(cx, "");
     let others: Vec<String> = list

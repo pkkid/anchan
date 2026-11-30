@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
+use egui::{Event, Modifiers, PointerButton, Pos2, ViewportCommand, pos2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
 use shade_engine::{ClipboardData, Fixture, Platform, Session, Tool};
@@ -307,6 +307,11 @@ fn the_swatch_menu_uses_moves_and_removes_colors() {
 fn rename_edits_the_color_name_in_place() {
     let (_fx, app) = mini_app();
     let mut ui = harness(&app, Scheme::Dark, WIDE);
+    // Collapse the active card and search it away first: Rename brings it back.
+    ui.click("Palettes").unwrap();
+    ui.click("Shade Brand (active)").unwrap();
+    ui.type_text(palettes::SEARCH_NAME, "gruv").unwrap();
+    ui.click("Adjust").unwrap();
     let label = swatch_label(&app, "Shade Brand", 2);
     let at = ui.get(&label).unwrap().rect().center();
     right_click(&mut ui, at);
@@ -440,6 +445,35 @@ fn palettes_tab_snapshot() {
     let alone = Alone::new(1);
     let mut ui = alone.ui();
     assert_snapshot!("mini-palettes", &ui.render().unwrap());
+}
+
+#[test]
+fn a_pinned_window_reopens_on_top() {
+    let (_fx, app) = mini_app();
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    ui.click(mini::PIN_NAME).unwrap();
+    run(&app, "app.open", json!({ "tool": "pick" }));
+    ui.run().unwrap();
+    app.borrow_mut().close(Window::Mini);
+    ui.run().unwrap();
+    run(&app, "app.open", json!({ "tool": "pick-mini" }));
+    let mut commands = Vec::new();
+    for _ in 0..3 {
+        ui.step();
+        for out in ui.harness().output().viewport_output.values() {
+            commands.extend(out.commands.iter().cloned());
+        }
+    }
+    let on_top = ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop);
+    assert!(commands.contains(&on_top), "{commands:?}");
+}
+
+#[test]
+fn right_click_on_the_header_opens_the_context_menu() {
+    let alone = Alone::new(0);
+    let mut ui = alone.ui();
+    right_click(&mut ui, pos2(215.0, 40.0));
+    assert!(ui.has(menu::PASTE));
 }
 
 #[test]
