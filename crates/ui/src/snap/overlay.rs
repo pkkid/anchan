@@ -383,10 +383,10 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
                 ..
             } if !typing => {
                 let Some(k) = key_of(key) else { continue };
-                // The text tool takes characters from the text events, shifted and with
-                // punctuation; only its Ctrl and Alt shortcuts come from the keys.
+                // The text tool takes characters from the text events, shifted, composed and
+                // with punctuation; only its Ctrl shortcuts come from the keys.
                 if matches!(k, Key::Char(_))
-                    && !(modifiers.ctrl || modifiers.mac_cmd || modifiers.alt)
+                    && !(modifiers.ctrl || modifiers.mac_cmd)
                     && active_tool(cx) == ToolId::Text
                 {
                     continue;
@@ -500,6 +500,8 @@ pub fn text_layout(edit: &TextEdit, zoom: f32) -> LayoutJob {
     let size = (style.size.get() as f32 * zoom).clamp(1.0, 2048.0);
     let family = if style.font.as_str().to_ascii_lowercase().contains("mono") {
         FontFamily::Monospace
+    } else if style.bold {
+        shade_ui_kit::fonts::bold()
     } else {
         FontFamily::Proportional
     };

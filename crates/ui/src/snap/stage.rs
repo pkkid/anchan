@@ -172,14 +172,17 @@ fn image_center(stage: Rect) -> Pos2 {
 }
 
 /// The export's box in document coordinates (one unit per export pixel), without its image
-/// crop: what the crop tool's image target crops. Only while the crop tool targets the image.
+/// crop: what the crop tool's image target crops. Only while the crop tool is active, and not
+/// on a rotated document: the crop tool measures the image crop along the source's axes, which
+/// a quarter turn swaps, so there the image target does nothing.
 pub fn export_area(cx: &Cx) -> Option<shade_core::Rect> {
     let session = cx.session();
     let cropping = session.settings().get("snap.tool").ok()? == "crop";
-    if !cropping {
+    let doc = session.snap().document()?;
+    if !cropping || doc.rotation().quarter_turns() != 0 {
         return None;
     }
-    let mut doc = session.snap().document()?.clone();
+    let mut doc = doc.clone();
     doc.apply(Op::Crop {
         target: CropTarget::Image,
         rect: None,

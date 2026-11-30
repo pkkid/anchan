@@ -407,6 +407,26 @@ fn typing_with_the_text_tool_adds_shifted_text_and_draws_the_caret() {
     assert_eq!(text[0]["shape"]["text"], "Hi v!");
     assert_eq!(text[0]["shape"]["origin"], json!({ "x": 40.0, "y": 60.0 }));
     assert_eq!(tool(&app), json!("text"), "v typed into the text");
+    // A real keyboard sends the key and its text; the text is what inserts.
+    frames(
+        &mut ui,
+        vec![
+            Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            },
+            Event::Text("a".into()),
+        ],
+    );
+    assert_eq!(
+        annotations(&app)[0]["shape"]["text"],
+        "Hi v!a",
+        "inserted once"
+    );
+    ui.press_key(Modifiers::NONE, Key::Backspace).unwrap();
 
     // Shift+Left twice selects "v!"; the stage tints it and draws the caret before it.
     ui.press_key(Modifiers::SHIFT, Key::ArrowLeft).unwrap();
@@ -428,6 +448,10 @@ fn typing_with_the_text_tool_adds_shifted_text_and_draws_the_caret() {
     );
     ui.press_key(Modifiers::CTRL, Key::Z).unwrap();
     assert!(annotations(&app).is_empty(), "then the add");
+
+    // With no text being edited, a letter's text event is a tool shortcut.
+    frames(&mut ui, vec![Event::Text("v".into())]);
+    assert_eq!(tool(&app), json!("select"));
 }
 
 #[test]
@@ -541,4 +565,35 @@ fn the_image_target_crops_in_export_pixels_with_a_padded_frame() {
         json!({ "x": 10, "y": 10, "width": 100, "height": 50 }),
         "{state}"
     );
+}
+
+#[test]
+fn a_rotated_document_leaves_the_image_target_alone() {
+    let (app, mut ui, _png) = editor("crop-rotated");
+    let turn = app
+        .borrow_mut()
+        .run("snap.rotate", json!({ "quarter_turns": 1 }));
+    assert!(matches!(turn, Run::Done(_)), "{turn:?}");
+    ui.run().unwrap();
+    ui.press_key(Modifiers::NONE, Key::C).unwrap();
+    ui.run().unwrap();
+    ui.click("Crop the whole export").unwrap();
+    ui.run().unwrap();
+    let rect = ui.get(IMAGE_LABEL).unwrap().rect();
+    let (a, b) = (
+        rect.min + Vec2::splat(10.0),
+        rect.min + Vec2::new(110.0, 60.0),
+    );
+    frames(
+        &mut ui,
+        vec![
+            Event::PointerMoved(a),
+            button(a, true),
+            Event::PointerMoved(b),
+            button(b, false),
+        ],
+    );
+    ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
+    let state = app.borrow().session().snap().to_json();
+    assert_eq!(state["crop"]["image"], Value::Null, "{state}");
 }
