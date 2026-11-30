@@ -24,7 +24,6 @@
 //! given by the caller: the badge's position among the document's badges, so removing one
 //! renumbers the rest.
 
-use shade_core::image::MAX_PIXELS;
 use shade_core::{Color, Error, Point};
 use tiny_skia::{
     FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Transform,
@@ -42,6 +41,9 @@ pub const PAD_Y: f32 = 0.2;
 
 /// The outline background's reach around each glyph, as a multiple of the font size.
 pub const OUTLINE: f32 = 0.08;
+
+/// How far glyph ink may reach past the text box, as a multiple of the font size.
+const INK: f32 = 0.5;
 
 /// A badge's digit size, as a multiple of its diameter.
 pub const BADGE_DIGITS: f32 = 0.55;
@@ -99,8 +101,8 @@ pub enum Text {
     },
 }
 
-/// Draws `text` onto `out`. Fails with `bad_params` for a size that is not finite or a text box
-/// too large to draw.
+/// Draws `text` onto `out`. Fails with `bad_params` for a size or diameter that is not a finite
+/// positive number. Only the part that lands on `out` is drawn.
 pub fn draw(out: &mut PixmapMut<'_>, text: &Text, ctx: &mut DrawCtx<'_>) -> Result<(), Error> {
     match text {
         Text::Text {
@@ -153,14 +155,23 @@ fn draw_text(
             (r, r)
         }
     };
-    let (w, h) = (layout.width() + 2.0 * pad_x, layout.height() + 2.0 * pad_y);
-    let Some(mut sheet) = sheet(w, h)? else {
+    // The background box, in output pixels from the top-left of the text box.
+    let (bx, by) = (-pad_x, -pad_y);
+    let (bw, bh) = (layout.width() + 2.0 * pad_x, layout.height() + 2.0 * pad_y);
+    // Glyph ink (an italic slant, a bold overshoot) can reach past the text box.
+    let ink = size * INK;
+    let Some(mut sheet) = Sheet::new(
+        out,
+        ctx,
+        origin,
+        [bx - ink, by - ink, bw + 2.0 * ink, bh + 2.0 * ink],
+    ) else {
         return Ok(());
     };
     match background {
         TextBackground::None => {}
-        TextBackground::Pill => fill_box(&mut sheet, w, h, h / 2.0, bg),
-        TextBackground::Box { radius } => fill_box(&mut sheet, w, h, radius as f32 * s, bg),
+        TextBackground::Pill => sheet.fill_box([bx, by, bw, bh], bh / 2.0, bg),
+        TextBackground::Box { radius } => sheet.fill_box([bx, by, bw, bh], radius as f32 * s, bg),
         TextBackground::Outline => {
             let solid = TextStyle {
                 size,
@@ -168,11 +179,11 @@ fn draw_text(
                 ..*style
             };
             let solid = ctx.text.layout(text, &solid, None)?;
-            outline(&mut sheet, ctx, &solid, pad_x, pad_y, bg.a());
+            sheet.outline(ctx, &solid, pad_x, bg.a());
         }
     }
-    ctx.text.draw(&mut sheet.as_mut(), &layout, pad_x, pad_y);
-    place(out, ctx, &sheet, origin, -pad_x, -pad_y);
+    sheet.text(ctx, &layout, 0.0, 0.0);
+    sheet.place(out);
     Ok(())
 }
 
@@ -191,18 +202,12 @@ fn draw_badge(
         )));
     }
     let d = diameter as f32 * ctx.scale;
-    let Some(mut sheet) = sheet(d, d)? else {
+    let r = d / 2.0;
+    let Some(mut sheet) = Sheet::new(out, ctx, center, [-r, -r, d, d]) else {
         return Ok(());
     };
-    let side = sheet.width() as f32;
-    if let Some(circle) = PathBuilder::from_circle(side / 2.0, side / 2.0, d / 2.0) {
-        sheet.fill_path(
-            &circle,
-            &paint(color),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
+    if let Some(circle) = PathBuilder::from_circle(0.0, 0.0, r) {
+        sheet.fill(&circle, color);
     }
     let digits = number.to_string();
     let mut style = TextStyle {
@@ -215,16 +220,15 @@ fn draw_badge(
         line_height: 1.0,
     };
     if style.size >= SIZE_RANGE.0 {
+        style.size = style.size.min(SIZE_RANGE.1);
         let mut layout = ctx.text.layout(&digits, &style, None)?;
         if layout.width() > d * BADGE_FIT {
             style.size = (style.size * d * BADGE_FIT / layout.width()).max(SIZE_RANGE.0);
             layout = ctx.text.layout(&digits, &style, None)?;
         }
-        let x = (side - layout.width()) / 2.0;
-        let y = (side - layout.height()) / 2.0;
-        ctx.text.draw(&mut sheet.as_mut(), &layout, x, y);
+        sheet.text(ctx, &layout, -layout.width() / 2.0, -layout.height() / 2.0);
     }
-    place(out, ctx, &sheet, center, -side / 2.0, -side / 2.0);
+    sheet.place(out);
     Ok(())
 }
 
@@ -245,22 +249,6 @@ fn outline_reach(size: f32) -> f32 {
     (size * OUTLINE).max(1.0)
 }
 
-/// A transparent pixmap for a `w` by `h` drawing, or `None` when it is empty. Fails when it
-/// would be over [`MAX_PIXELS`].
-fn sheet(w: f32, h: f32) -> Result<Option<Pixmap>, Error> {
-    let (w, h) = (w.ceil(), h.ceil());
-    if !(w >= 1.0 && h >= 1.0) {
-        return Ok(None);
-    }
-    if f64::from(w) * f64::from(h) > MAX_PIXELS as f64 {
-        return Err(Error::bad_params(format!(
-            "a text annotation would be over {MAX_PIXELS} px"
-        )));
-    }
-    // Checked above, so the casts cannot truncate.
-    Ok(Pixmap::new(w as u32, h as u32))
-}
-
 fn paint(c: Color) -> Paint<'static> {
     let mut p = Paint::default();
     p.set_color(paint_color(c));
@@ -268,75 +256,130 @@ fn paint(c: Color) -> Paint<'static> {
     p
 }
 
-/// Fills a `w` by `h` box at the sheet's origin, corners rounded by `r` (clamped).
-fn fill_box(sheet: &mut Pixmap, w: f32, h: f32, r: f32, color: Color) {
-    let r = r.max(0.0).min(w.min(h) / 2.0);
-    if let Some(path) = tiny_skia::Rect::from_xywh(0.0, 0.0, w, h).and_then(|b| rounded_rect(b, r))
-    {
-        sheet.fill_path(
-            &path,
-            &paint(color),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-    }
+/// One annotation drawn upright at output scale, then placed on the output.
+///
+/// Drawing coordinates are output pixels from the annotation's anchor (a text box's top-left,
+/// a badge's center). Only the part that lands on the output is allocated, so a huge annotation
+/// mostly off the render costs no more than the render itself.
+struct Sheet {
+    pixmap: Pixmap,
+    /// The drawing coordinates of the pixmap's top-left.
+    left: f32,
+    top: f32,
+    /// Drawing coordinates to output pixels.
+    to_out: Transform,
 }
 
-/// Draws the glyphs of `solid` (laid out in an opaque color) dilated, as one layer at
-/// `opacity` so overlaps do not darken.
-fn outline(
-    sheet: &mut Pixmap,
-    ctx: &mut DrawCtx<'_>,
-    solid: &TextLayout,
-    x: f32,
-    y: f32,
-    opacity: f64,
-) {
-    let Some(mut ring) = Pixmap::new(sheet.width(), sheet.height()) else {
-        return;
-    };
-    let r = x.min(y);
-    // Sixteen directions around a circle plus two inner rings fill the dilation in solidly.
-    for ring_r in [r, r * 2.0 / 3.0, r / 3.0] {
-        for i in 0..16 {
-            let a = i as f32 * std::f32::consts::TAU / 16.0;
-            ctx.text.draw(
-                &mut ring.as_mut(),
-                solid,
-                x + ring_r * a.cos(),
-                y + ring_r * a.sin(),
-            );
+impl Sheet {
+    /// A sheet for drawing within `[x, y, w, h]` around the anchor at source point `at`, or
+    /// `None` when none of it lands on `out`.
+    fn new(
+        out: &PixmapMut<'_>,
+        ctx: &DrawCtx<'_>,
+        at: Point,
+        [x, y, w, h]: [f32; 4],
+    ) -> Option<Sheet> {
+        let s = ctx.scale;
+        let t = ctx
+            .to_output
+            .pre_translate(at.x() as f32, at.y() as f32)
+            .pre_scale(1.0 / s, 1.0 / s);
+        // A quarter turn and a uniform scale cancel to an exact quarter turn, so snapping the
+        // offset to whole pixels lets the copy skip resampling.
+        let to_out = Transform::from_row(
+            t.sx.round(),
+            t.ky.round(),
+            t.kx.round(),
+            t.sy.round(),
+            t.tx.round(),
+            t.ty.round(),
+        );
+        // The output in drawing coordinates, met with the drawing's bounds.
+        let mut corners = [
+            tiny_skia::Point::from_xy(0.0, 0.0),
+            tiny_skia::Point::from_xy(out.width() as f32, out.height() as f32),
+        ];
+        to_out.invert()?.map_points(&mut corners);
+        let [a, b] = corners;
+        let left = x.max(a.x.min(b.x)).floor();
+        let top = y.max(a.y.min(b.y)).floor();
+        let right = (x + w).min(a.x.max(b.x)).ceil();
+        let bottom = (y + h).min(a.y.max(b.y)).ceil();
+        if !(right > left && bottom > top) {
+            return None;
+        }
+        // At most the output's size, which is checked against the limits.
+        let pixmap = Pixmap::new((right - left) as u32, (bottom - top) as u32)?;
+        Some(Sheet {
+            pixmap,
+            left,
+            top,
+            to_out,
+        })
+    }
+
+    fn shift(&self) -> Transform {
+        Transform::from_translate(-self.left, -self.top)
+    }
+
+    fn fill(&mut self, path: &tiny_skia::Path, color: Color) {
+        let shift = self.shift();
+        self.pixmap
+            .fill_path(path, &paint(color), FillRule::Winding, shift, None);
+    }
+
+    /// Fills the box `[x, y, w, h]`, corners rounded by `r` (clamped).
+    fn fill_box(&mut self, [x, y, w, h]: [f32; 4], r: f32, color: Color) {
+        let r = r.max(0.0).min(w.min(h) / 2.0);
+        if let Some(path) = tiny_skia::Rect::from_xywh(x, y, w, h).and_then(|b| rounded_rect(b, r))
+        {
+            self.fill(&path, color);
         }
     }
-    let paint = PixmapPaint {
-        opacity: opacity as f32,
-        ..PixmapPaint::default()
-    };
-    sheet.draw_pixmap(0, 0, ring.as_ref(), &paint, Transform::identity(), None);
-}
 
-/// Draws `sheet` with its pixel `(-dx, -dy)` (output scale) at source point `at`.
-fn place(out: &mut PixmapMut<'_>, ctx: &DrawCtx<'_>, sheet: &Pixmap, at: Point, dx: f32, dy: f32) {
-    let s = ctx.scale;
-    let t = ctx
-        .to_output
-        .pre_translate(at.x() as f32, at.y() as f32)
-        .pre_scale(1.0 / s, 1.0 / s)
-        .pre_translate(dx, dy);
-    // A quarter turn and a uniform scale cancel to an exact quarter turn, so snapping the
-    // offset to whole pixels lets the copy skip resampling.
-    let t = Transform::from_row(
-        t.sx.round(),
-        t.ky.round(),
-        t.kx.round(),
-        t.sy.round(),
-        t.tx.round(),
-        t.ty.round(),
-    );
-    let paint = PixmapPaint {
-        quality: FilterQuality::Nearest,
-        ..PixmapPaint::default()
-    };
-    out.draw_pixmap(0, 0, sheet.as_ref(), &paint, t, None);
+    /// Draws `layout` with the top-left of its text box at `(x, y)`.
+    fn text(&mut self, ctx: &mut DrawCtx<'_>, layout: &TextLayout, x: f32, y: f32) {
+        ctx.text.draw(
+            &mut self.pixmap.as_mut(),
+            layout,
+            x - self.left,
+            y - self.top,
+        );
+    }
+
+    /// Draws the glyphs of `solid` (laid out in an opaque color, text box at the anchor)
+    /// dilated by `r`, as one layer at `opacity` so overlaps do not darken.
+    fn outline(&mut self, ctx: &mut DrawCtx<'_>, solid: &TextLayout, r: f32, opacity: f64) {
+        let Some(mut ring) = Pixmap::new(self.pixmap.width(), self.pixmap.height()) else {
+            return;
+        };
+        // Sixteen directions around a circle plus two inner rings fill the dilation in solidly.
+        for ring_r in [r, r * 2.0 / 3.0, r / 3.0] {
+            for i in 0..16 {
+                let a = i as f32 * std::f32::consts::TAU / 16.0;
+                ctx.text.draw(
+                    &mut ring.as_mut(),
+                    solid,
+                    ring_r * a.cos() - self.left,
+                    ring_r * a.sin() - self.top,
+                );
+            }
+        }
+        let paint = PixmapPaint {
+            opacity: opacity as f32,
+            ..PixmapPaint::default()
+        };
+        self.pixmap
+            .draw_pixmap(0, 0, ring.as_ref(), &paint, Transform::identity(), None);
+    }
+
+    /// Copies the sheet onto `out`.
+    fn place(self, out: &mut PixmapMut<'_>) {
+        let paint = PixmapPaint {
+            quality: FilterQuality::Nearest,
+            ..PixmapPaint::default()
+        };
+        let t = self.to_out.pre_translate(self.left, self.top);
+        out.draw_pixmap(0, 0, self.pixmap.as_ref(), &paint, t, None);
+    }
 }

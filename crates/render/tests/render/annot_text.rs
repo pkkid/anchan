@@ -289,3 +289,38 @@ fn bad_sizes_are_refused() {
         assert_eq!(err.code, ErrorCode::BadParams);
     }
 }
+
+#[test]
+fn italic_ink_past_the_text_box_is_kept() {
+    let s = TextStyle {
+        italic: true,
+        ..style(40.0)
+    };
+    let width = shade_render::text::TextEngine::new()
+        .layout("If", &s, None)
+        .unwrap()
+        .width();
+    let items = [text(10.0, 10.0, "If", s, TextBackground::None)];
+    let p = render_with(&shot(120, 80), &items, 1.0, 0);
+    // The slanted f reaches past its advance, right of the text box.
+    let right = 10 + width.ceil() as u32;
+    assert!(count_near(&p, (right, 0, 120, 80), [230, 40, 50]) > 0);
+}
+
+#[test]
+fn a_huge_annotation_draws_only_what_lands_on_the_render() {
+    // Far more than the pixel limit if drawn whole; only its corner is on the render.
+    let items = [text(
+        -20.0,
+        -20.0,
+        &"W".repeat(400),
+        style(2048.0),
+        TextBackground::Box { radius: 0.0 },
+    )];
+    let p = render_with(&shot(100, 100), &items, 1.0, 0);
+    assert_eq!(px(&p, 99, 99), [255, 255, 255, 255]);
+    // Fully off the render: nothing to draw and no error.
+    let off = [text(500.0, 500.0, "x", style(20.0), TextBackground::Pill)];
+    let p = render_with(&shot(100, 100), &off, 1.0, 0);
+    assert_eq!(px(&p, 99, 99), [238, 238, 238, 255]);
+}
