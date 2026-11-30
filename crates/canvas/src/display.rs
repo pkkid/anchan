@@ -6,6 +6,7 @@
 
 use shade_core::{AnnotationId, Point, Rect};
 use shade_doc::Shape;
+use shade_doc::style::TextStyle;
 
 use crate::handles::HandleId;
 
@@ -55,6 +56,27 @@ pub enum DisplayItem {
     },
     /// An annotation being drawn, not yet in the document. The UI draws it with the renderer.
     Preview(Box<Shape>),
+    /// Text being edited in place: the UI lays out `text` with its fonts and draws the caret
+    /// and selection over it.
+    TextEdit(Box<TextEdit>),
+}
+
+/// Text being edited in place. Offsets are byte offsets into `text`, always on a `char`
+/// boundary. The canvas cannot measure glyphs, so the UI places the caret from them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextEdit {
+    /// The annotation being edited, or `None` before the first character adds it.
+    pub id: Option<AnnotationId>,
+    /// Top left of the text box.
+    pub origin: Point,
+    /// The text as typed so far.
+    pub text: String,
+    /// The caret.
+    pub caret: usize,
+    /// The other end of the selection; equal to `caret` when nothing is selected.
+    pub anchor: usize,
+    /// The text's style, for the caret height and layout.
+    pub style: TextStyle,
 }
 
 /// An outline.
