@@ -1,0 +1,322 @@
+//! The Snap stage and canvas: synthetic drags through the harness draw annotations whose
+//! render matches a fingerprint, select drags and keys edit them as one step each, the OSD
+//! zooms, undoes and crops, and a dropped file or Ctrl+V brings an image in.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use base64::Engine as _;
+use egui::{DroppedFile, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
+use serde_json::{Value, json};
+use shade_core::RgbaImage;
+use shade_engine::Tool;
+use shade_ui::Run;
+use shade_ui::snap::stage::IMAGE_LABEL;
+use shade_ui_kit::testing::TestUi;
+use shade_ui_kit::{Scheme, assert_snapshot};
+
+use crate::support::{App, WIDE, app, harness, sent};
+
+/// The test image's size.
+const W: u32 = 320;
+const H: u32 = 200;
+
+/// A PNG on disk, `<tag>.png` in a folder of its own (so the window title, which is the file
+/// name, is the same on every run), removed on drop.
+struct TempPng(PathBuf);
+
+impl TempPng {
+    /// A `W` x `H` gradient, so a misplaced annotation shows in the fingerprint.
+    fn new(tag: &str) -> TempPng {
+        let dir = std::env::temp_dir().join(format!("shade-M3.16-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{tag}.png"));
+        let mut px = Vec::new();
+        for y in 0..H {
+            for x in 0..W {
+                px.extend_from_slice(&[(x * 255 / W) as u8, (y * 255 / H) as u8, 160, 255]);
+            }
+        }
+        let image = RgbaImage::new(W, H, px).unwrap();
+        std::fs::write(&path, image.to_png().unwrap()).unwrap();
+        TempPng(path)
+    }
+
+    fn path(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for TempPng {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(dir) = self.0.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
+}
+
+/// A file dropped on the window. Only its path is read.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("the stage opens dropped files by path".into())
+    }
+}
+
+/// The app with the test image open and its harness, settled.
+fn editor(tag: &str) -> (App, TestUi<'static>, TempPng) {
+    let app = app(Scheme::Dark, Tool::Snap);
+    let png = TempPng::new(tag);
+    let run = app
+        .borrow_mut()
+        .run("snap.open", json!({ "path": png.path() }));
+    assert!(matches!(run, Run::Done(_)), "{run:?}");
+    let ui = harness(&app, Scheme::Dark, WIDE);
+    (app, ui, png)
+}
+
+/// The screen point over document pixel position `(x, y)`, from where the image is drawn.
+fn at(ui: &TestUi<'_>, x: f32, y: f32) -> Pos2 {
+    let rect = ui.get(IMAGE_LABEL).unwrap().rect();
+    rect.min + Vec2::new(x, y) * (rect.width() / W as f32)
+}
+
+/// Feeds `events` one frame each, then lets the UI settle.
+fn frames(ui: &mut TestUi<'_>, events: Vec<Event>) {
+    for event in events {
+        ui.harness().input_mut().events.push(event);
+        ui.step();
+    }
+    ui.run().unwrap();
+}
+
+fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// A primary drag between two document positions, in a few moves.
+fn drag(ui: &mut TestUi<'_>, from: (f32, f32), to: (f32, f32)) {
+    let (a, b) = (at(ui, from.0, from.1), at(ui, to.0, to.1));
+    frames(
+        ui,
+        vec![
+            Event::PointerMoved(a),
+            button(a, true),
+            Event::PointerMoved(a + (b - a) * 0.25),
+            Event::PointerMoved(a + (b - a) * 0.6),
+            Event::PointerMoved(b),
+            button(b, false),
+        ],
+    );
+}
+
+fn annotations(app: &App) -> Vec<Value> {
+    let state = app.borrow().session().snap().to_json();
+    state["annotations"].as_array().cloned().unwrap_or_default()
+}
+
+fn tool(app: &App) -> Value {
+    app.borrow().session().settings().get("snap.tool").unwrap()
+}
+
+/// The document as `snap.render` draws it at 1x.
+fn rendered(app: &App) -> tiny_skia::Pixmap {
+    let out = match app.borrow_mut().run("snap.render", json!({})) {
+        Run::Done(v) => v,
+        other => panic!("snap.render: {other:?}"),
+    };
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(out["png"].as_str().unwrap())
+        .unwrap();
+    tiny_skia::Pixmap::decode_png(&png).unwrap()
+}
+
+#[test]
+fn drawing_an_arrow_and_a_rectangle_then_undo_renders_the_arrow() {
+    let (app, mut ui, _png) = editor("draw");
+    assert_eq!(
+        ui.get(IMAGE_LABEL).unwrap().rect().width(),
+        W as f32,
+        "a small image fits at 1:1"
+    );
+
+    ui.press_key(Modifiers::NONE, Key::A).unwrap();
+    assert_eq!(tool(&app), json!("arrow"), "the A key picks the arrow");
+    drag(&mut ui, (40.0, 40.0), (200.0, 120.0));
+    let arrow = annotations(&app);
+    assert_eq!(arrow.len(), 1, "{arrow:?}");
+    assert_eq!(arrow[0]["shape"]["kind"], "arrow");
+    assert_eq!(arrow[0]["shape"]["start"], json!({ "x": 40.0, "y": 40.0 }));
+    assert_eq!(arrow[0]["shape"]["end"], json!({ "x": 200.0, "y": 120.0 }));
+
+    ui.press_key(Modifiers::NONE, Key::R).unwrap();
+    assert_eq!(tool(&app), json!("rect"));
+    drag(&mut ui, (60.0, 130.0), (280.0, 185.0));
+    let both = annotations(&app);
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert_eq!(
+        both[1]["shape"]["rect"],
+        json!({ "x": 60.0, "y": 130.0, "width": 220.0, "height": 55.0 })
+    );
+
+    // Ctrl+Z through the keymap: each drawn shape is one step.
+    ui.press_key(Modifiers::CTRL, Key::Z).unwrap();
+    assert!(sent(&app, "snap.undo", None));
+    assert_eq!(annotations(&app), arrow, "undo takes the rectangle back");
+    assert_snapshot!("snap-stage-arrow", &rendered(&app));
+}
+
+#[test]
+fn a_select_drag_moves_as_one_step_and_delete_removes_the_selection() {
+    let (app, mut ui, _png) = editor("select");
+    ui.press_key(Modifiers::NONE, Key::A).unwrap();
+    drag(&mut ui, (40.0, 40.0), (200.0, 120.0));
+    let drawn = annotations(&app);
+
+    ui.press_key(Modifiers::NONE, Key::V).unwrap();
+    assert_eq!(tool(&app), json!("select"));
+    // Grab the arrow halfway along (the default curve bends near there, so aim at the tail).
+    drag(&mut ui, (42.0, 41.0), (72.0, 61.0));
+    let moved = annotations(&app);
+    assert_eq!(moved[0]["shape"]["start"], json!({ "x": 70.0, "y": 60.0 }));
+    assert_eq!(moved[0]["shape"]["end"], json!({ "x": 230.0, "y": 140.0 }));
+    let id = moved[0]["id"].clone();
+    let selection = app.borrow().session().snap().to_json()["selection"].clone();
+    assert_eq!(selection, json!([id]));
+    assert!(ui.has(IMAGE_LABEL));
+
+    ui.press_key(Modifiers::NONE, Key::Delete).unwrap();
+    assert!(annotations(&app).is_empty(), "Delete removes the selection");
+
+    ui.click("Undo").unwrap();
+    assert_eq!(annotations(&app), moved, "the OSD undoes the delete");
+    ui.click("Undo").unwrap();
+    assert_eq!(annotations(&app), drawn, "the whole move undoes at once");
+}
+
+#[test]
+fn the_osd_and_ctrl_wheel_zoom_and_fit_brings_it_back() {
+    let (_app, mut ui, _png) = editor("zoom");
+    let width = |ui: &TestUi<'_>| ui.get(IMAGE_LABEL).unwrap().rect().width();
+    assert_eq!(width(&ui), W as f32);
+    assert!(ui.has("100%"), "the zoom shows beside the OSD");
+
+    ui.click("Zoom in").unwrap();
+    assert!((width(&ui) - W as f32 * 1.25).abs() < 0.5, "{}", width(&ui));
+    assert!(ui.has("125%"));
+
+    let over = at(&ui, 100.0, 100.0);
+    ui.harness()
+        .input_mut()
+        .events
+        .push(Event::PointerMoved(over));
+    ui.step();
+    ui.harness().event_modifiers(
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: Vec2::new(0.0, 1.0),
+            modifiers: Modifiers::CTRL,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        },
+        Modifiers::CTRL,
+    );
+    ui.run().unwrap();
+    assert!(width(&ui) > W as f32 * 1.25 + 1.0, "Ctrl+wheel zooms in");
+
+    ui.click("Fit").unwrap();
+    assert_eq!(width(&ui), W as f32);
+}
+
+#[test]
+fn cropping_shows_apply_and_reset_in_the_osd() {
+    let (app, mut ui, _png) = editor("crop");
+    let crop = app.borrow_mut().run(
+        "snap.crop.set",
+        json!({ "target": "shot", "rect": { "x": 20, "y": 10, "width": 240, "height": 160 } }),
+    );
+    assert!(matches!(crop, Run::Done(_)), "{crop:?}");
+    ui.press_key(Modifiers::NONE, Key::C).unwrap();
+    assert_eq!(tool(&app), json!("crop"));
+    ui.run().unwrap();
+    assert_eq!(
+        ui.get(IMAGE_LABEL).unwrap().rect().width(),
+        240.0,
+        "the stage shows the cropped render"
+    );
+    assert!(ui.has("Apply") && ui.has("Reset"));
+    let image = ui.render().unwrap();
+    assert_snapshot!("snap-stage-crop", &image);
+
+    ui.click("Reset").unwrap();
+    assert!(sent(&app, "snap.crop.reset", None));
+    let state = app.borrow().session().snap().to_json();
+    assert_eq!(state["crop"]["shot"], Value::Null);
+    ui.run().unwrap();
+    assert_eq!(ui.get(IMAGE_LABEL).unwrap().rect().width(), W as f32);
+
+    ui.press_key(Modifiers::NONE, Key::V).unwrap();
+    assert!(!ui.has("Apply"), "Apply and Reset show only while cropping");
+}
+
+#[test]
+fn a_dropped_file_opens_on_the_start_screen_and_over_an_image() {
+    let app = app(Scheme::Dark, Tool::Snap);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    assert!(ui.has("Take a screenshot"));
+    let png = TempPng::new("drop");
+    ui.harness()
+        .input_mut()
+        .dropped_files
+        .push(Arc::new(Dropped(png.0.clone())));
+    ui.run().unwrap();
+    assert!(sent(&app, "snap.open", Some(json!({ "path": png.path() }))));
+    assert!(ui.has(IMAGE_LABEL), "the image is on the stage");
+    let path = app.borrow().session().snap().path().map(Path::to_path_buf);
+    assert_eq!(path, Some(png.0.clone()));
+
+    let other = TempPng::new("drop-again");
+    ui.harness()
+        .input_mut()
+        .dropped_files
+        .push(Arc::new(Dropped(other.0.clone())));
+    ui.run().unwrap();
+    let path = app.borrow().session().snap().path().map(Path::to_path_buf);
+    assert_eq!(path, Some(other.0.clone()), "a drop replaces the image");
+}
+
+#[test]
+fn ctrl_v_pastes_the_clipboard_image() {
+    let (app, mut ui, _png) = editor("paste");
+    // Put the image on the Fixture clipboard the way the user would: Copy.
+    let copy = app.borrow_mut().run("snap.copy", json!({}));
+    assert!(matches!(copy, Run::Started(_)), "{copy:?}");
+    ui.run().unwrap();
+    let new = app.borrow_mut().run("snap.new", json!({}));
+    assert!(matches!(new, Run::Done(_)), "{new:?}");
+    ui.run().unwrap();
+    assert!(ui.has("Take a screenshot"));
+
+    ui.press_key(Modifiers::CTRL, Key::V).unwrap();
+    ui.run().unwrap();
+    assert!(sent(&app, "snap.paste", None));
+    let state = app.borrow().session().snap().to_json();
+    assert_eq!(
+        (state["width"].clone(), state["height"].clone()),
+        (json!(W), json!(H))
+    );
+    assert_eq!(state["path"], Value::Null, "a paste is not tied to a file");
+    assert!(ui.has(IMAGE_LABEL));
+}

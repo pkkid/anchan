@@ -3078,14 +3078,18 @@ dependencies = [
 name = "shade-ui"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "eframe",
  "egui",
  "egui_kittest",
  "serde_json",
+ "shade-canvas",
  "shade-core",
+ "shade-doc",
  "shade-engine",
  "shade-measure",
  "shade-ui-kit",
+ "tiny-skia",
 ]
 
 [[package]]

@@ -282,7 +282,7 @@ fn an_open_document_shows_the_editor_slots() {
         "Style",
         "Frame",
         "Layers",
-        "Snap stage",
+        "Snap image",
         "Style tab",
     ] {
         assert!(ui.has(label), "the editor shows {label:?}");
