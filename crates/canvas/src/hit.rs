@@ -4,16 +4,23 @@
 //!
 //! | Kind | Stroke | Fill |
 //! |---|---|---|
-//! | pen, highlighter, line, arrow | within half the width of the path, and an arrowhead around its tip | none |
-//! | rect (corner radius included), oval | within half the width of the outline | inside, only when filled |
+//! | pen, highlighter, line, arrow | within the reach of the path, and an arrowhead around its tip | none |
+//! | rect (corner radius included), oval | within the reach of the outline | inside (an unfilled one only after every outline, see below) |
 //! | text | none | its text box |
 //! | number | none | its badge |
 //! | hide | none | its outline: the rect, the rect with [`HIDE_CORNER_RADIUS`] corners, or the ellipse |
 //!
-//! An unfilled rectangle or oval is not hit inside, so a click there reaches what lies
-//! beneath. A selection box ([`in_area`]) meets a hide only where it meets that outline, and
-//! every other kind by its bounds. Tests run top to bottom and the first hit wins. Distances are in document pixels;
-//! callers pass a tolerance (the screen slop over the zoom) that is added to every reach.
+//! A stroke's reach is the larger of half its width and the tolerance, so a thin line is as
+//! easy to click as a thick one at any zoom. Distances are in document pixels; callers pass a
+//! tolerance (the screen slop over the zoom) that is also added around boxes, badges, hides and
+//! arrowheads.
+//!
+//! [`hit_test`] looks twice, top to bottom, and the first hit wins: first for any part of any
+//! annotation ([`hit_annotation`]), then for the inside of an unfilled rectangle or oval
+//! ([`hit_inside`]). So a click on a shape drawn inside a box picks that shape, and a click on
+//! the empty middle of a box picks the box (this reverses the #122 decision, where the inside
+//! of an unfilled box let clicks through). A selection box ([`in_area`]) meets a hide only
+//! where it meets that outline, and every other kind by its bounds.
 //!
 //! Arrow paths (straight, curved and elbow) come from `shade_core::arrow`, so the editor
 //! hit-tests the same polyline the renderer strokes: see [`arrow_path`].
@@ -76,17 +83,37 @@ impl TextMeasure for Estimate {
     }
 }
 
-/// The topmost annotation under `p`, within `tolerance` document pixels.
+/// The topmost annotation under `p`, within `tolerance` document pixels: the topmost one
+/// [`hit_annotation`] finds, else the topmost unfilled rectangle or oval `p` lies inside.
 pub fn hit_test(
     doc: &Document,
     p: Point,
     tolerance: f64,
     measure: &dyn TextMeasure,
 ) -> Option<Hit> {
-    doc.annotations()
-        .iter()
-        .rev()
+    let top = || doc.annotations().iter().rev();
+    top()
         .find_map(|a| hit_annotation(a, p, tolerance, measure).map(|part| Hit { id: a.id, part }))
+        .or_else(|| {
+            top().find_map(|a| {
+                hit_inside(a, p).then_some(Hit {
+                    id: a.id,
+                    part: Part::Fill,
+                })
+            })
+        })
+}
+
+/// True when `annotation` is an unfilled rectangle or oval with `p` inside its outline. A
+/// filled one already counts its inside in [`hit_annotation`].
+pub fn hit_inside(annotation: &Annotation, p: Point) -> bool {
+    match &annotation.shape {
+        Shape::Rect { rect, style } => {
+            style.fill.is_none() && rounded_rect_distance(p, *rect, style.radius.get()) <= 0.0
+        }
+        Shape::Oval { rect, style } => style.fill.is_none() && in_ellipse(p, *rect),
+        _ => false,
+    }
 }
 
 /// Which part of `annotation` lies under `p`, if any.
@@ -364,8 +391,9 @@ fn on_head(p: Point, tip: Point, from: Point, width: f64, tol: f64) -> bool {
     ((p.x() - tip.x()) * dx + (p.y() - tip.y()) * dy) / len <= width / 2.0 + tol
 }
 
+/// A stroke of `width` is hit within the larger of half its width and `tol`.
 fn stroke(dist: f64, width: f64, tol: f64) -> Option<Part> {
-    (dist <= width / 2.0 + tol).then_some(Part::Stroke)
+    (dist <= (width / 2.0).max(tol)).then_some(Part::Stroke)
 }
 
 /// The smallest rectangle holding every point.

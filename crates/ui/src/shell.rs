@@ -132,6 +132,11 @@ pub fn show(
     let tray_rect = Rect::from_min_max(Pos2::new(main.min.x, tray_top), main.max);
 
     stage(ui, stage_rect, cx, screen);
+    // After the stage, so a tab its input asks for shows in the same frame.
+    let tool = screen.tool();
+    if let Some(tab) = screen.take_tab(state.tab(tool)) {
+        state.set_tab(tool, tab);
+    }
     tray(ui, tray_rect, cx, screen, narrow);
     match inspector_rect {
         Some(r) => {

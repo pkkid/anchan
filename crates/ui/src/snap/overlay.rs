@@ -95,6 +95,9 @@ pub struct Canvas {
     previous: Option<ToolId>,
     /// The crop tool's options.
     pub crop: CropSetup,
+    /// A primary press of the Select tool was released on the canvas since the last
+    /// [`Canvas::take_released`].
+    released: bool,
 }
 
 impl Default for Canvas {
@@ -106,6 +109,7 @@ impl Default for Canvas {
             seen: None,
             previous: None,
             crop: CropSetup::default(),
+            released: false,
         }
     }
 }
@@ -123,6 +127,11 @@ impl std::fmt::Debug for Canvas {
 }
 
 impl Canvas {
+    /// Whether a Select tool click or drag ended since the last call (see [`super::SnapScreen`]).
+    pub fn take_released(&mut self) -> bool {
+        std::mem::take(&mut self.released)
+    }
+
     /// Sends `input` to the controller against the session as it is now, then runs its
     /// commands. Returns whether the canvas used it.
     pub fn send(&mut self, cx: &mut Cx, map: Option<DocMap>, input: Input) -> bool {
@@ -328,6 +337,7 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
                 } else if (primary && view.canvas.pressed) || (!primary && on_stage(pos)) {
                     if primary {
                         view.canvas.pressed = false;
+                        view.canvas.released = active_tool(cx) == ToolId::Select;
                     }
                     let input = Input::PointerUp {
                         pos: doc(pos),

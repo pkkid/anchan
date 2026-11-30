@@ -66,6 +66,12 @@ pub trait Screen {
     /// The inspector content of tab `tab` (an index into [`Screen::tabs`]).
     fn inspector(&mut self, ui: &mut Ui, cx: &mut Cx, tab: usize);
 
+    /// A tab the screen wants open instead of `current`, such as Snap's Style after a click on
+    /// the stage selects a shape. Polled every frame after the stage and before the inspector; `Some` once.
+    fn take_tab(&mut self, _current: usize) -> Option<usize> {
+        None
+    }
+
     /// The window's close button (or the compositor) asked to close it. Returns true to close
     /// now; false keeps it open, for a screen that asks first and closes later through
     /// [`Screen::take_close`].

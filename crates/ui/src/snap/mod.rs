@@ -38,6 +38,12 @@ use crate::screen::{RailItem, Screen};
 
 /// The inspector tabs of the editor, in order. The start screen has none.
 pub const TABS: &[&str] = &["Style", "Frame", "Layers"];
+/// The Style tab's index in [`TABS`].
+pub const STYLE_TAB: usize = 0;
+/// The Frame tab's index in [`TABS`].
+pub const FRAME_TAB: usize = 1;
+/// The Layers tab's index in [`TABS`].
+pub const LAYERS_TAB: usize = 2;
 
 /// One tool of the rail: its `snap.tool` value, name, icon and key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +153,9 @@ pub struct SnapScreen {
     pub close: close::CloseState,
     /// An `app.choose_file` for "Open" in flight.
     opening: Option<Ticket>,
+    /// A Select tool click or drag on the stage ended with something selected: the inspector
+    /// shows Style in place of Frame (Layers stays, its rows highlight the same selection).
+    picked: bool,
 }
 
 impl SnapScreen {
@@ -284,6 +293,9 @@ impl Screen for SnapScreen {
         if self.editing {
             stage::show(ui, cx, &mut self.view);
             overlay::show(ui, cx, &mut self.view);
+            if self.view.canvas.take_released() && !cx.session().snap().selection().is_empty() {
+                self.picked = true;
+            }
         } else {
             start::show(ui, cx, &mut self.start);
         }
@@ -304,17 +316,22 @@ impl Screen for SnapScreen {
         if self.editing { TABS } else { &[] }
     }
 
+    /// Frame gives way to Style when a click on the stage selects something (see [`SnapScreen`]).
+    fn take_tab(&mut self, current: usize) -> Option<usize> {
+        (std::mem::take(&mut self.picked) && current == FRAME_TAB).then_some(STYLE_TAB)
+    }
+
     fn inspector(&mut self, ui: &mut Ui, cx: &mut Cx, tab: usize) {
         if !self.editing {
             start::inspector(ui, cx);
             return;
         }
         match tab {
-            1 => {
+            FRAME_TAB => {
                 looks::show(ui, cx);
                 frame::show(ui, cx);
             }
-            2 => layers::show(ui, cx),
+            LAYERS_TAB => layers::show(ui, cx),
             _ => style::show(ui, cx),
         }
     }
