@@ -14,6 +14,7 @@
 //! always allows.
 
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 
 use shade_core::{Error, ErrorCode};
 use shade_platform::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -37,7 +38,10 @@ use wayland_protocols::ext::background_effect::v1::client::ext_background_effect
 /// request answers `unsupported`.
 #[derive(Debug, Default)]
 pub struct WaylandEffects {
-    bound: Option<Bound>,
+    /// Never dropped: dropping it would destroy its proxies and event queue on the display,
+    /// which may be gone by then (winit closes it when its event loop ends). Its few objects
+    /// live as long as the process anyway.
+    bound: Option<ManuallyDrop<Bound>>,
     /// The display a bind failed on, so it is not tried again every frame.
     failed: Option<usize>,
 }
@@ -79,11 +83,12 @@ impl WaylandEffects {
             return Err(unsupported("the compositor cannot blur behind windows"));
         }
         if self.bound.as_ref().is_some_and(|b| b.display != display) {
+            // Left undropped (see `bound`): the old display may be gone.
             self.bound = None;
         }
         if self.bound.is_none() {
             match Bound::new(display) {
-                Ok(bound) => self.bound = Some(bound),
+                Ok(bound) => self.bound = Some(ManuallyDrop::new(bound)),
                 Err(e) => {
                     self.failed = Some(display);
                     return Err(e);
@@ -91,7 +96,7 @@ impl WaylandEffects {
             }
         }
         self.bound
-            .as_mut()
+            .as_deref_mut()
             .ok_or_else(|| unsupported("the compositor cannot blur behind windows"))
     }
 }
@@ -105,8 +110,11 @@ impl Bound {
         };
         // SAFETY: `display` comes from a borrowed `WaylandDisplayHandle`, valid for the call that
         // binds. The connection is kept, but only used again inside later calls whose own
-        // borrowed handle names this same display, so the display is alive whenever it is used.
-        // A foreign display is never closed by this handle.
+        // borrowed handle names this same display address, so the display is alive whenever it
+        // is used (Shade's one display is winit's, for the life of its event loop; a different
+        // display at a freed one's address would need a second event loop, which Shade never
+        // makes). It is never dropped (`WaylandEffects::bound`), so nothing touches the display
+        // after the last call, and a foreign display is never closed by this handle.
         #[allow(unsafe_code)]
         let backend = unsafe { Backend::from_foreign_display(display as *mut _) };
         let conn = Connection::from_backend(backend);

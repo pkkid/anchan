@@ -41,11 +41,12 @@ def ruler_desktop(px, py):
     return d
 
 def ruler_menu(px, py):
-    d = desktop("Ruler / Right-click menu", px, py, 1000, 640)
+    d = desktop("Ruler / Right-click menu", px, py, 1000, 680)
     ruler(d, 80, 140, 800, True, readout=300)
     pop = popover(d, 380, 196, 280, 400, name="Ruler menu")
     menu_items(pop, [("Horizontal", None, "radioed"), ("Vertical", "R", "radio"), "sep",
-                     ("Background", None, "sub"), ("Opacity", None, "sub"), ("Length", None, "sub"), "sep",
+                     ("Background", None, "sub"), ("Opacity", None, "sub"), ("Length", None, "sub"),
+                     ("Blur Background", None, "check"), "sep",
                      ("Keep on Top…", None, None), ("Lock Position", "L", "check"), ("Show Cursor Readout", None, "checked"), "sep",
                      ("Settings…", "Ctrl+,", None), ("Close", "Esc", None)], w=268)
     sub = popover(d, 664, 250, 220, 190, name="Background submenu")
@@ -56,13 +57,13 @@ def ruler_menu(px, py):
         ctext(sub, xx - 6, yy + 38, 68, 16, nm, 10, DIM)
     b = frame(sub, 14 + 2 * 66, 100, 56, 36, fill="#ffffff12", r=8)
     icon(b, "plus", 20, 10, 16, DIM)
-    note = frame(d, 80, 560, 840, 56, fill="#1e1e22e6", r=12)
+    note = frame(d, 80, 608, 840, 56, fill="#1e1e22e6", r=12)
     text(note, 16, 10, "GNOME note: apps cannot force themselves on top under Wayland.", 12, FG, "Bold")
     text(note, 16, 30, "“Keep on Top…” opens GNOME's own window menu, where Always on Top works. Windows and macOS just toggle it.", 12, DIM)
     return d
 
 def ruler_settings(px, py):
-    w, h = 560, 700
+    w, h = 560, 750
     win = window(px, py, w, h, "Ruler / Settings dialog")
     hd = frame(win, 0, 0, w, 48, name="Header", fill=POP)
     text(hd, 0, 15, "Ruler Settings", 14, FG, "Bold", w=w, align="center")
@@ -77,8 +78,8 @@ def ruler_settings(px, py):
         ctext(c, 0, 40, 120, 18, nm, 12, FG if i == 0 else DIM, "Medium")
     cy += 80
     label(body, 28, cy, "Appearance"); cy += 28
-    cd = card(body, 24, cy, w - 48, 5 * 50)
-    rows_ = ["Background", "Ticks and numbers", "Background opacity", "Thickness", "Font"]
+    cd = card(body, 24, cy, w - 48, 6 * 50)
+    rows_ = ["Background", "Ticks and numbers", "Background opacity", "Blur background", "Thickness", "Font"]
     for i, t2 in enumerate(rows_):
         yy = i * 50
         if i: sep(cd, 0, yy, w - 48)
@@ -86,9 +87,10 @@ def ruler_settings(px, py):
     swatch(cd, w - 48 - 48, 10, 30, "#ffffff", r=8, ring=True)
     swatch(cd, w - 48 - 48, 60, 30, "#000000", r=8, ring=True)
     slider(cd, w - 48 - 230, 115, 160, 0.85); text(cd, w - 48 - 62, 116, "85%", 12, FG, font=MONO)
-    entry(cd, w - 48 - 110, 158, 96, 34, "40 px", mono=True)
-    b = button(cd, w - 48 - 190, 208, 176, 34, "Adwaita Sans 11", style="raised", drop=True, size=12)
-    cy += 5 * 50 + 22
+    switch(cd, w - 48 - 56, 163, False)
+    entry(cd, w - 48 - 110, 208, 96, 34, "40 px", mono=True)
+    b = button(cd, w - 48 - 190, 258, 176, 34, "Adwaita Sans 11", style="raised", drop=True, size=12)
+    cy += 6 * 50 + 22
     label(body, 28, cy, "Behavior"); cy += 28
     cd = card(body, 24, cy, w - 48, 4 * 50)
     for i, (t2, on) in enumerate([("Show cursor readout", True), ("Ticks on both edges", True), ("Remember position and length", True), ("Ask GNOME to keep it on top", False)]):
