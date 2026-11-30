@@ -199,6 +199,13 @@ mockups:
   - The hero swatch fills the top (rounded 24, tinted shadow). It shows the name, hex and rgb,
     and chips for the palette and the white-text contrast.
   - Below it, the tints and shades strip and the harmonies.
+- **Copying:**
+  - The copy button beside the value entry opens a "Copy as" menu: every format, each entry
+    written in the current color, the default (first starred) marked and the starred ones
+    showing Ctrl+1..3.
+  - Under the sliders, a "Copy as" list repeats hex, rgb, hsl and hsv with a copy button each.
+  - The Formats tab lists every format with its value, a star and a copy button. At most three
+    are starred; starring a fourth says why in a toast. Every copy shows a "Copied" toast.
 - **Loupe:**
   - Full screen over the frozen screenshot, with a 210 px round magnifier, a 15 × 15 pixel grid
     and a two-tone target square.

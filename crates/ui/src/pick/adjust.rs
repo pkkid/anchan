@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use shade_ui_kit::fonts;
 use shade_ui_kit::widgets::checker::color32;
 use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
-use shade_ui_kit::widgets::{Button, Dropdown, Entry, Icon, Model};
+use shade_ui_kit::widgets::{Dropdown, Entry, Model};
 
 use super::stage::{color_of, ink_on, text_of};
 use crate::dispatch::Cx;
@@ -91,6 +91,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         .size(t.type_scale.caption)
         .color(t.colors.fg_dim),
     );
+    super::formats::copy_as(ui, cx);
     ui.data_mut(|d| d.insert_temp(state_id(), state));
 }
 
@@ -194,10 +195,7 @@ fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut AdjustState) ->
         Vec2::new(ui.available_width(), t.spacing.control),
         Layout::right_to_left(Align::Center),
         |ui| {
-            let copy = ui.add(Button::icon(&t, Icon::Copy, "Copy color").accent());
-            if copy.clicked() {
-                let _ = cx.run("pick.copy", json!({}));
-            }
+            super::formats::copy_button(ui, cx);
             if ui
                 .add(Dropdown::new(&t, MODEL_NAME, &mut tab, &labels))
                 .changed()

@@ -318,7 +318,8 @@ Behaviour:
   `bad_params`.
 - `pick.copy` writes the current color to the clipboard as text: in `format`, in the
   `starred` slot of `pick.starred_formats` (Ctrl+1..3 in the Pick window), or by default in
-  the first starred format. Passing both is `bad_params`; an empty slot is `disabled`.
+  the first starred format. Passing both is `bad_params`; an empty slot is `disabled`. With a
+  window it also asks for a "Copied <text>" toast.
 - `pick.paste` reads text from the clipboard and sets the color from it, as `pick.set` does
   (one undo step). A clipboard without text is `not_found`; text without a color is
   `bad_params`.
