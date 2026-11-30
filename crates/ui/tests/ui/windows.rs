@@ -18,7 +18,7 @@ use crate::support::{App, WIDE, app, harness};
 /// The root viewport's title, size and flags after the last frame.
 fn root(app: &App) -> (Window, Option<String>, Option<Vec2>, Option<bool>) {
     let app = app.borrow();
-    let builder = app.root_viewport().expect("a frame ran");
+    let builder = app.root_viewport().unwrap();
     (
         app.root_window(),
         builder.title.clone(),
@@ -75,6 +75,8 @@ fn the_root_hosts_the_window_the_process_starts_with() {
         assert_eq!(options.viewport.title.as_deref(), Some(title), "{tool:?}");
         assert_ne!(options.viewport.visible, Some(false), "never a hidden root");
         assert_eq!(options.viewport.fullscreen, Some(false), "{tool:?}");
+        // The renderer's transparency is set once from the first window, for all of them.
+        assert_eq!(options.viewport.transparent, Some(true), "{tool:?}");
     }
 }
 

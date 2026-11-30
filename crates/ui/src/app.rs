@@ -189,7 +189,10 @@ impl ShadeApp {
     /// root hosts (the one the process starts with), so no other window is ever mapped.
     pub fn native_options(&mut self) -> eframe::NativeOptions {
         let _ = self.pick_root();
-        let builder = self.builder(self.root);
+        // eframe sets up the renderer's transparency once, from this builder, for every
+        // window: the ruler is translucent whether it starts as the root, takes it over later
+        // or has its own viewport.
+        let builder = self.builder(self.root).with_transparent(true);
         self.root_builder = Some(builder.clone());
         eframe::NativeOptions {
             viewport: builder,

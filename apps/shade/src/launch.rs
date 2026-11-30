@@ -328,7 +328,7 @@ fn ui(
     out: &mut dyn Write,
 ) -> Result<u8, Usage> {
     let (app, options) = match prepare_ui(session, launch, out)? {
-        Prepared::Ui(app, options) => (*app, options),
+        Prepared::Ui(ui) => *ui,
         Prepared::Exit(code) => return Ok(code),
     };
     let host = Host { app, instance };
@@ -341,7 +341,7 @@ fn ui(
 /// What a new UI primary does after its launch command ran.
 enum Prepared {
     /// Run the UI: the app and its window options.
-    Ui(Box<shade_ui::ShadeApp>, shade_ui::eframe::NativeOptions),
+    Ui(Box<(shade_ui::ShadeApp, shade_ui::eframe::NativeOptions)>),
     /// Exit with this code and start no UI: the command failed (its envelope is printed),
     /// or it opened no window (a capture that only copied or saved).
     Exit(u8),
@@ -377,7 +377,7 @@ fn prepare_ui(
             return Ok(Prepared::Exit(EXIT_OK));
         }
         let options = app.native_options();
-        return Ok(Prepared::Ui(Box::new(app), options));
+        return Ok(Prepared::Ui(Box::new((app, options))));
     };
     // The window is already open; run the command in it (an `app.open` too, so a new primary
     // goes through `Session::execute` exactly as a forwarded launch does).
@@ -387,7 +387,7 @@ fn prepare_ui(
         return Ok(Prepared::Exit(EXIT_FAILED));
     }
     let options = app.native_options();
-    Ok(Prepared::Ui(Box::new(app), options))
+    Ok(Prepared::Ui(Box::new((app, options))))
 }
 
 /// The main window a command asked a new UI primary for (`snap.capture` opens the Snap
@@ -620,7 +620,7 @@ mod tests {
         prepared: Result<Prepared, Usage>,
     ) -> (shade_ui::ShadeApp, shade_ui::eframe::NativeOptions) {
         match prepared {
-            Ok(Prepared::Ui(app, options)) => (*app, options),
+            Ok(Prepared::Ui(ui)) => *ui,
             Ok(Prepared::Exit(code)) => panic!("the launch exited with {code}"),
             Err(Usage(e)) => panic!("{e}"),
         }
