@@ -1,0 +1,210 @@
+# Color names Shade never shows.
+#
+# One exact name from color-names.csv per line; lines starting with # are comments. The names
+# module drops these when it builds the table, so `nearest` returns the next closest name.
+# Empty this file (comments only) to show the whole upstream list again.
+# Picked for M2.5 (#61): bands and songs, real people, brands, games, films and their
+# characters, and slang, sexual, drug, political or religious names.
+
+# Bands, musicians and songs (29)
+Another One Bites the Dust
+Arcade Fire
+Back in Black
+Big Yellow Taxi
+Black Sabbath
+Blue Öyster Cult
+Candle in the Wind
+Goldfrapp
+Guns N’ Roses
+Hello Darkness My Old Friend
+Here Comes the Sun
+Highway to Hell
+Ice Ice Baby
+Iron Maiden
+Kaltes Klares Wasser
+King Crimson
+Kiss Me More
+Nevermind Nirvana
+Pink Floyd
+Purple Rain
+Red Hot Chili Pepper
+Rocky Racoon
+Salt-N-Pepa
+Savage Garden
+Smashing Pumpkins
+Vanilla Ice
+Watermelon Sugar
+Wu-Tang Gold
+Yellow Submarine
+
+# Real people (11)
+Captain Kirk
+Che Guevara Red
+Cousteau
+Hadfield Blue
+John Lemon
+Katy Berry
+Kendall Rose
+Madonna
+Marilyn MonRouge
+Matt Demon
+Miyamoto Red
+
+# Brands and products (17)
+Banana Republic
+C64 Blue
+Cadillac Coupe
+Cheese Wiz
+Count Chocula
+Cup Noodles
+Debian Red
+Fail Whale
+Flickr Pink
+Gameboy Screen
+Mountain Dew
+MVS Red
+Orangina
+Pimm’s
+Rose Laffy Taffy
+Virtual Boy
+Windows 95 Desktop
+
+# Games and game characters (43)
+Battletoad
+BioShock
+Cacodemon Red
+Darkest Dungeon
+Donkey Kong
+Double Dragon
+Duck Hunt
+Dungeon Keeper
+Dwarf Fortress
+Elden Ring Orange
+Fatal Fury
+Firewatch
+Frogger
+Hollow Knight
+Hyper Light Drifter
+Jigglypuff
+Kid Icarus
+Kirby
+Koopa Green Shell
+Link to the Past
+Luigi
+M. Bison
+Maniac Mansion
+Mario
+Master Chief
+Master Sword Blue
+Megaman
+Metal Gear
+Metroid Red
+Monkey Island
+Ms. Pac-Man Kiss
+Nuclear Throne
+Pac-Man
+Perfect Dark
+Pika Yellow
+Princess Peach
+Protoss
+Purple Zergling
+Red Arremer
+Secret of Mana
+Shadow of the Colossus
+Triforce
+Yoshi
+
+# Films, TV, comics and their characters (59)
+Arrakis Spice
+Bat-Signal
+Batman
+Blue Eye Samurai
+Bubblegum Crisis
+Bulma Hair
+Butterbeer
+Columbo’s Coat
+Darth Vader
+Dr Who
+Dragon Ball
+Fist of the North Star
+Garfield
+Godzilla
+Goku Orange
+Gotham
+Green Goblin
+Grinch Green
+Haddock’s Sweater
+Hamtaro Brown
+Harlock’s Cape
+Hulk
+Jedi Night
+Joker’s Smile
+Jurassic Park
+Kermit Green
+King Kong
+Knight Rider
+Kurama Orange
+Lightsaber Blue
+Lion King
+Marsupilami
+Mean Girls Lipstick
+Minion Yellow
+Minions
+Mr Freeze
+Mr. Krabs
+Ninja Turtle
+Pink Panther
+Pinkman
+Planet of the Apes
+Radiant Hulk
+Ravenclaw
+RedЯum
+Run Lola Run
+Sailor Moon
+Shenron Green
+Shin Godzilla
+Shredder Lavender
+Silver Surfer
+Super Saiyan
+Swamp Thing
+Tardis Blue
+The Matrix
+Vampirella
+Voldemort
+What We Do in the Shadows
+Wonka Purple
+Yoda
+
+# Slang, sexual, drug, political and religious (32)
+Badass Grass
+Black Power
+Blasphemous Blue
+Buddha’s Love Handles
+Busty Blue
+Castro
+Communist
+Controlled Substance
+Feels Good Man
+Feminism
+Getting Wet
+Gold Digger
+Holy Ghost
+Indica
+Kinky Pinky
+Kosher Khaki
+Lolita
+Love Juice
+McNuke
+Methadone
+Militant Vegan
+Naughty Hottie
+Nipple
+Opium
+Promiscuous Pink
+Purple Climax
+Queer Blue
+Sheikh White
+Sinsemilla
+Socialist
+Toxic Boyfriend
+White Mecca

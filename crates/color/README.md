@@ -8,7 +8,7 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
 | `convert` | `LinearRgb`, `Hsl`, `Hsv`, `Cmyk`, `Oklab` and `Oklch`: `From<Color>` and `to_color(alpha)` for each. |
 | `edit` | `Model`, its `Channel` ranges, and `ModelColor`: a color held as one model's own values. |
 | `gamut` | `map_oklch`: OKLCH to sRGB by lowering chroma, with an in-gamut flag. |
-| `names` | The embedded name list and `nearest`, the closest name in OKLab. |
+| `names` | The embedded name list less its deny-list, and `nearest`, the closest kept name in OKLab. |
 | `tints` | `tints_and_shades`: N steps of OKLCH lightness through a color, lightest first. |
 | `harmony` | `Harmony` (complement, analogous, triadic, split) and its colors. |
 | `parse` | `parse`: the lenient parser that finds a color in pasted text, and `ParseError`. |
@@ -39,6 +39,13 @@ stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on de
   `ATTRIBUTION.md`): 5000 names with distinct colors in `data/color-names.csv` (100 KB),
   parsed once on first use. `nearest` is a linear scan by squared OKLab distance, alpha
   ignored, with ties going to the earlier entry.
+- Names are filtered by a deny-list (M2.5, #61): `data/color-names-deny.txt` lists 191 exact
+  names (bands and songs, real people, brands, games, films and their characters, and slang,
+  sexual, drug, political or religious names). They are dropped while the table is built, so
+  `names()` holds the other 4809 and `nearest` returns the next closest kept name. A test
+  fails if a deny-list line is not in the CSV, so a typo cannot keep a name. To show the whole
+  upstream list, leave only comments in the file; to switch to a plainer list, replace the
+  CSV and empty the deny-list.
 - Tints and shades keep the input color unchanged in the middle (`steps / 2` tints above it,
   the rest as shades below) and space OKLCH lightness evenly toward white and toward black,
   leaving white and black out. Hue and chroma are kept and each step is gamut mapped, so
