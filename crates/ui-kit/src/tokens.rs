@@ -80,7 +80,11 @@ pub struct Colors {
 /// Corner radii in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Radii {
+    /// Dialogs, toasts and floating rails.
     pub window: u8,
+    /// The corners of a top-level window (libadwaita's window radius), square when the
+    /// window is maximized or full screen.
+    pub toplevel: u8,
     /// Cards and popovers.
     pub card: u8,
     /// Buttons and entries.
@@ -203,6 +207,7 @@ impl Tokens {
             colors,
             radii: Radii {
                 window: 14,
+                toplevel: 12,
                 card: 12,
                 button: 8,
                 segment: 7,

@@ -37,8 +37,8 @@ pub const END: f32 = 12.0;
 /// The smallest ruler, in px: the `ruler.length` and `ruler.thickness` minimum.
 pub const MIN_PX: f32 = 16.0;
 
-/// The clear color behind every Shade window. Only the ruler's surface is transparent, so the
-/// opaque windows (which paint their whole area) never show it.
+/// The clear color behind every Shade window. It shows through the ruler's translucent surface
+/// and the rounded corners of the main window and the mini picker.
 pub const CLEAR: Color32 = Color32::TRANSPARENT;
 
 /// The toast `ruler.keep_on_top` shows. eframe has no command for the compositor's window menu

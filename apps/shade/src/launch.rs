@@ -420,6 +420,12 @@ impl shade_ui::eframe::App for Host {
         self.app.logic(ctx, frame);
     }
 
+    /// The app's own clear color (transparent), not eframe's default dark gray, which would
+    /// show through the rounded corners and the ruler's translucent surface.
+    fn clear_color(&self, visuals: &shade_ui::egui::Visuals) -> [f32; 4] {
+        self.app.clear_color(visuals)
+    }
+
     fn ui(&mut self, ui: &mut shade_ui::egui::Ui, frame: &mut shade_ui::eframe::Frame) {
         self.app.ui(ui, frame);
     }
@@ -492,6 +498,21 @@ mod tests {
         fn take_requests(&mut self) -> Vec<Incoming> {
             Vec::new()
         }
+    }
+
+    #[test]
+    fn the_host_keeps_the_app_clear_color() {
+        use shade_ui::eframe::App;
+        let app = shade_ui::ShadeApp::new(Session::new().unwrap(), Tool::Pick).unwrap();
+        let host = Host {
+            app,
+            instance: Box::new(Scripted {
+                role: Role::Primary,
+                forward: Ok(String::new()),
+            }),
+        };
+        let visuals = shade_ui::egui::Visuals::dark();
+        assert_eq!(host.clear_color(&visuals), [0.0; 4], "transparent");
     }
 
     fn settle_with(script: Vec<Scripted>) -> (Result<Settled, Error>, usize) {

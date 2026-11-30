@@ -152,6 +152,13 @@ impl<'a> TestUi<'a> {
 
     /// The last frame, drawn on the CPU over the window background.
     pub fn render(&mut self) -> Result<Pixmap, TestError> {
+        let background = self.tokens.colors.window_bg;
+        self.render_over(background)
+    }
+
+    /// The last frame, drawn on the CPU over `background`. A transparent background shows a
+    /// window's shape, such as its rounded corners.
+    pub fn render_over(&mut self, background: egui::Color32) -> Result<Pixmap, TestError> {
         let output = self.harness.output();
         let ppp = output.pixels_per_point;
         let shapes = output.shapes.clone();
@@ -162,14 +169,7 @@ impl<'a> TestUi<'a> {
         ];
         let primitives = self.harness.ctx.tessellate(shapes, ppp);
         let textures = self.textures.borrow();
-        rasterize(
-            &primitives,
-            &textures,
-            size,
-            ppp,
-            self.tokens.colors.window_bg,
-        )
-        .map_err(TestError::Raster)
+        rasterize(&primitives, &textures, size, ppp, background).map_err(TestError::Raster)
     }
 }
 

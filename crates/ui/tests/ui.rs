@@ -56,3 +56,6 @@ mod ruler_settings;
 
 #[path = "ui/windows.rs"]
 mod windows;
+
+#[path = "ui/window_chrome.rs"]
+mod window_chrome;

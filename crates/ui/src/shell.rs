@@ -17,14 +17,15 @@
 use std::cell::RefCell;
 
 use egui::{
-    Align, Area, CornerRadius, Frame, Id, Layout, Order, Pos2, Rect, Response, Role, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align, Area, CornerRadius, Frame, Id, Layout, Order, Pos2, Rect, ResizeDirection, Response,
+    Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use serde_json::json;
 use shade_engine::Tool;
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{
     Button, ButtonLayout, HeaderBar, Icon, Segmented, WindowButton, headerbar, on_fill, popover,
+    window,
 };
 
 use crate::dispatch::Cx;
@@ -88,9 +89,13 @@ pub struct ShellOutput {
     pub drag: bool,
     /// The header bar's background was double-clicked: toggle maximized.
     pub toggle_maximize: bool,
+    /// A press on the window's resize band: resize the window from this edge or corner.
+    pub resize: Option<ResizeDirection>,
 }
 
-/// Draws `screen` in the shell over `rect` and reports what the user did to the window.
+/// Draws `screen` in the shell over `rect` and reports what the user did to the window. The
+/// shell is the whole window: it draws the window's rounded shape, its outline and its resize
+/// edges ([`window`]).
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
@@ -104,6 +109,9 @@ pub fn show(
     let header_h = headerbar::metrics(&t).height;
     let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
     let body = Rect::from_min_max(Pos2::new(rect.min.x, header_rect.max.y), rect.max);
+    let rounded = window::is_rounded(ui.ctx());
+    let r = window::radius(&t, rounded);
+    window::background(ui.painter(), rect, &t, t.colors.window_bg, rounded);
 
     // Registered before the header's widgets, so they sit on top of it.
     let grab = ui.interact(
@@ -111,11 +119,12 @@ pub fn show(
         Id::unique("shade-shell-header"),
         Sense::click_and_drag(),
     );
-    let window = header(ui, header_rect, cx, screen, state, layout, narrow);
-    let out = ShellOutput {
-        window,
+    let button = header(ui, header_rect, cx, screen, state, layout, narrow);
+    let mut out = ShellOutput {
+        window: button,
         drag: grab.drag_started(),
         toggle_maximize: grab.double_clicked(),
+        resize: None,
     };
 
     let (main, inspector_rect) = if narrow {
@@ -137,19 +146,28 @@ pub fn show(
     if let Some(tab) = screen.take_tab(state.tab(tool)) {
         state.set_tab(tool, tab);
     }
-    tray(ui, tray_rect, cx, screen, narrow);
+    let tray_corners = CornerRadius {
+        sw: r,
+        se: if narrow { r } else { 0 },
+        ..CornerRadius::ZERO
+    };
+    tray(ui, tray_rect, cx, screen, narrow, tray_corners);
+    let bottom_right = CornerRadius {
+        se: r,
+        ..CornerRadius::ZERO
+    };
     match inspector_rect {
-        Some(r) => {
+        Some(side) => {
             let painter = ui.painter();
-            painter.rect_filled(r, 0.0, t.colors.sidebar_bg);
+            painter.rect_filled(side, bottom_right, t.colors.sidebar_bg);
             painter.vline(
-                r.min.x + 0.5,
-                r.y_range(),
+                side.min.x + 0.5,
+                side.y_range(),
                 Stroke::new(1.0, t.colors.border),
             );
             let mut inner = ui.new_child(
                 UiBuilder::new()
-                    .max_rect(r.shrink(t.spacing.panel))
+                    .max_rect(side.shrink(t.spacing.panel))
                     .layout(Layout::top_down(Align::Min)),
             );
             inspector(&mut inner, cx, screen, state);
@@ -160,9 +178,20 @@ pub fn show(
                 .order(Order::Foreground)
                 .fixed_pos(Pos2::new(body.max.x - width, body.min.y))
                 .show(ui.ctx(), |ui| {
+                    // The shadow stops short of the bottom corner, which stays transparent
+                    // when the window is rounded.
+                    let panel =
+                        Rect::from_min_max(Pos2::new(body.max.x - width, body.min.y), body.max);
+                    let clip = Rect::from_min_max(
+                        Pos2::new(rect.min.x, rect.min.y),
+                        Pos2::new(rect.max.x, rect.max.y - f32::from(r)),
+                    );
+                    ui.painter()
+                        .with_clip_rect(clip)
+                        .add(t.shadows.large.as_shape(panel, bottom_right));
                     Frame::new()
                         .fill(t.colors.sidebar_bg)
-                        .shadow(t.shadows.large)
+                        .corner_radius(bottom_right)
                         .inner_margin(t.spacing.panel)
                         .show(ui, |ui| {
                             let inner = Vec2::new(
@@ -177,6 +206,9 @@ pub fn show(
         }
         None => {}
     }
+    window::border(ui.painter(), rect, &t, rounded);
+    // Last, so the band sits over the content along the edges.
+    out.resize = window::resize_edges(ui, rect);
     out
 }
 
@@ -192,7 +224,10 @@ fn header(
     narrow: bool,
 ) -> Option<WindowButton> {
     let t = cx.tokens;
-    let mut bar = HeaderBar::new(&t, screen.title(cx)).button_layout(layout.clone());
+    let radius = window::radius(&t, window::is_rounded(ui.ctx()));
+    let mut bar = HeaderBar::new(&t, screen.title(cx))
+        .button_layout(layout.clone())
+        .top_radius(radius);
     if let Some(sub) = screen.subtitle(cx) {
         bar = bar.subtitle(sub);
     }
@@ -351,10 +386,17 @@ fn rail_button(ui: &mut Ui, t: &Tokens, item: &RailItem, rect: Rect) -> Response
 }
 
 /// The palette tray strip under the stage.
-fn tray(ui: &mut Ui, rect: Rect, cx: &mut Cx, screen: &mut dyn Screen, compact: bool) {
+fn tray(
+    ui: &mut Ui,
+    rect: Rect,
+    cx: &mut Cx,
+    screen: &mut dyn Screen,
+    compact: bool,
+    corners: CornerRadius,
+) {
     let t = cx.tokens;
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, t.colors.headerbar_bg);
+    painter.rect_filled(rect, corners, t.colors.headerbar_bg);
     painter.hline(
         rect.x_range(),
         rect.min.y + 0.5,

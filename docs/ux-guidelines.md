@@ -71,6 +71,19 @@ This file holds the rules behind them.
 - **Busy and errors:** while a command waits on a desktop dialog (eyedropper, file chooser,
   capture), the header shows a spinner with the command's name. A command that fails shows its
   message as a toast; a dismissed dialog shows nothing.
+- **Window chrome:** Shade draws its own decorations (`ui-kit` `widgets::window`), so it also
+  draws the window's shape and edges, as libadwaita does:
+  - The window is transparent and painted as a rounded rectangle (the `toplevel` radius, 12)
+    with a thin `border` outline. Whatever paints into a corner rounds it too: the header bar
+    its top corners, the tray and the inspector the bottom ones.
+  - Maximized or full screen, the corners are square and the outline goes. Tiled windows keep
+    their rounded corners, since the windowing layer does not report tiling.
+  - An invisible 6 px band inside every edge resizes the window, with the matching resize
+    cursor. The 16 px nearest each corner resize from the corner. The band sits inside the
+    header bar's padding, so it never covers a window button, and the minimum size (360 × 400)
+    holds. A maximized or full screen window has no band.
+  - The mini picker gets the same rounded shape and outline, but stays a fixed size, with no
+    resize band.
 - **Closing:** Shade quits when its last window closes. Closing the main window while the mini
   picker or the ruler is open only hides it.
 
@@ -125,7 +138,8 @@ mockups:
 
   | Element | Radius |
   |---|---|
-  | Windows | 14 |
+  | Window corners (`toplevel`) | 12, square when maximized or full screen |
+  | Dialogs, toasts and floating rails (`window`) | 14 |
   | Cards and popovers | 12 |
   | Buttons and entries | 8 |
   | Segmented control items | 7 |

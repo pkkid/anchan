@@ -4,7 +4,8 @@
 //! header bar reports window button clicks and the caller runs the matching command.
 
 use egui::{
-    Align, Layout, Pos2, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align, CornerRadius, Layout, Pos2, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, Vec2,
+    WidgetInfo,
 };
 
 use super::button::{Button, ButtonKind, Icon};
@@ -120,6 +121,7 @@ pub struct HeaderBar<'t> {
     title: String,
     subtitle: Option<String>,
     layout: ButtonLayout,
+    top_radius: u8,
 }
 
 impl<'t> HeaderBar<'t> {
@@ -129,11 +131,19 @@ impl<'t> HeaderBar<'t> {
             title: title.into(),
             subtitle: None,
             layout: ButtonLayout::gnome_default(),
+            top_radius: 0,
         }
     }
 
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// Rounds the bar's top corners, for a bar at the top of a rounded window
+    /// ([`super::window::radius`]).
+    pub fn top_radius(mut self, radius: u8) -> Self {
+        self.top_radius = radius;
         self
     }
 
@@ -156,7 +166,13 @@ impl<'t> HeaderBar<'t> {
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), m.height), Sense::hover());
         let painter = ui.painter();
-        painter.rect_filled(rect, 0.0, c.headerbar_bg);
+        let top = CornerRadius {
+            nw: self.top_radius,
+            ne: self.top_radius,
+            sw: 0,
+            se: 0,
+        };
+        painter.rect_filled(rect, top, c.headerbar_bg);
         painter.hline(rect.x_range(), rect.max.y - 0.5, Stroke::new(1.0, c.border));
 
         let inner = rect.shrink2(Vec2::new(m.padding_x, 0.0));

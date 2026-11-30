@@ -171,7 +171,11 @@ fn a_ruler_root_hands_over_to_the_editor_and_takes_back_when_it_closes() {
     ui.run().unwrap();
     assert_eq!(root(&app).0, Window::Main);
     let builder = app.borrow().root_viewport().cloned().unwrap();
-    assert_eq!(builder.transparent, Some(false), "the editor is opaque");
+    assert_eq!(
+        builder.transparent,
+        Some(true),
+        "the editor is transparent, for its rounded corners"
+    );
     app.borrow_mut().close(Window::Main);
     ui.run().unwrap();
     assert_eq!(root(&app).0, Window::Ruler);
