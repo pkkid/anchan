@@ -36,8 +36,8 @@ pub struct CloseState {
     pub asking: bool,
     /// "Always copy and close" is ticked.
     pub always: bool,
-    /// The `snap.copy` of Copy and close in flight.
-    copying: Option<Ticket>,
+    /// The `snap.copy` of Copy and close in flight, and the [`fingerprint`] it started on.
+    copying: Option<(Ticket, Option<u64>)>,
     /// Save as from the dialog.
     save_as: SaveAs,
     /// The work is safe: the window may close.
@@ -76,6 +76,7 @@ pub fn request(cx: &mut Cx, state: &mut CloseState, export: &ExportState) -> boo
         _ => {
             if unsaved(cx, export) {
                 state.asking = true;
+                state.always = false;
                 false
             } else {
                 discard(cx);
@@ -104,9 +105,10 @@ fn discard(cx: &mut Cx) {
 
 /// Copies the image; the window closes once the copy went through.
 fn copy_and_close(cx: &mut Cx, state: &mut CloseState) -> bool {
+    let started = fingerprint(cx);
     match cx.run("snap.copy", json!({})) {
         Run::Started(ticket) => {
-            state.copying = Some(ticket);
+            state.copying = Some((ticket, started));
             false
         }
         Run::Done(_) => {
@@ -119,12 +121,13 @@ fn copy_and_close(cx: &mut Cx, state: &mut CloseState) -> bool {
 
 /// Collects the copy or Save as of a close, and draws the dialog while it is open.
 pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut CloseState) {
-    if let Some(ticket) = state.copying
+    if let Some((ticket, started)) = state.copying
         && let Some(result) = cx.finished(ticket)
     {
         state.copying = None;
-        // A failed copy is toasted and the window stays open.
-        if result.is_ok() {
+        // A failed copy is toasted and the window stays open, and so does a document that
+        // changed (an edit, paste or drop) after the copy started: the clipboard lacks it.
+        if result.is_ok() && fingerprint(cx) == started {
             discard(cx);
             state.done = true;
         }

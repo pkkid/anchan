@@ -43,8 +43,8 @@ pub struct ExportState {
     pub scale: usize,
     /// Save as in flight.
     pub save_as: SaveAs,
-    /// A `snap.copy` in flight, and whether it copies a file.
-    copying: Option<(Ticket, bool)>,
+    /// A `snap.copy` in flight, whether it copies a file, and the [`fingerprint`] it started on.
+    copying: Option<(Ticket, bool, Option<u64>)>,
     /// A `snap.open_with` in flight.
     opening_with: Option<Ticket>,
     /// The [`fingerprint`] of the document when it was last copied.
@@ -245,12 +245,12 @@ fn separator(ui: &mut Ui, t: &shade_ui_kit::Tokens) {
 
 /// Collects the results of the queued copy, Open with and Save as.
 fn poll(ui: &Ui, cx: &mut Cx, state: &mut ExportState) {
-    if let Some((ticket, as_file)) = state.copying
+    if let Some((ticket, as_file, started)) = state.copying
         && let Some(result) = cx.finished(ticket)
     {
         state.copying = None;
         if result.is_ok() {
-            copied(cx, state, as_file);
+            copied(cx, state, as_file, started);
         }
     }
     if let Some(ticket) = state.opening_with
@@ -271,16 +271,19 @@ fn start_copy(cx: &mut Cx, state: &mut ExportState, as_file: bool) {
     } else {
         json!({})
     };
+    let started = fingerprint(cx);
     match cx.run("snap.copy", params) {
-        Run::Started(ticket) => state.copying = Some((ticket, as_file)),
-        Run::Done(_) => copied(cx, state, as_file),
+        Run::Started(ticket) => state.copying = Some((ticket, as_file, started)),
+        Run::Done(_) => copied(cx, state, as_file, started),
         Run::Failed(_) => {}
     }
 }
 
-/// A copy went through: say so, and remember what was copied for the close dialog.
-fn copied(cx: &mut Cx, state: &mut ExportState, as_file: bool) {
-    state.copied = fingerprint(cx);
+/// A copy went through: say so, and remember what was copied for the close dialog. The copy
+/// ran a frame after it started, so an edit in between leaves it unknown (the dialog asks).
+fn copied(cx: &mut Cx, state: &mut ExportState, as_file: bool, started: Option<u64>) {
+    let now = fingerprint(cx);
+    state.copied = if now == started { now } else { None };
     cx.toast(if as_file { "Copied as file" } else { "Copied" });
 }
 

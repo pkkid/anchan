@@ -459,3 +459,42 @@ fn closing_the_tool_by_command_asks_too() {
     assert!(s.ui.has(HEADING));
     assert!(s.open());
 }
+
+#[test]
+fn an_edit_while_copying_is_not_counted_as_copied() {
+    let mut s = Snap::dirty("copy-race");
+    s.ui.get("Copy").unwrap().click();
+    s.ui.step();
+    // The copy is queued; an edit lands before its result is collected.
+    s.edit();
+    s.frames();
+    s.close();
+    assert!(s.ui.has(HEADING), "the edit may not be on the clipboard");
+    assert!(s.open());
+}
+
+#[test]
+fn copy_and_close_keeps_a_document_changed_during_the_copy() {
+    let mut s = Snap::dirty("close-race");
+    s.close();
+    s.ui.get("Copy and close").unwrap().click();
+    s.ui.step();
+    s.edit();
+    s.frames();
+    assert!(s.open(), "the changed image is not closed away");
+    assert!(s.has_document());
+    assert!(s.app.borrow().session().snap().dirty());
+}
+
+#[test]
+fn always_copy_and_close_does_not_stick_after_escape() {
+    let mut s = Snap::dirty("always-reset");
+    s.close();
+    s.click("Always copy and close");
+    s.ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+    s.frames();
+    s.close();
+    s.click("Copy and close");
+    assert!(!s.open());
+    assert_eq!(s.setting("snap.close_behaviour"), json!("ask"));
+}
