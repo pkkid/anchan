@@ -2,6 +2,8 @@
 // Helpers outside `#[test]` fns (the fingerprint harness, fixtures) may unwrap and panic too.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+#[path = "render/annot_text.rs"]
+mod annot_text;
 #[path = "render/codec.rs"]
 mod codec;
 #[path = "render/frame.rs"]

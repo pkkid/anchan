@@ -6,16 +6,19 @@
 //! they give the same pixels at the same scale.
 //!
 //! Annotations: [`items`] maps each annotation onto a render [`Item`], field by field. Strokes
-//! and shapes (M3.7) are mapped; text, numbers (M3.8) and hides (M3.9) are skipped until
-//! render can draw them, and those stories add them to the `match` in [`item`].
+//! and shapes (M3.7), text and numbers (M3.8) are mapped; hides (M3.9) are skipped until
+//! render can draw them, and that story adds them to the `match` in [`item`]. A number badge
+//! gets its number here: its position among the document's badges (`Document::number_of`).
 
 use shade_core::arrow::Route;
-use shade_core::{Error, RgbaImage};
-use shade_doc::style::{ArrowHeads, ArrowPath, Dash, LineStyle, ShapeStyle};
+use shade_core::{Error, Point, RgbaImage};
+use shade_doc::style::{
+    ArrowHeads, ArrowPath, Dash, LineStyle, ShapeStyle, TextAlign, TextBackground, TextStyle,
+};
 use shade_doc::{Annotation, Aspect, Background, Document, FrameSettings, GradientKind, Shape};
 use shade_render::frame::{self as rframe, Frame};
-use shade_render::shapes;
 use shade_render::{Item, Renderer, Scene};
+use shade_render::{annot_text, shapes, text as rtext};
 
 /// The renderer's frame for `settings`. Borrows the background image, if any.
 pub fn frame(settings: &FrameSettings) -> Frame<'_> {
@@ -63,11 +66,21 @@ pub fn frame(settings: &FrameSettings) -> Frame<'_> {
 
 /// The document's annotations as render items, bottom to top.
 pub fn items(doc: &Document) -> Vec<Item> {
-    doc.annotations().iter().filter_map(item).collect()
+    let mut badges = 0;
+    doc.annotations()
+        .iter()
+        .filter_map(|a| {
+            if matches!(a.shape, Shape::Number { .. }) {
+                badges += 1;
+            }
+            item(a, badges)
+        })
+        .collect()
 }
 
 /// One annotation as a render item, or `None` while its kind has no draw function yet.
-fn item(annotation: &Annotation) -> Option<Item> {
+/// `badges` is the number of badges up to and including this one.
+fn item(annotation: &Annotation, badges: usize) -> Option<Item> {
     use shade_render::shapes::Shape as R;
     let shape = match &annotation.shape {
         Shape::Pen { points, style } => R::Pen {
@@ -115,11 +128,54 @@ fn item(annotation: &Annotation) -> Option<Item> {
             rect: *rect,
             style: shape_style(style),
         },
-        // Hook for M3.8 (text and numbers) and M3.9 (hides): map them onto their `Item`s here
-        // once render can draw them.
-        Shape::Text { .. } | Shape::Number { .. } | Shape::Hide { .. } => return None,
+        Shape::Text {
+            origin,
+            text,
+            style,
+        } => return Some(Item::Text(text_item(*origin, text.as_str(), style))),
+        Shape::Number { center, style } => {
+            return Some(Item::Text(annot_text::Text::Number {
+                center: *center,
+                number: badges,
+                diameter: style.size.get(),
+                color: style.color,
+                text_color: style.text_color,
+            }));
+        }
+        // Hook for M3.9 (hides): map them onto their `Item`s here once render can draw them.
+        Shape::Hide { .. } => return None,
     };
     Some(Item::Shape(shape))
+}
+
+fn text_item(origin: Point, text: &str, s: &TextStyle) -> annot_text::Text {
+    annot_text::Text::Text {
+        origin,
+        text: text.to_owned(),
+        style: rtext::TextStyle {
+            family: rtext::Family::from_name(s.font.as_str()),
+            size: s.size.get() as f32,
+            bold: s.bold,
+            italic: s.italic,
+            align: match s.align {
+                TextAlign::Left => rtext::Align::Left,
+                TextAlign::Center => rtext::Align::Center,
+                TextAlign::Right => rtext::Align::Right,
+            },
+            color: s.color,
+            line_height: rtext::DEFAULT_LINE_HEIGHT,
+        },
+        background: match s.background {
+            TextBackground::None => annot_text::TextBackground::None,
+            TextBackground::Pill => annot_text::TextBackground::Pill,
+            TextBackground::Box => annot_text::TextBackground::Box {
+                radius: s.radius.get(),
+            },
+            TextBackground::Outline => annot_text::TextBackground::Outline,
+        },
+        background_color: s.background_color,
+        background_opacity: s.background_opacity.get(),
+    }
 }
 
 fn dash(d: Dash) -> shapes::Dash {
@@ -256,10 +312,65 @@ mod tests {
             end: Point::new(20.0, 1.0).unwrap(),
             style: LineStyle::default(),
         };
-        assert!(item(&Annotation { id, shape: line }).is_some());
+        assert!(item(&Annotation { id, shape: line }, 0).is_some());
         let out = render(&mut Renderer::new(), &doc, 1.0).unwrap();
         assert_eq!(out.pixel(10, 10), Some(Color::from_rgba8(0, 0, 255, 255)));
         assert_eq!(out.pixel(0, 19), Some(Color::WHITE));
+    }
+
+    #[test]
+    fn text_and_badges_are_drawn_and_badges_renumber() {
+        use shade_core::Point;
+        use shade_doc::Op;
+        use shade_doc::style::NumberStyle;
+        let mut doc = Document::new(RgbaImage::filled(80, 40, Color::WHITE).unwrap()).unwrap();
+        let mut ids = Vec::new();
+        for x in [10.0, 40.0, 70.0] {
+            let id = doc.next_annotation_id().unwrap();
+            let shape = Shape::Number {
+                center: Point::new(x, 10.0).unwrap(),
+                style: NumberStyle::default(),
+            };
+            let index = doc.annotations().len();
+            doc.apply(Op::Add {
+                index,
+                annotation: Annotation { id, shape },
+            })
+            .unwrap();
+            ids.push(id);
+        }
+        let id = doc.next_annotation_id().unwrap();
+        let text = Shape::Text {
+            origin: Point::new(4.0, 26.0).unwrap(),
+            text: shade_doc::Text::new("Hi").unwrap(),
+            style: TextStyle {
+                background: TextBackground::Box,
+                background_color: Color::from_rgba8(0, 200, 0, 255),
+                ..TextStyle::default()
+            },
+        };
+        doc.apply(Op::Add {
+            index: 3,
+            annotation: Annotation { id, shape: text },
+        })
+        .unwrap();
+        let numbers = |doc: &Document| {
+            items(doc)
+                .into_iter()
+                .filter_map(|i| match i {
+                    Item::Text(annot_text::Text::Number { number, .. }) => Some(number),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(&doc), [1, 2, 3]);
+        let out = render(&mut Renderer::new(), &doc, 1.0).unwrap();
+        // The third badge's fill and the text box's green background.
+        assert_eq!(out.pixel(70 - 14, 10), Some(TextStyle::default().color));
+        assert_eq!(out.pixel(2, 27), Some(Color::from_rgba8(0, 200, 0, 255)));
+        doc.apply(Op::Delete { ids: vec![ids[1]] }).unwrap();
+        assert_eq!(numbers(&doc), [1, 2]);
+        assert_eq!(doc.number_of(ids[2]), Some(2));
     }
 
     #[test]
