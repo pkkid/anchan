@@ -282,7 +282,8 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   3. annotations in order.
 
   Hides (blur, pixelate, redact) sample the source pixels under them at render time, so they are
-  always live.
+  always live. Before step 1 the renderer paints every source pixel under a redact in the
+  redact's color, so no later step (resampling, a nearby blur) can read what a redact covers.
 - The editor shows a preview rendered at screen resolution. Export renders at full resolution
   through the same code.
 - Building blocks:

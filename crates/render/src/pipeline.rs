@@ -8,6 +8,9 @@
 //! 3. the annotations, bottom to top, each through the draw function of its kind:
 //!    [`crate::shapes`], [`crate::annot_text`] and [`crate::hide`].
 //!
+//! Before step 1, every source pixel under a redact is painted over in the redact's color
+//! ([`crate::hide::redact_source`]), so no draw step can ever read what a redact covers.
+//!
 //! Preview and full-resolution export share this code; only the scale differs. At 1x the
 //! screenshot's pixels are copied exactly. Every size is checked before anything is
 //! allocated: an output wider or taller than [`crate::frame::MAX_SIDE`] or with more than
@@ -71,6 +74,9 @@ pub struct DrawCtx<'a> {
     pub source: PixmapRef<'a>,
     /// The layout at 1x.
     pub layout: &'a Layout,
+    /// The content box's corner radius in 1x pixels (already clamped), which the shot is
+    /// clipped to and hides are too.
+    pub radius: f32,
     /// The shared text engine.
     pub text: &'a mut TextEngine,
 }
@@ -147,11 +153,14 @@ impl Renderer {
         let layout = Renderer::layout(scene)?;
         let (w, h) = (out.width(), out.height());
         let mut bytes = out.take();
-        demultiply(
-            &mut bytes,
-            w,
-            (scale == 1.0).then_some((scene.source, &layout)),
-        );
+        // Recover exact bytes from the redacted source, never from what a redact covers.
+        let redacted = if scale == 1.0 {
+            crate::hide::redact_image(scene.source, scene.items)?
+        } else {
+            None
+        };
+        let source = redacted.as_ref().unwrap_or(scene.source);
+        demultiply(&mut bytes, w, (scale == 1.0).then_some((source, &layout)));
         RgbaImage::new(w, h, bytes)
     }
 
@@ -162,7 +171,9 @@ impl Renderer {
         frame::shadow_region(scene.frame, &layout, scale, (w, h))?;
         let mut out =
             Pixmap::new(w, h).ok_or_else(|| Error::bad_params("the render size is not valid"))?;
-        let source = to_pixmap(scene.source)?;
+        let mut source = to_pixmap(scene.source)?;
+        // Before anything reads the source, so no pixel under a redact reaches the output.
+        crate::hide::redact_source(&mut source, scene.items);
         let crop = layout.crop;
         let shot = if (crop.width, crop.height) == (source.width(), source.height()) {
             None
@@ -192,6 +203,7 @@ impl Renderer {
             scale: scale as f32,
             source: source.as_ref(),
             layout: &layout,
+            radius: frame::clamped_radius(scene.frame.radius, &layout),
             text: &mut self.text,
         };
         let mut target = out.as_mut();
