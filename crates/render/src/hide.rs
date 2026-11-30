@@ -2,7 +2,8 @@
 //!
 //! A hide covers its rect (in source pixels, through [`DrawCtx::to_output`]) in one of three
 //! outlines: a rectangle, a rectangle with [`ROUNDED_RADIUS`] corners, or the ellipse inside
-//! the rect. It is always clipped to the shot crop, so it never shows pixels the crop removed.
+//! the rect. It is always clipped to the shot crop, so it never shows pixels the crop removed,
+//! and to the frame's rounded corners, like the shot.
 //!
 //! | Mode | How it is drawn |
 //! |---|---|
@@ -23,7 +24,7 @@
 //! redact snaps to those whole pixels, so it is crisp at 1x.
 
 use shade_core::geometry::PixelRect;
-use shade_core::{Color, Error, Rect};
+use shade_core::{Color, Error, Rect, RgbaImage};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapRef,
     PremultipliedColorU8, SpreadMode, Transform,
@@ -120,16 +121,13 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
     let Some(shape) = shape.and_then(|p| p.transform(to_out)) else {
         return Ok(());
     };
-    // Clip to the crop only when the hide reaches past it.
-    let mask = if within(hide.rect, crop) {
+    // Clip to the crop, and the frame's rounded corners, only when the hide reaches them.
+    let mask = if within(hide.rect, crop) && ctx.radius <= 0.0 {
         None
     } else {
-        let (Some(mut m), Some(clip)) =
-            (Mask::new(out.width(), out.height()), pixel_rect_path(crop))
-        else {
+        let Some(m) = clip_mask(out, crop, ctx) else {
             return Ok(());
         };
-        m.fill_path(&clip, FillRule::Winding, true, to_out);
         Some(m)
     };
     let scale = ctx.scale;
@@ -148,7 +146,7 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
             return Ok(());
         }
         Mode::Pixelate => (
-            pixelate(ctx.source, region, hide.rect, block_size(hide.strength)),
+            pixelate(ctx.source, region, hide, block_size(hide.strength)),
             FilterQuality::Nearest,
         ),
         Mode::Blur => (
@@ -184,10 +182,10 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
     Ok(())
 }
 
-/// Paints every pixel of `source` (premultiplied) whose center is inside a redact in `items`
-/// with that redact's opaque color, so nothing drawn from the source can show what it covers.
-pub(crate) fn redact_source(source: &mut Pixmap, items: &[Item]) {
-    let (w, h) = (i64::from(source.width()), i64::from(source.height()));
+/// Calls `paint(index, rgb)` for every pixel of a `w` by `h` image whose center is inside a
+/// redact in `items`, with that redact's color. Later redacts come later.
+fn each_redacted(items: &[Item], w: u32, h: u32, mut paint: impl FnMut(usize, [u8; 3])) {
+    let (w, h) = (i64::from(w), i64::from(h));
     for item in items {
         let Item::Hide(hide) = item else {
             continue;
@@ -201,21 +199,68 @@ pub(crate) fn redact_source(source: &mut Pixmap, items: &[Item]) {
         let (l, t) = (bounds.0.max(0), bounds.1.max(0));
         let (r, b) = (bounds.2.min(w), bounds.3.min(h));
         let [cr, cg, cb, _] = hide.color.to_rgba8();
-        let Some(color) = PremultipliedColorU8::from_rgba(cr, cg, cb, 255) else {
-            continue;
-        };
-        let pixels = source.pixels_mut();
         for y in t..b {
             for x in l..r {
-                if covers(hide, x as f64 + 0.5, y as f64 + 0.5)
+                if covers(hide, x as f64 + 0.5, y as f64 + 0.5) {
                     // In bounds: 0 <= x < w and 0 <= y < h.
-                    && let Some(px) = pixels.get_mut((y * w + x) as usize)
-                {
-                    *px = color;
+                    paint((y * w + x) as usize, [cr, cg, cb]);
                 }
             }
         }
     }
+}
+
+/// A mask of the crop in output pixels, rounded at the content box's corners.
+fn clip_mask(out: &PixmapMut<'_>, crop: PixelRect, ctx: &DrawCtx<'_>) -> Option<Mask> {
+    let mut m = Mask::new(out.width(), out.height())?;
+    m.fill_path(
+        &pixel_rect_path(crop)?,
+        FillRule::Winding,
+        true,
+        ctx.to_output,
+    );
+    if ctx.radius > 0.0 {
+        let c = ctx.layout.content;
+        let content =
+            tiny_skia::Rect::from_xywh(c.x as f32, c.y as f32, c.width as f32, c.height as f32)?;
+        let rounded = rounded_rect(content, ctx.radius)?;
+        let to_out = ctx.layout.canvas_to_output(f64::from(ctx.scale));
+        m.intersect_path(&rounded, FillRule::Winding, true, to_out);
+    }
+    Some(m)
+}
+
+/// Paints every pixel of `source` (premultiplied) whose center is inside a redact in `items`
+/// with that redact's opaque color, so nothing drawn from the source can show what it covers.
+pub(crate) fn redact_source(source: &mut Pixmap, items: &[Item]) {
+    let (w, h) = (source.width(), source.height());
+    let pixels = source.pixels_mut();
+    each_redacted(items, w, h, |i, [r, g, b]| {
+        if let (Some(px), Some(c)) = (
+            pixels.get_mut(i),
+            PremultipliedColorU8::from_rgba(r, g, b, 255),
+        ) {
+            *px = c;
+        }
+    });
+}
+
+/// `image` with [`redact_source`] applied, in straight alpha, or `None` when `items` has no
+/// redact. The 1x export recovers exact source bytes from this, never from the original.
+pub(crate) fn redact_image(image: &RgbaImage, items: &[Item]) -> Result<Option<RgbaImage>, Error> {
+    let any = items
+        .iter()
+        .any(|i| matches!(i, Item::Hide(h) if h.mode == Mode::Redact));
+    if !any {
+        return Ok(None);
+    }
+    let mut bytes = image.pixels().to_vec();
+    each_redacted(items, image.width(), image.height(), |i, [r, g, b]| {
+        if let Some(px) = bytes.get_mut(i * 4..i * 4 + 4) {
+            px.copy_from_slice(&[r, g, b, 255]);
+        }
+    });
+    RgbaImage::new(image.width(), image.height(), bytes).map(Some)
 }
 
 /// `c` with full alpha.
@@ -356,9 +401,11 @@ fn to_pixmap(px: Vec<[u8; 4]>, w: u32, h: u32) -> Option<Pixmap> {
     Pixmap::from_vec(px.into_flattened(), size)
 }
 
-/// The pixelated pixels of `region`: blocks of `block` px anchored at `rect`'s corner, each
-/// the average of its pixels inside the region.
-fn pixelate(src: PixmapRef<'_>, region: PixelRect, rect: Rect, block: u32) -> Option<Pixmap> {
+/// The pixelated pixels of `region`: blocks of `block` px anchored at the hide's corner, each
+/// the average of its pixels under the hide's outline (or of the whole block, for one that
+/// only an antialiased edge touches).
+fn pixelate(src: PixmapRef<'_>, region: PixelRect, hide: &Hide, block: u32) -> Option<Pixmap> {
+    let rect = hide.rect;
     let (w, h) = (region.width as usize, region.height as usize);
     let mut px = read(src, region);
     let b = i64::from(block.max(1));
@@ -378,15 +425,26 @@ fn pixelate(src: PixmapRef<'_>, region: PixelRect, rect: Rect, block: u32) -> Op
     };
     for (y0, y1) in starts(oy, h) {
         for (x0, x1) in starts(ox, w) {
-            let mut sum = [0u64; 4];
+            // (sum, count) over the pixels under the outline, then over the whole block.
+            let mut inner = ([0u64; 4], 0u64);
+            let mut all = ([0u64; 4], 0u64);
             for y in y0..y1 {
-                for p in &px[y * w + x0..y * w + x1] {
-                    for (s, c) in sum.iter_mut().zip(p) {
-                        *s += u64::from(*c);
+                let cy = f64::from(region.y) + y as f64 + 0.5;
+                for (x, p) in (x0..x1).zip(&px[y * w + x0..y * w + x1]) {
+                    let cx = f64::from(region.x) + x as f64 + 0.5;
+                    let under = covers(hide, cx, cy);
+                    for acc in [Some(&mut all), under.then_some(&mut inner)]
+                        .into_iter()
+                        .flatten()
+                    {
+                        for (s, c) in acc.0.iter_mut().zip(p) {
+                            *s += u64::from(*c);
+                        }
+                        acc.1 += 1;
                     }
                 }
             }
-            let n = ((x1 - x0) * (y1 - y0)) as u64;
+            let (sum, n) = if inner.1 > 0 { inner } else { all };
             // Each average is at most 255, and each channel stays at most its alpha.
             let avg = sum.map(|s| ((s + n / 2) / n) as u8);
             for y in y0..y1 {

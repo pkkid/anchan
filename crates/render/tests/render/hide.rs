@@ -315,6 +315,72 @@ fn an_ellipse_redact_hides_every_pixel_inside_it() {
     }
 }
 
+#[test]
+fn exact_1x_bytes_never_come_back_from_under_a_redact() {
+    // Translucent (1, 1, 1, a) premultiplies to (0, 0, 0, a), which is also what a black
+    // redact gives where a rounded frame corner leaves it with coverage a. Whichever a the
+    // corner pixels get, the 1x export must not bring back the original (1, 1, 1) bytes.
+    let frame = Frame {
+        background: Background::None,
+        radius: 9.0,
+        ..Frame::default()
+    };
+    let items = [Item::Hide(Hide {
+        rect: rect(0.0, 0.0, 24.0, 24.0),
+        mode: Mode::Redact,
+        strength: 0.0,
+        outline: Outline::Rect,
+        color: Color::from_rgba8(0, 0, 0, 255),
+    })];
+    let mut corners = 0;
+    for a in 1..=127u8 {
+        let shot = RgbaImage::new(24, 24, [1, 1, 1, a].repeat(24 * 24)).unwrap();
+        let o = Opts {
+            frame: frame.clone(),
+            ..Opts::default()
+        };
+        let out = render(&shot, &items, &o);
+        for p in out.pixels().as_chunks::<4>().0 {
+            assert_eq!(p[..3], [0, 0, 0], "alpha {a}: {p:?}");
+            corners += usize::from(p[3] == a);
+        }
+    }
+    // Some corner pixel did land on the source's alpha, so the case was exercised.
+    assert!(corners > 0);
+}
+
+#[test]
+fn a_shaped_pixelate_averages_only_what_it_covers() {
+    // Grey, with white in the rect's corners, which an ellipse leaves uncovered.
+    let mut px = Vec::new();
+    for y in 0..40u32 {
+        for x in 0..40u32 {
+            let corner = !(2..38).contains(&x) && !(2..38).contains(&y);
+            px.extend_from_slice(&if corner {
+                [255; 4]
+            } else {
+                [100, 100, 100, 255]
+            });
+        }
+    }
+    let shot = RgbaImage::new(40, 40, px).unwrap();
+    for outline in [Outline::Ellipse, Outline::Rounded] {
+        // Strength 100 is one 40 px block over the whole rect.
+        let items = [hide(
+            Mode::Pixelate,
+            rect(0.0, 0.0, 40.0, 40.0),
+            outline,
+            100.0,
+        )];
+        let out = render(&shot, &items, &Opts::default());
+        assert_eq!(
+            out.pixel(20, 20),
+            Some(Color::from_rgba8(100, 100, 100, 255)),
+            "{outline:?}"
+        );
+    }
+}
+
 /// The standard deviation of the luminance over `out`'s pixels in `r` (output pixels).
 fn luma_std_dev(out: &Pixmap, r: (u32, u32, u32, u32)) -> f64 {
     let mut v = Vec::new();
@@ -553,5 +619,24 @@ fn a_bad_strength_is_refused() {
                 .render(&scene(&shot, &items, &o), 1.0)
                 .is_ok()
         );
+    }
+}
+
+#[test]
+fn a_hide_keeps_the_frame_s_rounded_corners() {
+    let shot = text_shot(60, 60);
+    let o = Opts {
+        frame: Frame {
+            background: Background::None,
+            radius: 12.0,
+            ..Frame::default()
+        },
+        ..Opts::default()
+    };
+    for mode in [Mode::Blur, Mode::Pixelate, Mode::Redact] {
+        let items = [hide(mode, rect(0.0, 0.0, 60.0, 60.0), Outline::Rect, 50.0)];
+        let out = render(&shot, &items, &o);
+        assert_eq!(out.pixel(0, 0).unwrap().a(), 0.0, "{mode:?}");
+        assert_eq!(out.pixel(30, 30).unwrap().a(), 1.0, "{mode:?}");
     }
 }

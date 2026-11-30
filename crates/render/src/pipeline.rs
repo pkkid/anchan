@@ -74,6 +74,9 @@ pub struct DrawCtx<'a> {
     pub source: PixmapRef<'a>,
     /// The layout at 1x.
     pub layout: &'a Layout,
+    /// The content box's corner radius in 1x pixels (already clamped), which the shot is
+    /// clipped to and hides are too.
+    pub radius: f32,
     /// The shared text engine.
     pub text: &'a mut TextEngine,
 }
@@ -150,11 +153,14 @@ impl Renderer {
         let layout = Renderer::layout(scene)?;
         let (w, h) = (out.width(), out.height());
         let mut bytes = out.take();
-        demultiply(
-            &mut bytes,
-            w,
-            (scale == 1.0).then_some((scene.source, &layout)),
-        );
+        // Recover exact bytes from the redacted source, never from what a redact covers.
+        let redacted = if scale == 1.0 {
+            crate::hide::redact_image(scene.source, scene.items)?
+        } else {
+            None
+        };
+        let source = redacted.as_ref().unwrap_or(scene.source);
+        demultiply(&mut bytes, w, (scale == 1.0).then_some((source, &layout)));
         RgbaImage::new(w, h, bytes)
     }
 
@@ -197,6 +203,7 @@ impl Renderer {
             scale: scale as f32,
             source: source.as_ref(),
             layout: &layout,
+            radius: frame::clamped_radius(scene.frame.radius, &layout),
             text: &mut self.text,
         };
         let mut target = out.as_mut();
