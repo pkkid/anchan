@@ -67,7 +67,7 @@ fn wide_layout_has_every_slot_and_narrow_hides_the_inspector() {
         "the toggle opens the overlay inspector"
     );
     ui.click("Formats").unwrap();
-    assert!(ui.has("Formats tab"));
+    assert!(ui.has("Star HEX"), "the Formats tab");
 }
 
 #[test]

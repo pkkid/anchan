@@ -654,7 +654,14 @@ fn copy(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     }
     let format = copy_format(session, &p).map_err(Error::from)?;
     let color = session.pick().color();
-    write_clipboard(session, color, format)
+    let out = write_clipboard(session, color, format)?;
+    // The window says what went on the clipboard; without a window (the CLI) nothing queues.
+    if let Some(text) = out.get("text").and_then(Value::as_str) {
+        session.push_window_request(WindowRequest::Toast {
+            message: format!("Copied {text}"),
+        });
+    }
+    Ok(out)
 }
 
 /// `pick.paste`: sets the color from the text on the clipboard, as `pick.set` would.
@@ -773,6 +780,21 @@ mod tests {
 
     fn px(c: [u8; 4]) -> Vec<u8> {
         c.to_vec()
+    }
+
+    #[test]
+    fn copy_asks_the_window_for_a_copied_toast() {
+        let mut s = Session::new().unwrap();
+        s.execute("pick.copy", json!({ "format": "rgb" })).unwrap();
+        assert!(s.take_window_requests().is_empty(), "no window, no toast");
+        s.set_has_window(true);
+        s.execute("pick.copy", json!({ "format": "rgb" })).unwrap();
+        assert_eq!(
+            s.take_window_requests(),
+            [WindowRequest::Toast {
+                message: "Copied rgb(53, 132, 228)".into()
+            }]
+        );
     }
 
     #[test]

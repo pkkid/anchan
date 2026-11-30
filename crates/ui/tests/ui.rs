@@ -26,3 +26,6 @@ mod ruler_draw;
 
 #[path = "ui/snap_style.rs"]
 mod snap_style;
+
+#[path = "ui/formats.rs"]
+mod formats;
