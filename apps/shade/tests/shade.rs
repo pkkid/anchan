@@ -14,6 +14,8 @@ mod mcp;
 mod packaging;
 #[path = "shade/pick.rs"]
 mod pick;
+#[path = "shade/ruler.rs"]
+mod ruler;
 #[path = "shade/run.rs"]
 mod run;
 #[path = "shade/script.rs"]

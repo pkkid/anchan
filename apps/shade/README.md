@@ -67,8 +67,10 @@ A shortcut line is one command, a `Launch`: `shade pick` is `pick.loupe.open`, `
 the capture asked for (the Snap editor, per `snap.after_capture.open_editor`).
 `shade snap --open FILE` is `snap.open` with the path made absolute, run in a new primary's
 Snap window. `shade snap` alone is `app.open { tool: snap }`. Its `--screen` is the capture
-mode, so a headless Snap runs on `shade serve --screen <png>`. `shade ruler` is a usage error
-until its tool lands. A new shortcut line is
+mode, so a headless Snap runs on `shade serve --screen <png>`. `shade ruler [--horizontal |
+--vertical]` is `ruler.show` (with the orientation, if given), run in a new primary's ruler
+window with no main window shown; a headless primary answers it `unsupported`. A new shortcut
+line is
 one arm in `cli::parse` that builds a `Launch` (`Launch::open(tool)` or
 `Launch::command(id, params)`); `cli::dispatch` already runs every `Action::Launch`. A new
 plain subcommand is one arm in `cli::parse` and one in `cli::dispatch`, as `shade mcp` is.

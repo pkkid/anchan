@@ -32,11 +32,13 @@ Usage: shade [--version | --help]
        shade pick [--window | --mini] [--screen <png>]
        shade snap [--area | --window | --screen] [--delay <seconds>] [--pointer]
        shade snap --open <file>
+       shade ruler [--horizontal | --vertical]
        shade serve [--screen <png>]
 
 `shade pick` opens the loupe (--window the Pick editor, --mini the mini picker) and
-`shade snap` takes a screenshot (--open opens a file; no option opens the Snap window), in
-the running Shade, or starts one. `shade serve` is a headless primary for tests.
+`shade snap` takes a screenshot (--open opens a file; no option opens the Snap window), and
+`shade ruler` shows the ruler (in its saved orientation unless one is given), in the running
+Shade, or starts one. `shade serve` is a headless primary for tests.
 Every command prints one JSON envelope per line: {\"ok\": true, \"result\": ...} or
 {\"ok\": false, \"error\": {\"code\", \"message\", \"suggestions\"?}}.
 `shade mcp` serves the commands as MCP tools over stdin and stdout until stdin closes.
@@ -61,7 +63,7 @@ pub enum Action {
         /// A PNG to use as the fixture screen.
         screen: Option<PathBuf>,
     },
-    /// A shortcut line (`pick ...`, `snap ...`): forwarded to the running Shade, or run by a new one.
+    /// A shortcut line (`pick ...`, `snap ...`, `ruler ...`): forwarded to the running Shade, or run by a new one.
     Launch {
         /// The command and the window a new primary starts with.
         launch: Launch,
@@ -129,8 +131,8 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Action, Usage>
         "mcp" => parse_mcp(rest),
         "pick" => parse_pick(rest),
         "snap" => parse_snap(rest),
+        "ruler" => parse_ruler(rest),
         "serve" => parse_screen_only("serve", rest).map(|screen| Action::Serve { screen }),
-        // The other shortcut lines (`ruler`) add arms here, as `pick` and `snap` do.
         other if other.starts_with('-') => usage(format!("unknown option '{other}'")),
         other => usage(format!("unknown command '{other}'")),
     }
@@ -344,6 +346,38 @@ fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
     };
     Ok(Action::Launch {
         launch,
+        screen: None,
+    })
+}
+
+/// `ruler` shows the ruler (`ruler.show`) in a new primary's ruler window. `--horizontal` or
+/// `--vertical` saves that orientation first; with neither the ruler keeps its saved one.
+/// The ruler needs the UI, so there is no `--screen`: a headless primary answers
+/// `unsupported`.
+fn parse_ruler(rest: Vec<OsString>) -> Result<Action, Usage> {
+    let mut orientation: Option<&str> = None;
+    for arg in rest {
+        let (name, inline) = match classify(arg)? {
+            Arg::Flag(name, inline) => (name, inline),
+            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
+        };
+        let picked = match name.as_str() {
+            "--horizontal" => "horizontal",
+            "--vertical" => "vertical",
+            _ => return usage(format!("unknown option '{name}' for ruler")),
+        };
+        switch(&name, inline)?;
+        if orientation.is_some_and(|o| o != picked) {
+            return usage("--horizontal and --vertical cannot be used together");
+        }
+        orientation = Some(picked);
+    }
+    let params = match orientation {
+        Some(o) => json!({ "orientation": o }),
+        None => json!({}),
+    };
+    Ok(Action::Launch {
+        launch: Launch::in_window(Tool::Ruler, "ruler.show", params),
         screen: None,
     })
 }
@@ -676,7 +710,7 @@ mod tests {
     #[test]
     fn unknown_args_and_subcommands_are_usage_errors() {
         assert_eq!(err(&["--bogus"]), "unknown option '--bogus'");
-        assert_eq!(err(&["ruler"]), "unknown command 'ruler'");
+        assert_eq!(err(&["bogus"]), "unknown command 'bogus'");
     }
 
     #[test]
@@ -821,6 +855,47 @@ mod tests {
         // The usage line names both forms.
         assert!(USAGE.contains("shade snap [--area | --window | --screen]"));
         assert!(USAGE.contains("shade snap --open <file>"));
+    }
+
+    #[test]
+    fn parses_ruler() {
+        let ruler = |list: &[&str]| match run(list) {
+            Action::Launch {
+                launch,
+                screen: None,
+            } => launch,
+            other => panic!("{other:?}"),
+        };
+        let shown = ruler(&["ruler"]);
+        assert_eq!(
+            shown,
+            Launch::in_window(Tool::Ruler, "ruler.show", json!({}))
+        );
+        assert_eq!(shown.opens, Some(Tool::Ruler));
+        assert_eq!(
+            ruler(&["ruler", "--vertical"]).params,
+            json!({"orientation": "vertical"})
+        );
+        assert_eq!(
+            ruler(&["ruler", "--horizontal", "--horizontal"]).params,
+            json!({"orientation": "horizontal"})
+        );
+        for (list, message) in [
+            (
+                &["ruler", "--vertical", "--horizontal"][..],
+                "cannot be used together",
+            ),
+            (&["ruler", "--vertical=yes"], "takes no value"),
+            (
+                &["ruler", "--screen", "s.png"],
+                "unknown option '--screen' for ruler",
+            ),
+            (&["ruler", "--mini"], "unknown option '--mini' for ruler"),
+            (&["ruler", "vertical"], "unexpected"),
+        ] {
+            assert!(err(list).contains(message), "{list:?}: {}", err(list));
+        }
+        assert!(USAGE.contains("shade ruler [--horizontal | --vertical]"));
     }
 
     #[test]
