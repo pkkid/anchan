@@ -384,9 +384,10 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
             } if !typing => {
                 let Some(k) = key_of(key) else { continue };
                 // The text tool takes characters from the text events, shifted, composed and
-                // with punctuation; only its Ctrl shortcuts come from the keys.
+                // with punctuation; only its Ctrl shortcuts come from the keys (Ctrl+Alt is
+                // AltGr on some layouts, which types text).
                 if matches!(k, Key::Char(_))
-                    && !(modifiers.ctrl || modifiers.mac_cmd)
+                    && !((modifiers.ctrl || modifiers.mac_cmd) && !modifiers.alt)
                     && active_tool(cx) == ToolId::Text
                 {
                     continue;

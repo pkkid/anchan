@@ -419,13 +419,23 @@ fn typing_with_the_text_tool_adds_shifted_text_and_draws_the_caret() {
                 modifiers: Modifiers::NONE,
             },
             Event::Text("a".into()),
+            // AltGr arrives as Ctrl+Alt with the character it composes.
+            Event::Key {
+                key: Key::Q,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::CTRL | Modifiers::ALT,
+            },
+            Event::Text("@".into()),
         ],
     );
     assert_eq!(
         annotations(&app)[0]["shape"]["text"],
-        "Hi v!a",
+        "Hi v!a@",
         "inserted once"
     );
+    ui.press_key(Modifiers::NONE, Key::Backspace).unwrap();
     ui.press_key(Modifiers::NONE, Key::Backspace).unwrap();
 
     // Shift+Left twice selects "v!"; the stage tints it and draws the caret before it.
