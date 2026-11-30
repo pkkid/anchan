@@ -399,7 +399,7 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     let edit = [OsdButton {
         id: osd_id::DELETE,
         icon: "✕",
-        label: "Delete",
+        label: "Delete selection",
         active: false,
     }];
     let crop = [
