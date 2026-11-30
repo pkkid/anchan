@@ -10,11 +10,11 @@
 //!
 //! The read helpers here ([`list`], [`get`]) are shared with the palettes library.
 
-use egui::{Align, Layout, Rect, RichText, Stroke, Ui, UiBuilder, Vec2, pos2};
+use egui::{Align, Layout, Rect, RichText, ScrollArea, Stroke, Ui, UiBuilder, Vec2, pos2};
 use serde_json::{Value, json};
 use shade_core::Color;
 use shade_engine::Tool;
-use shade_ui_kit::widgets::swatch::{Swatch, SwatchItem, SwatchShape, SwatchStrip};
+use shade_ui_kit::widgets::swatch::{RING_OUTSET, Swatch, SwatchItem, SwatchShape, SwatchStrip};
 use shade_ui_kit::widgets::{Button, Dropdown, Icon};
 
 use crate::dispatch::{Cx, Run};
@@ -26,6 +26,8 @@ const SWATCH: f32 = 26.0;
 const RECENT: f32 = 22.0;
 /// How many recent picks the tray shows, newest first.
 const RECENT_KEPT: usize = 6;
+/// Room for the separator and the "Recent" caption, with their gaps.
+const RECENT_LABEL_WIDTH: f32 = 80.0;
 
 /// One palette in `palette.list`.
 #[derive(Debug, Clone, PartialEq)]
@@ -218,6 +220,19 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, compact: bool, tool: Tool) {
 fn swatches(ui: &mut Ui, cx: &mut Cx, tool: Tool, palettes: &[Summary], active: Option<&str>) {
     let t = cx.tokens;
     ui.spacing_mut().item_spacing.x = 2.0 * t.spacing.grid;
+    // The recent picks, newest first.
+    let recent = palettes
+        .iter()
+        .find(|p| p.auto)
+        .and_then(|p| get(cx, &p.name.clone()))
+        .map(|p| p.colors)
+        .unwrap_or_default();
+    let shown = recent.len().min(RECENT_KEPT);
+    let recent_width = if shown == 0 {
+        0.0
+    } else {
+        RECENT_LABEL_WIDTH + shown as f32 * (RECENT + 2.0 * RING_OUTSET)
+    };
     let current = current_hex(cx);
     let data = active.and_then(|name| get(cx, name));
     if let Some(data) = &data {
@@ -233,11 +248,18 @@ fn swatches(ui: &mut Ui, cx: &mut Cx, tool: Tool, palettes: &[Summary], active: 
             .colors
             .iter()
             .position(|c| Some(&c.hex) == current.as_ref());
-        let out = SwatchStrip::new(&t, &items)
-            .size(SWATCH)
-            .selected(selected)
-            .id_salt("shade-tray-palette")
-            .show(ui);
+        // A long palette scrolls; Recent keeps its room.
+        let out = ScrollArea::horizontal()
+            .id_salt("shade-tray-palette-scroll")
+            .max_width((ui.available_width() - recent_width).max(0.0))
+            .show(ui, |ui| {
+                SwatchStrip::new(&t, &items)
+                    .size(SWATCH)
+                    .selected(selected)
+                    .id_salt("shade-tray-palette")
+                    .show(ui)
+            })
+            .inner;
         if let Some(i) = out.clicked
             && let Some(color) = data.colors.get(i)
         {
@@ -249,13 +271,6 @@ fn swatches(ui: &mut Ui, cx: &mut Cx, tool: Tool, palettes: &[Summary], active: 
         }
     }
 
-    // The recent picks, newest first.
-    let recent = palettes
-        .iter()
-        .find(|p| p.auto)
-        .and_then(|p| get(cx, &p.name.clone()))
-        .map(|p| p.colors)
-        .unwrap_or_default();
     if !recent.is_empty() {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 24.0), egui::Sense::hover());
         ui.painter().vline(

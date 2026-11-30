@@ -367,6 +367,10 @@ fn palette_row(ui: &mut Ui, cx: &mut Cx, state: &mut LibraryState, p: &Summary) 
     if !p.auto {
         context(&t, &response, |menu| {
             if menu.item("Rename…", None).clicked() {
+                // The name is edited in the header, which shows the active palette.
+                if !p.active {
+                    let _ = cx.run("palette.activate", json!({ "name": p.name }));
+                }
                 start_rename(state, &p.name);
             }
             if menu.item("Delete…", None).clicked() {

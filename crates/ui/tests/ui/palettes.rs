@@ -223,6 +223,27 @@ fn plus_adds_the_current_color_and_undo_in_the_toast_takes_it_back() {
 }
 
 #[test]
+fn a_later_palette_change_takes_undo_off_an_earlier_toast() {
+    let app = app(Scheme::Dark, Tool::Pick);
+    seed(&app);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    ui.click("Add current color").unwrap();
+    // Another palette change through the dispatcher (the toast now covers "+").
+    run(&app, "palette.color.add", json!({ "color": "#ABCDEF" }));
+    let toast = app
+        .borrow()
+        .dispatcher()
+        .toasts()
+        .current()
+        .cloned()
+        .unwrap();
+    assert!(
+        !toast.undo,
+        "the first toast's Undo would reverse the second add: {toast:?}"
+    );
+}
+
+#[test]
 fn plus_without_a_palette_creates_one() {
     let app = app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
@@ -460,6 +481,34 @@ fn the_list_searches_activates_and_creates() {
         Some(json!({ "name": "New palette", "to": "New palette 2" }))
     ));
     assert!(names(&app).contains(&"New palette 2".to_string()));
+}
+
+#[test]
+fn rename_from_the_list_opens_the_entry_for_that_palette() {
+    let app = app(Scheme::Dark, Tool::Pick);
+    seed(&app);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    library(&mut ui);
+    let row = ui.get("Palette GNOME").unwrap().rect().center();
+    ui.harness().hover_at(row);
+    for pressed in [true, false] {
+        ui.harness().event(Event::PointerButton {
+            pos: row,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    ui.run().unwrap();
+    ui.click("Rename…").unwrap();
+    assert!(ui.has("Palette name"), "the rename entry shows");
+    ui.type_text("Palette name", " 2").unwrap();
+    ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
+    assert!(sent(
+        &app,
+        "palette.rename",
+        Some(json!({ "name": "GNOME", "to": "GNOME 2" }))
+    ));
 }
 
 #[test]

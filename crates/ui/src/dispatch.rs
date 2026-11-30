@@ -75,8 +75,8 @@ pub struct Dispatcher {
     finished: HashMap<Ticket, Result<Value, CmdError>>,
     finished_order: VecDeque<Ticket>,
     sent: VecDeque<(String, Value)>,
-    /// The undo command of each toast that shows an Undo button, by toast id.
-    undo_toasts: HashMap<u64, String>,
+    /// The undo command and title of each toast that shows an Undo button, by toast id.
+    undo_toasts: HashMap<u64, (String, String)>,
     /// Undo commands clicked in a toast, run by the next [`Dispatcher::pump`].
     pending_undo: VecDeque<String>,
 }
@@ -124,6 +124,13 @@ impl Dispatcher {
                 shown: false,
             });
             return Run::Started(ticket);
+        }
+        if session
+            .registry()
+            .get(id)
+            .is_some_and(|s| s.effect != Effect::Query)
+        {
+            self.expire_undo(id);
         }
         match session.execute(id, params) {
             Ok(v) => Run::Done(v),
@@ -202,8 +209,31 @@ impl Dispatcher {
     pub fn toast_undo(&mut self, message: impl Into<String>, undo: &str) {
         let id = self.next_toast;
         self.next_toast += 1;
-        self.undo_toasts.insert(id, undo.to_string());
+        let message = message.into();
+        self.undo_toasts
+            .insert(id, (undo.to_string(), message.clone()));
         self.toasts.push(Toast::new(id, message).with_undo());
+    }
+
+    /// Takes the Undo button off toasts whose undo command shares `id`'s group (`palette.` for
+    /// `palette.undo`): another change in that group, an undo included, means the toast's
+    /// action is no longer the one its undo would reverse.
+    fn expire_undo(&mut self, id: &str) {
+        let group = |cmd: &str| cmd.split_once('.').map(|(g, _)| g.to_string());
+        let Some(changed) = group(id) else {
+            return;
+        };
+        let stale: Vec<u64> = self
+            .undo_toasts
+            .iter()
+            .filter(|(_, (undo, _))| group(undo).as_ref() == Some(&changed))
+            .map(|(toast, _)| *toast)
+            .collect();
+        for toast in stale {
+            if let Some((_, title)) = self.undo_toasts.remove(&toast) {
+                self.toasts.push(Toast::new(toast, title));
+            }
+        }
     }
 
     /// The toast queue.
@@ -217,7 +247,7 @@ impl Dispatcher {
         let event = self.toasts.show(tokens, ui);
         match event {
             Some(ToastEvent::Undo(id)) => {
-                if let Some(undo) = self.undo_toasts.remove(&id) {
+                if let Some((undo, _)) = self.undo_toasts.remove(&id) {
                     self.pending_undo.push_back(undo);
                 }
             }
