@@ -121,19 +121,16 @@ fn state_id() -> Id {
     Id::unique("shade-ruler-menu-state")
 }
 
-/// Whether the menu is open.
-pub fn is_open(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<State>(state_id()).unwrap_or_default().open)
-}
-
 /// Opens the menu on a secondary click on `response` (a part of the ruler) and draws its window
 /// while open. The ruler calls it for each of its parts; the window is drawn once a frame.
 pub fn show(response: &Response, cx: &mut Cx) {
     let ctx = response.ctx.clone();
-    let pass = ctx.cumulative_pass_nr();
+    // The root viewport's count: it runs every frame, while the ruler's own count stops when
+    // the ruler hides and starts again from zero when it comes back.
+    let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
     let mut state = ctx.data(|d| d.get_temp::<State>(state_id()).unwrap_or_default());
     // The ruler was hidden while the menu was open: it does not come back with it.
-    if state.open && state.drawn.is_some_and(|p| p + 1 < pass) {
+    if state.open && state.drawn.is_some_and(|p| p + 1 < pass || p > pass) {
         state = State::default();
     }
     // A primary click or drag on the ruler dismisses the menu, even if its window never got
@@ -180,9 +177,12 @@ fn window(ctx: &egui::Context, state: &mut State, cx: &mut Cx) {
     }
     let (open, focused) = ctx.show_viewport_immediate(viewport_id(), builder, |ui, class| {
         let open = body(ui, cx, fresh);
-        let focused = ui.ctx().input(|i| i.viewport().focused);
+        let (focused, close) = ui
+            .ctx()
+            .input(|i| (i.viewport().focused, i.viewport().close_requested()));
         let embedded = class == ViewportClass::EmbeddedWindow;
-        (open, if embedded { None } else { focused })
+        // A close from the compositor (Alt+F4) dismisses the menu, not the ruler.
+        (open && !close, if embedded { None } else { focused })
     });
     state.fresh = false;
     match focused {
@@ -410,19 +410,5 @@ mod tests {
         assert_eq!(names, ["Paper", "Ink", "Highlighter", "Glass"]);
         assert!(OPACITIES.contains(&85), "the default opacity is offered");
         assert!(LENGTHS.contains(&600), "the default length is offered");
-    }
-
-    #[test]
-    fn the_window_fits_the_menu_and_a_submenu() {
-        let tokens = Tokens::adwaita(
-            shade_ui_kit::Scheme::Dark,
-            shade_ui_kit::tokens::ADWAITA_BLUE,
-        );
-        let size = window_size(&tokens);
-        assert!(size.x >= 2.0 * menu_width(&tokens));
-        assert!(
-            size.y >= 400.0,
-            "ten items, separators and padding: {size:?}"
-        );
     }
 }

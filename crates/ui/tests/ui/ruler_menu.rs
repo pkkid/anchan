@@ -294,3 +294,17 @@ fn a_click_on_the_ruler_dismisses_the_menu() {
     assert!(!ui.has(menu::KEEP_ON_TOP), "the menu closed");
     assert!(app.borrow().is_open(Window::Ruler), "the ruler stays");
 }
+
+#[test]
+fn a_menu_open_when_the_ruler_hides_does_not_come_back_with_it() {
+    let (app, mut ui) = open_menu();
+    let hide = app.borrow_mut().run("ruler.hide", json!({}));
+    assert!(matches!(hide, shade_ui::Run::Done(_)), "{hide:?}");
+    ui.run().unwrap();
+    assert!(!ui.has(menu::KEEP_ON_TOP));
+    let show = app.borrow_mut().run("ruler.show", json!({}));
+    assert!(matches!(show, shade_ui::Run::Done(_)), "{show:?}");
+    ui.run().unwrap();
+    assert!(app.borrow().is_open(Window::Ruler));
+    assert!(!ui.has(menu::KEEP_ON_TOP), "the menu stays closed");
+}
