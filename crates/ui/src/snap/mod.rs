@@ -277,6 +277,15 @@ impl Screen for SnapScreen {
         close::show(ui, cx, &mut self.close);
     }
 
+    /// Per `snap.close_behaviour`: closes, copies first, or asks "Keep this screenshot?".
+    fn close_requested(&mut self, cx: &mut Cx) -> bool {
+        close::request(cx, &mut self.close, &self.export)
+    }
+
+    fn take_close(&mut self) -> bool {
+        close::take_done(&mut self.close)
+    }
+
     fn tabs(&self) -> &'static [&'static str] {
         if self.editing { TABS } else { &[] }
     }
