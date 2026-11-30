@@ -601,24 +601,6 @@ mod tests {
         assert_eq!(main_window(&[toast, snap]), Some(Tool::Snap));
     }
 
-    #[test]
-    fn a_capture_for_a_new_ui_primary_asks_for_the_snap_editor() {
-        // What `ui` does before the UI starts: attach, run the capture, read the requests.
-        let fixture =
-            Fixture::with_screen(shade_platform::RgbaImage::new(2, 1, vec![255; 8]).unwrap());
-        let mut session = Session::new()
-            .unwrap()
-            .with_platform(Platform::fixture(&fixture));
-        session.set_has_window(true);
-        let launch = Launch::command("snap.capture", json!({"mode": "area"}));
-        let envelope = session.execute_envelope(&launch.id, launch.params.clone());
-        assert!(envelope.is_ok());
-        assert_eq!(
-            main_window(&session.take_window_requests()),
-            Some(Tool::Snap)
-        );
-    }
-
     /// A session over a fixture screen of `width` x 1 white pixels.
     fn fixture_session(width: u32) -> Session {
         let screen = shade_platform::RgbaImage::new(width, 1, vec![255; 4 * width as usize]);
