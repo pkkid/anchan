@@ -232,7 +232,7 @@ fn the_menu_close_item_hides_the_ruler() {
 }
 
 #[test]
-fn double_click_opens_the_settings_stub() {
+fn double_click_opens_the_settings_dialog() {
     let (app, mut ui) = ruler_app();
     let at = center(&ui, BODY_LABEL);
     frames(&mut ui, vec![Event::PointerMoved(at)]);
@@ -243,5 +243,7 @@ fn double_click_opens_the_settings_stub() {
         events.push(button(at, PointerButton::Primary, pressed));
     }
     ui.step();
-    assert_eq!(toast_title(&app).as_deref(), Some(settings::NOT_YET));
+    ui.run().unwrap();
+    assert!(ui.has(settings::PRESETS), "the dialog is open");
+    assert_eq!(toast_title(&app), None, "and no toast");
 }

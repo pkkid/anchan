@@ -267,7 +267,7 @@ pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
 
     let parts = [&body, &start, &end];
     let pointer = parts.iter().find_map(|r| r.hover_pos());
-    let style = draw::Style::read(cx.session(), &cx.tokens);
+    let style = settings::preview(ui.ctx(), draw::Style::read(cx.session(), &cx.tokens));
     draw::paint(ui.painter(), rect, &style, pointer, &cx.tokens);
 
     let any = |f: fn(&Response) -> bool| parts.into_iter().any(f);
@@ -280,6 +280,7 @@ pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
     for response in parts {
         menu::show(response, cx);
     }
+    settings::window(ui, cx);
 }
 
 /// Saves a compositor resize to `ruler.length`, or resizes the window to the settings.

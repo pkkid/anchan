@@ -47,3 +47,6 @@ mod snap_frame;
 
 #[path = "ui/snap_output.rs"]
 mod snap_output;
+
+#[path = "ui/ruler_settings.rs"]
+mod ruler_settings;

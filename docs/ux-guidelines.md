@@ -228,8 +228,15 @@ mockups:
 - The readout uses the accent color.
 - The right-click menu has orientation radios, Background / Opacity / Length submenus, Keep on
   Top…, Lock Position, Show Cursor Readout, Settings… and Close.
+- The settings dialog (double-click, Settings… or the Background "+") is a preferences dialog
+  in its own window: the four presets as cards with a small ruler in each style, then
+  Appearance (background and tick colors offering the preset and active palette colors,
+  background opacity, thickness, font size) and Ruler (orientation, length, lock, cursor
+  readout). Every change previews on the ruler and saves at once; an opacity drag saves once,
+  when it ends.
 - On GNOME, explain platform limits inline: "Keep on Top…" opens GNOME's window menu, and the
-  settings dialog says so. Never fail silently.
+  settings dialog says so in a Window group (no keeping itself on top, no placing its window)
+  with a Window Menu… button. Never fail silently.
 
 ## 8. Platform notes
 
