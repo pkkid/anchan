@@ -12,7 +12,7 @@ use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::widgets::{
     AlertDialog, Appearance, Button, ButtonLayout, Card, Dropdown, Entry, HeaderBar, Icon, Row,
     Segmented, Switch, Toast, ToastEvent, Toasts, WindowButton, button, card, dialog, entry,
-    headerbar, menu, popover, segmented, switch,
+    headerbar, menu, popover, segmented, switch, toast,
 };
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
@@ -511,6 +511,72 @@ fn toasts_time_out_and_queue() {
         *events.borrow(),
         [ToastEvent::Dismissed(1), ToastEvent::Dismissed(2)]
     );
+}
+
+/// A "Copied" confirmation with a check, alone in a small window, and its events.
+type Events = Rc<RefCell<Vec<ToastEvent>>>;
+
+fn confirmation_ui(scheme: Scheme) -> Result<(TestUi<'static>, Events), TestError> {
+    let t = tokens(scheme);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&events);
+    let mut toasts = Toasts::new();
+    toasts.push(Toast::new(1, "Copied").with_icon(Icon::Check));
+    let ui = TestUi::new(t, Vec2::new(240.0, 90.0), move |ui| {
+        if let Some(e) = toasts.show(&t, ui) {
+            seen.borrow_mut().push(e);
+        }
+    })?;
+    Ok((ui, events))
+}
+
+/// How far `image` is from `other`: the largest difference of any channel.
+fn largest_difference(image: &tiny_skia::Pixmap, other: &tiny_skia::Pixmap) -> u8 {
+    image
+        .data()
+        .iter()
+        .zip(other.data())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn a_confirmation_shows_a_check_then_fades_out_smoothly() {
+    for (scheme, name) in [(Scheme::Dark, "toast-dark"), (Scheme::Light, "toast-light")] {
+        let (mut ui, _) = confirmation_ui(scheme).unwrap();
+        assert!(ui.has("Copied"));
+        let image = ui.render().unwrap();
+        assert_snapshot!(name, &image);
+    }
+
+    let (mut ui, events) = confirmation_ui(Scheme::Dark).unwrap();
+    let start = ui.harness().input().time.unwrap_or(0.0);
+    let full = ui.render().unwrap();
+    let at = |ui: &mut TestUi<'_>, t: f64| {
+        ui.harness().input_mut().time = Some(start + t);
+        ui.step();
+        ui.render().unwrap()
+    };
+    // Readable: unchanged until the fade starts, well after a glance.
+    let held = at(&mut ui, toast::DEFAULT_SECONDS - toast::FADE_SECONDS - 0.05);
+    assert!(largest_difference(&held, &full) <= 2, "still fully shown");
+    // Fading: part way between the toast and nothing.
+    let half = at(&mut ui, toast::DEFAULT_SECONDS - toast::FADE_SECONDS / 2.0);
+    assert!(largest_difference(&half, &full) > 8, "fading");
+    assert!(events.borrow().is_empty(), "not gone yet");
+    // Gone at the end.
+    at(&mut ui, toast::DEFAULT_SECONDS + 0.5);
+    ui.step();
+    assert_eq!(*events.borrow(), [ToastEvent::Dismissed(1)]);
+    assert!(!ui.has("Copied"));
+
+    // The fade eases: full, then gently down to nothing.
+    assert_eq!(toast::fade(5.0), 1.0);
+    assert_eq!(toast::fade(toast::FADE_SECONDS), 1.0);
+    assert!((toast::fade(toast::FADE_SECONDS / 2.0) - 0.5).abs() < 1e-6);
+    assert_eq!(toast::fade(0.0), 0.0);
+    assert_eq!(toast::fade(-1.0), 0.0);
 }
 
 /// A "Discard changes?" dialog that asks for the destructive response as its default.

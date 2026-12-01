@@ -284,7 +284,8 @@ fn start_copy(cx: &mut Cx, state: &mut ExportState, as_file: bool) {
 fn copied(cx: &mut Cx, state: &mut ExportState, as_file: bool, started: Option<u64>) {
     let now = fingerprint(cx);
     state.copied = if now == started { now } else { None };
-    cx.toast(if as_file { "Copied as file" } else { "Copied" });
+    let message = if as_file { "Copied as file" } else { "Copied" };
+    cx.toast_icon(Icon::Check, message);
 }
 
 /// Runs `snap.save` and names the file it wrote.

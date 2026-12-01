@@ -15,6 +15,7 @@ use shade_ui::snap::close::HEADING;
 use shade_ui::snap::export::ARROW_LABEL;
 use shade_ui::{Run, ShadeApp, Window};
 use shade_ui_kit::testing::TestUi;
+use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::support::{App, WIDE, harness, sent};
@@ -193,6 +194,14 @@ fn copy_puts_the_image_on_the_clipboard() {
     s.click("Copy");
     assert!(sent(&s.app, "snap.copy", Some(json!({}))));
     assert_eq!(s.toast().as_deref(), Some("Copied"));
+    let icon = s
+        .app
+        .borrow()
+        .dispatcher()
+        .toasts()
+        .current()
+        .and_then(|t| t.icon);
+    assert_eq!(icon, Some(Icon::Check), "a copy confirms with a check");
 
     s.click(ARROW_LABEL);
     s.click("Copy as file");

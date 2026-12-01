@@ -10,7 +10,7 @@
 //! - [`entry`]: single-line text entries.
 //! - [`switch`]: the on/off switch.
 //! - [`menu`]: popover menus and the dropdown.
-//! - [`toast`]: toasts with an optional Undo.
+//! - [`toast`]: toasts with an optional leading icon and Undo, fading out at the end.
 //! - [`dialog`]: the alert dialog with a safe default.
 //! - [`slider`], [`swatch`], [`pill`] and [`checker`]: the color widgets.
 //! - [`prefs`]: the preferences dialog, groups and rows (switch, spin, combo, slider and color

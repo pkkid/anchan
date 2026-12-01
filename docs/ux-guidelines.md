@@ -200,6 +200,10 @@ mockups:
 - **Feedback:**
   - Toasts for completed background actions ("Copied", "Saved to Pictures/Screenshots",
     "Added to Shade Brand"), always with Undo when the action changed data.
+  - A confirmation with nothing to undo ("Copied", "Saved as default") leads with a check icon
+    in the accent color.
+  - A toast stays 5 seconds, long enough to read after the action, then fades out over its last
+    0.4 seconds. The pointer over it holds it fully shown. One shows at a time; the rest wait.
   - No toasts for things the user can see happen.
 - **Confirmation:** only for destructive or unrecoverable actions, using an Adwaita-style alert
   dialog with the safe choice as the default. Never ask "Are you sure?" for undoable edits.

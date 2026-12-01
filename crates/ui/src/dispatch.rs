@@ -21,7 +21,7 @@ use serde_json::Value;
 use shade_core::ErrorCode;
 use shade_engine::{CmdError, Effect, Needs, Session};
 use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::{Toast, ToastEvent, Toasts};
+use shade_ui_kit::widgets::{Icon, Toast, ToastEvent, Toasts};
 
 /// How many sent commands [`Dispatcher::sent`] keeps.
 const SENT_KEPT: usize = 64;
@@ -204,6 +204,13 @@ impl Dispatcher {
         self.toasts.push(Toast::new(id, message));
     }
 
+    /// Shows a confirmation as a toast led by `icon` ("Copied" with a check).
+    pub fn toast_icon(&mut self, icon: Icon, message: impl Into<String>) {
+        let id = self.next_toast;
+        self.next_toast += 1;
+        self.toasts.push(Toast::new(id, message).with_icon(icon));
+    }
+
     /// Shows a message as a toast with an Undo button that runs `undo` (with `{}`), for an
     /// action that changed data.
     pub fn toast_undo(&mut self, message: impl Into<String>, undo: &str) {
@@ -333,6 +340,18 @@ impl<'a> Cx<'a> {
     /// Shows a message as a toast.
     pub fn toast(&mut self, message: impl Into<String>) {
         self.dispatch.toast(message);
+    }
+
+    /// Shows a confirmation toast led by `icon`; see [`Dispatcher::toast_icon`].
+    pub fn toast_icon(&mut self, icon: Icon, message: impl Into<String>) {
+        self.dispatch.toast_icon(icon, message);
+    }
+
+    /// Whether `id` can run now with no params, by its spec's `enabled` check.
+    pub fn enabled(&self, id: &str) -> bool {
+        self.session.registry().get(id).is_some_and(|spec| {
+            (spec.enabled)(self.session, &Value::Object(Default::default())).is_ok()
+        })
     }
 
     /// Shows a toast with an Undo button that runs `undo`; see [`Dispatcher::toast_undo`].
