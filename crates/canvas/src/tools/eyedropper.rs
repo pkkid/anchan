@@ -117,12 +117,11 @@ impl Eyedropper {
             .map(|a| (a.id, main_color(&a.shape)))
             .collect();
         if selected.is_empty() {
-            let draws = target.is_some_and(|t| {
-                AnnotationKind::ALL
-                    .iter()
-                    .any(|k| serde_json::to_value(k).ok() == Some(Value::from(t.as_str())))
-            });
-            if let (Some(tool), true) = (target, draws) {
+            // Only a tool that draws an annotation kind has a color to set.
+            let draws = |t: ToolId| {
+                serde_json::from_value::<AnnotationKind>(Value::from(t.as_str())).is_ok()
+            };
+            if let Some(tool) = target.filter(|&t| draws(t)) {
                 let alpha = opts
                     .style
                     .as_ref()

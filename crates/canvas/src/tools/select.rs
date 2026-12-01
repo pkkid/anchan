@@ -19,8 +19,8 @@
 //! - **Esc** mid-drag puts back what the drag changed (a move back by the total, or the
 //!   original geometry), inside the drag's undo step. **Delete** is the controller's.
 //!
-//! Moves and resizes start only once the pointer passes [`DRAG_THRESHOLD_PX`], so a click
-//! never nudges anything.
+//! Moves and resizes start only once the pointer passes
+//! [`DRAG_THRESHOLD_PX`](crate::input::DRAG_THRESHOLD_PX), so a click never nudges anything.
 
 use serde_json::{Value, json};
 use shade_core::{AnnotationId, Point, Rect};
@@ -28,9 +28,9 @@ use shade_doc::Shape;
 use shade_doc::style::ArrowPath;
 
 use crate::display::{DisplayItem, DisplayList, Outline, OutlinePath, OutlineRole};
-use crate::handles::HandleId;
-use crate::hit::{self, TextMeasure, distance, extent, in_area, rect_of};
-use crate::input::{DRAG_THRESHOLD_PX, Modifiers};
+use crate::handles::{HandleId, outline_path};
+use crate::hit::{extent, in_area, rect_of, span};
+use crate::input::Modifiers;
 use crate::snapping::{ANGLE_STEP_DEGREES, clamped, drag_rect, snap_angle};
 use crate::tool::{Command, Context, Tool, ToolCx, ToolId};
 
@@ -81,50 +81,6 @@ enum State {
 pub struct Select {
     state: State,
     hover: Option<AnnotationId>,
-}
-
-/// The selected ids that are in the document, bottom to top.
-fn selected(ctx: &Context<'_>) -> Vec<AnnotationId> {
-    ctx.doc
-        .annotations()
-        .iter()
-        .filter(|a| ctx.selection.contains(&a.id))
-        .map(|a| a.id)
-        .collect()
-}
-
-/// `ids` in document order, bottom to top, without repeats or ids not in the document.
-fn in_doc_order(ctx: &Context<'_>, ids: &[AnnotationId]) -> Vec<AnnotationId> {
-    ctx.doc
-        .annotations()
-        .iter()
-        .filter(|a| ids.contains(&a.id))
-        .map(|a| a.id)
-        .collect()
-}
-
-/// The box from `a` to `b`.
-fn span(a: Point, b: Point) -> Rect {
-    rect_of(
-        a.x().min(b.x()),
-        a.y().min(b.y()),
-        (a.x() - b.x()).abs(),
-        (a.y() - b.y()).abs(),
-    )
-}
-
-/// The outline drawn around `shape` (its path for lines and arrows, else its box).
-fn outline_path(shape: &Shape, measure: &dyn TextMeasure) -> OutlinePath {
-    match shape {
-        Shape::Line { start, end, .. } => OutlinePath::Polyline(vec![*start, *end]),
-        Shape::Arrow {
-            start,
-            end,
-            control,
-            style,
-        } => OutlinePath::Polyline(hit::arrow_path(*start, *end, *control, style.path)),
-        shape => OutlinePath::Rect(hit::bounds(shape, measure)),
-    }
 }
 
 /// `r` resized by dragging `handle` to `p`: corners against the opposite corner (Shift
@@ -280,7 +236,7 @@ fn geometry_of(shape: &Shape) -> Option<Value> {
 
 impl Select {
     fn step(&mut self, cx: &mut ToolCx<'_, '_>, p: Point, mods: Modifiers) {
-        let threshold = cx.ctx.view.doc_len(DRAG_THRESHOLD_PX);
+        let ctx = cx.ctx;
         match &mut self.state {
             State::Idle => {}
             State::Move {
@@ -291,7 +247,7 @@ impl Select {
                 clicked,
                 ..
             } => {
-                if !*moved && distance(*start, p) <= threshold {
+                if !*moved && !ctx.is_drag(*start, p) {
                     return;
                 }
                 *moved = true;
@@ -313,7 +269,7 @@ impl Select {
                 original,
                 last,
             } => {
-                if last.is_none() && distance(*start, p) <= threshold {
+                if last.is_none() && !ctx.is_drag(*start, p) {
                     return;
                 }
                 let p = clamped(p.x() + grab.0, p.y() + grab.1);
@@ -337,7 +293,7 @@ impl Select {
                 ..
             } => {
                 *current = p;
-                if distance(*start, p) > threshold {
+                if ctx.is_drag(*start, p) {
                     *moved = true;
                 }
             }
@@ -368,7 +324,7 @@ impl Tool for Select {
             };
             return;
         }
-        let current = selected(ctx);
+        let current = ctx.selected();
         match ctx.hit(p) {
             Some(hit) if mods.ctrl => {
                 let mut ids = current;
@@ -377,7 +333,7 @@ impl Tool for Select {
                 } else {
                     ids.push(hit.id);
                 }
-                cx.emit(Command::select(&in_doc_order(ctx, &ids)));
+                cx.emit(Command::select(&ctx.in_doc_order(&ids)));
             }
             Some(hit) => {
                 let was = current.contains(&hit.id);
@@ -433,7 +389,7 @@ impl Tool for Select {
                     if add {
                         ids.extend(base.iter().copied());
                     }
-                    in_doc_order(cx.ctx, &ids)
+                    cx.ctx.in_doc_order(&ids)
                 } else if add {
                     base.clone()
                 } else {

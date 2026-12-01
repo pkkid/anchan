@@ -16,8 +16,9 @@
 use shade_core::{AnnotationId, Point, Rect};
 use shade_doc::{Annotation, Document, Shape};
 
-use crate::display::HandleItem;
-use crate::hit::{TextMeasure, arrow_control, distance, extent};
+use crate::display::{DisplayItem, DisplayList, HandleItem, Outline, OutlinePath, OutlineRole};
+use crate::hit::{TextMeasure, arrow_control, arrow_path, bounds, distance, extent};
+use crate::input::View;
 use crate::snapping::clamped;
 
 /// A handle's diameter, in screen pixels.
@@ -184,8 +185,8 @@ fn single<'a>(doc: &'a Document, selected: &[AnnotationId]) -> Option<&'a Annota
     }
 }
 
-/// The reach of a handle in document pixels at `zoom`.
-pub fn reach(view: crate::input::View) -> f64 {
+/// The reach of a handle in document pixels at `view`'s zoom.
+pub fn reach(view: View) -> f64 {
     view.doc_len(HANDLE_SIZE_PX / 2.0 + HANDLE_SLOP_PX)
 }
 
@@ -196,27 +197,15 @@ pub fn selection_display(
     doc: &Document,
     selected: &[AnnotationId],
     measure: &dyn TextMeasure,
-    out: &mut crate::display::DisplayList,
+    out: &mut DisplayList,
 ) {
-    use crate::display::{DisplayItem, Outline, OutlinePath, OutlineRole};
-    let picked: Vec<&Annotation> = doc
+    for a in doc
         .annotations()
         .iter()
         .filter(|a| selected.contains(&a.id))
-        .collect();
-    for a in &picked {
-        let path = match &a.shape {
-            Shape::Line { start, end, .. } => OutlinePath::Polyline(vec![*start, *end]),
-            Shape::Arrow {
-                start,
-                end,
-                control,
-                style,
-            } => OutlinePath::Polyline(crate::hit::arrow_path(*start, *end, *control, style.path)),
-            shape => OutlinePath::Rect(crate::hit::bounds(shape, measure)),
-        };
+    {
         out.push(DisplayItem::Outline(Outline {
-            path,
+            path: outline_path(&a.shape, measure),
             role: OutlineRole::Selection,
             id: Some(a.id),
         }));
@@ -225,5 +214,20 @@ pub fn selection_display(
         for h in handles_of(only) {
             out.push(DisplayItem::Handle(h));
         }
+    }
+}
+
+/// The outline drawn around `shape` when it is selected or hovered: its path for lines and
+/// arrows, else its box.
+pub(crate) fn outline_path(shape: &Shape, measure: &dyn TextMeasure) -> OutlinePath {
+    match shape {
+        Shape::Line { start, end, .. } => OutlinePath::Polyline(vec![*start, *end]),
+        Shape::Arrow {
+            start,
+            end,
+            control,
+            style,
+        } => OutlinePath::Polyline(arrow_path(*start, *end, *control, style.path)),
+        shape => OutlinePath::Rect(bounds(shape, measure)),
     }
 }

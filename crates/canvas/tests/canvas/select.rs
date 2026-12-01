@@ -684,7 +684,7 @@ fn resizing_works_at_any_zoom_and_keeps_the_grab_offset() {
     // At 2x the handle reach is 3.5 document px. Grabbed 3 px right of its center, the
     // handle stays 3 px left of the pointer.
     let mut rig = Rig::with(&[1]);
-    rig.view = View::new(2.0, 0.0, 0.0);
+    rig.view = View::new(2.0);
     rig.down(153.0, 150.0, NONE);
     assert_eq!(
         rig.mv(160.0, 150.0, NONE),
@@ -696,7 +696,7 @@ fn resizing_works_at_any_zoom_and_keeps_the_grab_offset() {
     );
     // At 1/4, 3 screen px is 12 document px, so a 10 px move is still a click.
     let mut rig = Rig::new();
-    rig.view = View::new(0.25, 0.0, 0.0);
+    rig.view = View::new(0.25);
     rig.down(120.0, 120.0, NONE);
     assert!(rig.mv(130.0, 120.0, NONE).is_empty());
 }
@@ -725,7 +725,7 @@ fn thin_line() -> Shape {
 fn a_click_5_screen_px_from_a_thin_line_selects_it_at_any_zoom() {
     for zoom in [0.5, 1.0, 2.0] {
         let mut rig = Rig::on(vec![thin_line()]);
-        rig.view = View::new(zoom, 0.0, 0.0);
+        rig.view = View::new(zoom);
         let off = 5.0 / zoom;
         // Hover uses the same reach.
         rig.mv(50.0, 150.0 - off, NONE);

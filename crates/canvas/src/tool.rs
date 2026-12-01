@@ -12,11 +12,10 @@ use serde_json::{Map, Value, json};
 use shade_core::{AnnotationId, Point, Rect};
 use shade_doc::Document;
 
-use crate::display::DisplayList;
-use crate::display::HandleItem;
+use crate::display::{DisplayList, HandleItem};
 use crate::handles;
 use crate::hit::{self, Estimate, Hit, TextMeasure};
-use crate::input::{HIT_SLOP_PX, Key, Modifiers, View};
+use crate::input::{DRAG_THRESHOLD_PX, HIT_SLOP_PX, Key, Modifiers, View};
 use crate::snapping::EDGE_SNAP_PX;
 
 /// The Snap tools, in toolbar order, as named in `snap.tool.set`.
@@ -166,7 +165,7 @@ pub struct Context<'a> {
     pub selection: &'a [AnnotationId],
     /// The active tool (from `snap.tool.set`).
     pub tool: ToolId,
-    /// The view transform.
+    /// The view zoom.
     pub view: View,
     /// Text box measurement; [`Estimate`] when the UI has no fonts.
     pub measure: &'a dyn TextMeasure,
@@ -211,6 +210,12 @@ impl<'a> Context<'a> {
         self.view.doc_len(EDGE_SNAP_PX)
     }
 
+    /// True when a press at `from` has moved far enough to `to` to count as a drag
+    /// ([`DRAG_THRESHOLD_PX`] screen pixels).
+    pub fn is_drag(&self, from: Point, to: Point) -> bool {
+        hit::distance(from, to) > self.view.doc_len(DRAG_THRESHOLD_PX)
+    }
+
     /// The source image's bounds in document pixels.
     pub fn image_bounds(&self) -> Rect {
         let img = self.doc.source().image();
@@ -230,6 +235,21 @@ impl<'a> Context<'a> {
     /// True when `id` is selected.
     pub fn is_selected(&self, id: AnnotationId) -> bool {
         self.selection.contains(&id)
+    }
+
+    /// The selected ids that are in the document, bottom to top.
+    pub fn selected(&self) -> Vec<AnnotationId> {
+        self.in_doc_order(self.selection)
+    }
+
+    /// `ids` in document order, bottom to top, without repeats or ids not in the document.
+    pub fn in_doc_order(&self, ids: &[AnnotationId]) -> Vec<AnnotationId> {
+        self.doc
+            .annotations()
+            .iter()
+            .filter(|a| ids.contains(&a.id))
+            .map(|a| a.id)
+            .collect()
     }
 }
 
@@ -353,7 +373,8 @@ pub trait Tool {
     }
 }
 
-/// A tool that does nothing: the stand-in for tools not yet built.
+/// A tool that does nothing: what [`Controller::default`](crate::Controller) builds for every
+/// id, and what [`tools::factory`](crate::tools::factory) falls back to.
 #[derive(Debug, Clone, Copy)]
 pub struct Idle(pub ToolId);
 

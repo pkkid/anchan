@@ -14,10 +14,9 @@
 //! | rect, oval | corner to corner | square or circle | from the center |
 //!
 //! A click with the pen or highlighter leaves a dot; a click with the others (a drag shorter
-//! than [`DRAG_THRESHOLD_PX`]) adds nothing. The wheel changes the tool's width
-//! ([`wheel_width`]) through `snap.tool.style.set`.
+//! than [`DRAG_THRESHOLD_PX`](crate::input::DRAG_THRESHOLD_PX)) adds nothing. The wheel
+//! changes the tool's width ([`wheel_width`]) through `snap.tool.style.set`.
 
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use shade_core::Point;
 use shade_doc::annotation::MAX_POINTS;
@@ -25,10 +24,10 @@ use shade_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWid
 use shade_doc::{Points, Shape};
 
 use crate::display::{DisplayItem, DisplayList};
-use crate::hit::distance;
-use crate::input::{DRAG_THRESHOLD_PX, Modifiers};
+use crate::input::Modifiers;
 use crate::snapping::{ANGLE_STEP_DEGREES, drag_rect, snap_angle};
 use crate::tool::{Command, Context, Tool, ToolCx, ToolId};
+use crate::tools::{parse_style, wheel_step, wheel_style};
 
 /// How much one wheel step scales the width.
 pub const WHEEL_FACTOR: f64 = 1.15;
@@ -102,18 +101,14 @@ impl Style {
     /// The style for `kind`: the context's, when it parses as that kind's style, else the
     /// built-in one.
     fn of(kind: DrawKind, ctx: &Context<'_>) -> Style {
-        fn parse<T: DeserializeOwned>(v: Option<&Value>) -> Option<T> {
-            v.and_then(|v| serde_json::from_value(v.clone()).ok())
-        }
-        let v = ctx.style;
         match kind {
-            DrawKind::Pen => Style::Stroke(parse(v).unwrap_or_else(StrokeStyle::pen)),
+            DrawKind::Pen => Style::Stroke(parse_style(ctx).unwrap_or_else(StrokeStyle::pen)),
             DrawKind::Highlighter => {
-                Style::Stroke(parse(v).unwrap_or_else(StrokeStyle::highlighter))
+                Style::Stroke(parse_style(ctx).unwrap_or_else(StrokeStyle::highlighter))
             }
-            DrawKind::Line => Style::Line(parse(v).unwrap_or_default()),
-            DrawKind::Arrow => Style::Arrow(parse(v).unwrap_or_default()),
-            DrawKind::Rect | DrawKind::Oval => Style::Shape(parse(v).unwrap_or_default()),
+            DrawKind::Line => Style::Line(parse_style(ctx).unwrap_or_default()),
+            DrawKind::Arrow => Style::Arrow(parse_style(ctx).unwrap_or_default()),
+            DrawKind::Rect | DrawKind::Oval => Style::Shape(parse_style(ctx).unwrap_or_default()),
         }
     }
 
@@ -131,17 +126,13 @@ impl Style {
 /// step (positive `dy` grows it), rounded to half pixels, at least half a pixel of change,
 /// and kept within [`StrokeWidth`]'s range.
 pub fn wheel_width(width: f64, dy: f64) -> f64 {
-    let scaled = ((width * WHEEL_FACTOR.powf(dy)) * 2.0).round() / 2.0;
-    let w = if scaled == width {
-        width + 0.5 * dy.signum()
-    } else {
-        scaled
-    };
-    if w.is_nan() {
-        return width;
-    }
-    w.clamp(StrokeWidth::MIN, StrokeWidth::MAX)
+    wheel_step(width, dy, WIDTH_UNIT, WIDTH_RANGE)
 }
+
+/// Widths step in half pixels.
+const WIDTH_UNIT: f64 = 0.5;
+
+const WIDTH_RANGE: (f64, f64) = (StrokeWidth::MIN, StrokeWidth::MAX);
 
 /// A drag in progress.
 #[derive(Debug, Clone)]
@@ -180,7 +171,7 @@ impl Draw {
         let Some(s) = self.stroke.as_mut() else {
             return;
         };
-        if distance(s.anchor, p) > ctx.view.doc_len(DRAG_THRESHOLD_PX) {
+        if ctx.is_drag(s.anchor, p) {
             s.moved = true;
         }
         s.current = p;
@@ -312,18 +303,9 @@ impl Tool for Draw {
     }
 
     fn wheel(&mut self, cx: &mut ToolCx<'_, '_>, _: Point, _: f64, dy: f64, _: Modifiers) -> bool {
-        if dy == 0.0 {
-            return false;
-        }
         let width = Style::of(self.kind, cx.ctx).width();
-        let next = wheel_width(width, dy);
-        if next != width {
-            cx.emit(Command::new(
-                "snap.tool.style.set",
-                json!({ "tool": self.kind.name(), "style": { "width": next } }),
-            ));
-        }
-        true
+        let tool = self.kind.tool();
+        wheel_style(cx, tool, "width", width, dy, WIDTH_UNIT, WIDTH_RANGE)
     }
 
     fn display(&self, ctx: &Context<'_>, out: &mut DisplayList) {

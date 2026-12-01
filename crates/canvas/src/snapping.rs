@@ -68,12 +68,7 @@ pub fn drag_rect(anchor: Point, to: Point, square: bool, centered: bool) -> Rect
     } else {
         anchor
     };
-    crate::hit::rect_of(
-        from.x().min(to.x()),
-        from.y().min(to.y()),
-        (from.x() - to.x()).abs(),
-        (from.y() - to.y()).abs(),
-    )
+    crate::hit::span(from, to)
 }
 
 /// Snaps `p` to the edges and center lines of `image` when within `distance` document pixels,
@@ -96,10 +91,8 @@ pub fn snap_point_to_edges(p: Point, image: Rect, distance: f64) -> (Point, Vec<
 /// `distance`. Returns `(dx, dy)` and the guides.
 pub fn snap_rect_to_edges(r: Rect, image: Rect, distance: f64) -> (f64, f64, Vec<Guide>) {
     let mut guides = Vec::new();
-    let xs = [r.x(), r.x() + r.width() / 2.0, r.right()];
-    let ys = [r.y(), r.y() + r.height() / 2.0, r.bottom()];
-    let dx = best_offset(&xs, &x_lines(image), distance);
-    let dy = best_offset(&ys, &y_lines(image), distance);
+    let dx = best_offset(&x_lines(r), &x_lines(image), distance);
+    let dy = best_offset(&y_lines(r), &y_lines(image), distance);
     if let Some((line, _)) = dx {
         guides.push(vertical(line, image));
     }
@@ -121,8 +114,8 @@ fn y_lines(r: Rect) -> [f64; 3] {
     [r.y(), r.y() + r.height() / 2.0, r.bottom()]
 }
 
-/// The nearest line to `v` within `distance`.
-fn snap_axis(v: f64, lines: &[f64], distance: f64) -> Option<f64> {
+/// The nearest line to `v` within `distance`; the first of equally near ones.
+pub(crate) fn snap_axis(v: f64, lines: &[f64], distance: f64) -> Option<f64> {
     best_offset(&[v], lines, distance).map(|(line, _)| line)
 }
 
@@ -144,18 +137,20 @@ fn best_offset(values: &[f64], lines: &[f64], distance: f64) -> Option<(f64, f64
     best
 }
 
-fn vertical(x: f64, image: Rect) -> Guide {
+/// A snap guide down `area` at `x`.
+pub(crate) fn vertical(x: f64, area: Rect) -> Guide {
     Guide {
-        from: clamped(x, image.y()),
-        to: clamped(x, image.bottom()),
+        from: clamped(x, area.y()),
+        to: clamped(x, area.bottom()),
         kind: GuideKind::Snap,
     }
 }
 
-fn horizontal(y: f64, image: Rect) -> Guide {
+/// A snap guide across `area` at `y`.
+pub(crate) fn horizontal(y: f64, area: Rect) -> Guide {
     Guide {
-        from: clamped(image.x(), y),
-        to: clamped(image.right(), y),
+        from: clamped(area.x(), y),
+        to: clamped(area.right(), y),
         kind: GuideKind::Snap,
     }
 }

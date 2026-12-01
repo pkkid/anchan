@@ -1,5 +1,5 @@
-//! Abstract input: pointer, key and wheel events in document coordinates, plus the view
-//! transform that relates them to the screen.
+//! Abstract input: pointer, key and wheel events in document coordinates, plus the view zoom
+//! that relates screen sizes to them.
 //!
 //! Positions arrive as raw `f64` because they come from a toolkit and may be hostile (NaN,
 //! infinities, absurd magnitudes). [`Pos::to_point`] is the one place they are checked:
@@ -182,16 +182,14 @@ pub enum Input {
     },
 }
 
-/// The view transform: how document coordinates map to screen pixels.
+/// The view zoom: screen pixels per document pixel.
 ///
-/// `screen = doc * zoom + origin`, where `zoom` is screen pixels per document pixel. Zoom is
-/// pure view state kept by the UI (docs/architecture.md §3); the canvas only needs it to turn
-/// screen sizes (handle radius, hit slop, snap distance) into document units.
+/// Zoom is pure view state kept by the UI (docs/architecture.md §3); the canvas only needs it
+/// to turn screen sizes (handle radius, hit slop, snap distance) into document units. Positions
+/// arrive already in document coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     zoom: f64,
-    origin_x: f64,
-    origin_y: f64,
 }
 
 impl View {
@@ -200,22 +198,12 @@ impl View {
     /// The largest zoom the canvas accepts.
     pub const MAX_ZOOM: f64 = 256.0;
 
-    /// A view. A non-finite zoom becomes 1 and the zoom is clamped to
-    /// [`MIN_ZOOM`](Self::MIN_ZOOM)..=[`MAX_ZOOM`](Self::MAX_ZOOM); a non-finite origin
-    /// becomes 0.
-    pub fn new(zoom: f64, origin_x: f64, origin_y: f64) -> View {
+    /// A view at `zoom`. A non-finite zoom becomes 1 and the zoom is clamped to
+    /// [`MIN_ZOOM`](Self::MIN_ZOOM)..=[`MAX_ZOOM`](Self::MAX_ZOOM).
+    pub fn new(zoom: f64) -> View {
         let zoom = if zoom.is_finite() { zoom } else { 1.0 };
-        let finite = |v: f64| {
-            if v.is_finite() {
-                v.clamp(-MAX_COORD, MAX_COORD)
-            } else {
-                0.0
-            }
-        };
         View {
             zoom: zoom.clamp(Self::MIN_ZOOM, Self::MAX_ZOOM),
-            origin_x: finite(origin_x),
-            origin_y: finite(origin_y),
         }
     }
 
@@ -228,28 +216,12 @@ impl View {
     pub fn doc_len(self, px: f64) -> f64 {
         px / self.zoom
     }
-
-    /// The document position under the screen pixel `(x, y)`.
-    pub fn to_doc(self, x: f64, y: f64) -> Pos {
-        Pos::new(
-            (x - self.origin_x) / self.zoom,
-            (y - self.origin_y) / self.zoom,
-        )
-    }
-
-    /// The screen pixel over document position `p`.
-    pub fn to_screen(self, p: Point) -> (f64, f64) {
-        (
-            p.x() * self.zoom + self.origin_x,
-            p.y() * self.zoom + self.origin_y,
-        )
-    }
 }
 
 impl Default for View {
-    /// 1:1, with the document at the screen origin.
+    /// 1:1.
     fn default() -> View {
-        View::new(1.0, 0.0, 0.0)
+        View::new(1.0)
     }
 }
 

@@ -371,7 +371,7 @@ fn handles_are_hit_within_ten_screen_pixels_and_only_for_one_selection() {
     assert_eq!((h.id, h.handle), (id(5), HandleId::TopLeft));
     assert!(handle_at(&d, &rect_id, pt(18.0, 150.0), reach).is_none());
     // At 4x zoom the same handle reaches only 1.75 document pixels.
-    let zoomed = shade_canvas::handles::reach(View::new(4.0, 0.0, 0.0));
+    let zoomed = shade_canvas::handles::reach(View::new(4.0));
     assert!(handle_at(&d, &rect_id, pt(12.0, 150.0), zoomed).is_none());
     assert!(handle_at(&d, &rect_id, pt(11.5, 150.0), zoomed).is_some());
     // Edge midpoints and the arrow's bend point.

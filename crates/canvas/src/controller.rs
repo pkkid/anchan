@@ -15,7 +15,7 @@
 //! - **Hostile input**: positions that are not finite are dropped, the rest are clamped (see
 //!   [`Pos::to_point`](crate::input::Pos::to_point)); a non-finite wheel delta is dropped.
 
-use shade_core::{AnnotationId, Point};
+use shade_core::Point;
 
 use crate::display::DisplayList;
 use crate::handles::selection_display;
@@ -244,7 +244,7 @@ impl Controller {
         }
         match key {
             Key::Delete | Key::Backspace if mods.is_none() => {
-                let ids = selected(ctx);
+                let ids = ctx.selected();
                 if ids.is_empty() {
                     return false;
                 }
@@ -271,7 +271,7 @@ impl Controller {
         if self.with_cx(ctx, &mut out.commands, |t, cx| t.escape(cx)) {
             return true;
         }
-        if !selected(ctx).is_empty() {
+        if !ctx.selected().is_empty() {
             out.commands.push(Command::select(&[]));
             return true;
         }
@@ -299,22 +299,12 @@ impl Controller {
     }
 }
 
-/// The selected ids that are in the document, bottom to top.
-fn selected(ctx: &Context<'_>) -> Vec<AnnotationId> {
-    ctx.doc
-        .annotations()
-        .iter()
-        .filter(|a| ctx.selection.contains(&a.id))
-        .map(|a| a.id)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use serde_json::{Value, json};
     use shade_core::testing::proptest_cases;
-    use shade_core::{Color, RgbaImage};
+    use shade_core::{AnnotationId, Color, RgbaImage};
     use shade_doc::style::ShapeStyle;
     use shade_doc::{Annotation, Document, Op, Shape};
 
@@ -520,7 +510,7 @@ mod tests {
     fn shift_snaps_the_drag_to_fifteen_degrees_even_when_pressed_mid_drag() {
         let d = doc();
         // Zoomed in far enough that edge snapping (8 screen px) cannot interfere.
-        let ctx = Context::new(&d, &[], ToolId::Line).with_view(View::new(100.0, 0.0, 0.0));
+        let ctx = Context::new(&d, &[], ToolId::Line).with_view(View::new(100.0));
         let mut c = Controller::new(probes);
         let cmds = run(
             &mut c,
@@ -752,13 +742,12 @@ mod tests {
         fn hostile_events_never_panic(
             inputs in prop::collection::vec(input(), 1..40),
             zoom in hostile(),
-            origin in (hostile(), hostile()),
             tools in prop::collection::vec(prop::sample::select(ToolId::ALL.to_vec()), 1..4),
             selected: bool,
         ) {
             let d = doc();
             let sel = if selected { vec![AnnotationId::FIRST] } else { vec![] };
-            let view = View::new(zoom, origin.0, origin.1);
+            let view = View::new(zoom);
             let mut c = Controller::new(probes);
             for (i, input) in inputs.into_iter().enumerate() {
                 let tool = tools.get(i % tools.len()).copied().unwrap_or(ToolId::Line);

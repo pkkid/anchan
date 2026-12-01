@@ -448,7 +448,7 @@ fn wheel_widths_step_by_at_least_half_a_pixel_and_stay_in_range() {
 fn drawing_works_at_any_zoom() {
     // At 4x the 3 screen px threshold is 0.75 document px.
     let mut rig = Rig::new(ToolId::Line);
-    rig.view = View::new(4.0, 0.0, 0.0);
+    rig.view = View::new(4.0);
     rig.down(10.0, 10.0, NONE);
     assert_eq!(
         rig.up(11.0, 10.0, NONE),

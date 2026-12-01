@@ -18,8 +18,9 @@ pub mod select;
 pub mod text;
 
 use serde::de::DeserializeOwned;
+use serde_json::json;
 
-use crate::tool::{Context, Tool, ToolId};
+use crate::tool::{Command, Context, Tool, ToolCx, ToolId};
 
 pub use crop::{Crop, CropOptions};
 pub use draw::{Draw, DrawKind};
@@ -55,23 +56,45 @@ pub(crate) fn parse_style<T: DeserializeOwned>(ctx: &Context<'_>) -> Option<T> {
 /// [`draw::WHEEL_FACTOR`] per step (positive `dy` grows it), rounded to whole pixels, at
 /// least one pixel of change, and kept within `min..=max`.
 pub fn wheel_size(size: f64, dy: f64, min: f64, max: f64) -> f64 {
-    let scaled = (size * draw::WHEEL_FACTOR.powf(dy)).round();
-    let s = if scaled == size {
-        size + dy.signum()
+    wheel_step(size, dy, 1.0, (min, max))
+}
+
+/// `value` scaled by [`draw::WHEEL_FACTOR`] per wheel step in `dy`, rounded to multiples of
+/// `unit` (a power of two), moved at least one `unit`, and kept within `min..=max`.
+pub(crate) fn wheel_step(value: f64, dy: f64, unit: f64, (min, max): (f64, f64)) -> f64 {
+    let scaled = (value * draw::WHEEL_FACTOR.powf(dy) / unit).round() * unit;
+    let v = if scaled == value {
+        value + unit * dy.signum()
     } else {
         scaled
     };
-    if s.is_nan() {
-        return size;
+    if v.is_nan() {
+        return value;
     }
-    s.clamp(min, max)
+    v.clamp(min, max)
 }
 
-/// The value the wheel's `dy` makes of `current`, or `None` when it does not change.
-pub(crate) fn wheel_change(current: f64, dy: f64, min: f64, max: f64) -> Option<f64> {
-    if dy == 0.0 || !dy.is_finite() {
-        return None;
+/// A wheel turn of `dy` on a tool whose style's `field` is `current`: sends
+/// `snap.tool.style.set` with the [`wheel_step`] value when it changes. False only for a turn
+/// of zero, which the tool leaves alone.
+pub(crate) fn wheel_style(
+    cx: &mut ToolCx<'_, '_>,
+    tool: ToolId,
+    field: &str,
+    current: f64,
+    dy: f64,
+    unit: f64,
+    range: (f64, f64),
+) -> bool {
+    if dy == 0.0 {
+        return false;
     }
-    let next = wheel_size(current, dy, min, max);
-    (next != current).then_some(next)
+    let next = wheel_step(current, dy, unit, range);
+    if dy.is_finite() && next != current {
+        cx.emit(Command::new(
+            "snap.tool.style.set",
+            json!({ "tool": tool.as_str(), "style": { field: next } }),
+        ));
+    }
+    true
 }

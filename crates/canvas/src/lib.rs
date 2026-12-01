@@ -15,6 +15,7 @@
 //! - [`handles`]: selection handles.
 //! - [`snapping`]: 15 degree angles, squares and circles, from the center, image edges.
 //! - [`display`]: the display list.
+//! - [`tools`]: the tools themselves and the [`tools::factory`] that builds them.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 

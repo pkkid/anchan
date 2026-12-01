@@ -31,9 +31,9 @@ use shade_core::{AnnotationId, Point, Rect};
 use shade_doc::style::{ArrowHeads, ArrowPath, HideShape, TextStyle};
 use shade_doc::{Annotation, Document, Shape, Text};
 
-use crate::snapping::clamped;
+use shade_core::arrow::HEAD_WIDTHS;
 
-pub use shade_core::arrow::{CURVE_SEGMENTS, DEFAULT_BEND, HEAD_WIDTHS};
+use crate::snapping::clamped;
 
 /// The most segments used to flatten an oval's outline. Below that cap the count grows with
 /// the size, keeping the flattened outline within about 1/16 px of the true one.
@@ -140,14 +140,8 @@ pub fn hit_annotation(
             let path = arrow_path(*start, *end, *control, style.path);
             let width = style.line.width.get();
             let tip = |at: Point, from: Point| on_head(p, at, from, width, tol);
-            // The nearest distinct point gives each tip its direction (an elbow can repeat one).
-            let last = path
-                .iter()
-                .rev()
-                .find(|q| **q != *end)
-                .copied()
-                .unwrap_or(*start);
-            let first = path.iter().find(|q| **q != *start).copied().unwrap_or(*end);
+            // The path runs from `start` to `end`, so it always has tip directions.
+            let (last, first) = arrow::tip_directions(&path).unwrap_or((*start, *end));
             let on_head = match style.heads {
                 ArrowHeads::None => false,
                 ArrowHeads::End => tip(*end, last),
@@ -275,7 +269,7 @@ pub fn bounds(shape: &Shape, measure: &dyn TextMeasure) -> Rect {
 }
 
 /// The core route for a document arrow path.
-pub fn route(path: ArrowPath) -> Route {
+fn route(path: ArrowPath) -> Route {
     match path {
         ArrowPath::Straight => Route::Straight,
         ArrowPath::Curved => Route::Curved,
@@ -394,6 +388,16 @@ fn on_head(p: Point, tip: Point, from: Point, width: f64, tol: f64) -> bool {
 /// A stroke of `width` is hit within the larger of half its width and `tol`.
 fn stroke(dist: f64, width: f64, tol: f64) -> Option<Part> {
     (dist <= (width / 2.0).max(tol)).then_some(Part::Stroke)
+}
+
+/// The box spanned by two corners, in either order.
+pub(crate) fn span(a: Point, b: Point) -> Rect {
+    rect_of(
+        a.x().min(b.x()),
+        a.y().min(b.y()),
+        (a.x() - b.x()).abs(),
+        (a.y() - b.y()).abs(),
+    )
 }
 
 /// The smallest rectangle holding every point.

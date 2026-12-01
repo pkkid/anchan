@@ -31,7 +31,7 @@ use shade_doc::style::{FontSize, TextStyle};
 use crate::display::{DisplayItem, DisplayList, TextEdit};
 use crate::input::{Key, Modifiers};
 use crate::tool::{Command, Context, Tool, ToolCx, ToolId};
-use crate::tools::{parse_style, wheel_change};
+use crate::tools::{parse_style, wheel_style};
 
 /// Counts editing sessions for their coalesce keys, across tool instances.
 static SESSIONS: AtomicU64 = AtomicU64::new(0);
@@ -351,17 +351,9 @@ impl Tool for TextTool {
     }
 
     fn wheel(&mut self, cx: &mut ToolCx<'_, '_>, _: Point, _: f64, dy: f64, _: Modifiers) -> bool {
-        if dy == 0.0 {
-            return false;
-        }
         let style: TextStyle = parse_style(cx.ctx).unwrap_or_default();
-        if let Some(size) = wheel_change(style.size.get(), dy, FontSize::MIN, FontSize::MAX) {
-            cx.emit(Command::new(
-                "snap.tool.style.set",
-                json!({ "tool": "text", "style": { "size": size } }),
-            ));
-        }
-        true
+        let range = (FontSize::MIN, FontSize::MAX);
+        wheel_style(cx, ToolId::Text, "size", style.size.get(), dy, 1.0, range)
     }
 
     fn display(&self, _: &Context<'_>, out: &mut DisplayList) {

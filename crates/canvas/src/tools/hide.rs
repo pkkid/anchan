@@ -4,9 +4,11 @@
 //! ([`Context::style`], or the built-in pixelate) and the release sends one `snap.annot.add
 //! { kind: hide, geometry: { rect } }`, so a hide is one undo step. Shift makes it square and
 //! Alt draws it from the center, as with the rectangle. A drag shorter than
-//! [`DRAG_THRESHOLD_PX`] adds nothing, and so do Esc and a tool switch.
+//! [`DRAG_THRESHOLD_PX`](crate::input::DRAG_THRESHOLD_PX) adds nothing, and so do Esc and a
+//! tool switch.
 //!
-//! The rounded shape has no radius of its own yet, so it is hit and handled as a rectangle.
+//! Every shape (rect, rounded, ellipse) gets a rectangle's handles; hits follow its real
+//! outline ([`crate::hit`]).
 
 use serde_json::json;
 use shade_core::{Point, Rect};
@@ -14,8 +16,7 @@ use shade_doc::Shape;
 use shade_doc::style::HideStyle;
 
 use crate::display::{DisplayItem, DisplayList};
-use crate::hit::distance;
-use crate::input::{DRAG_THRESHOLD_PX, Modifiers};
+use crate::input::Modifiers;
 use crate::snapping::drag_rect;
 use crate::tool::{Command, Context, Tool, ToolCx, ToolId};
 use crate::tools::parse_style;
@@ -46,7 +47,7 @@ impl Hide {
 
     fn update(&mut self, ctx: &Context<'_>, p: Point, mods: Modifiers) {
         if let Some(r) = self.region.as_mut() {
-            if distance(r.anchor, p) > ctx.view.doc_len(DRAG_THRESHOLD_PX) {
+            if ctx.is_drag(r.anchor, p) {
                 r.moved = true;
             }
             r.current = p;

@@ -11,7 +11,7 @@ use shade_doc::style::{FontSize, NumberStyle};
 
 use crate::input::Modifiers;
 use crate::tool::{Command, Tool, ToolCx, ToolId};
-use crate::tools::{parse_style, wheel_change};
+use crate::tools::{parse_style, wheel_style};
 
 /// The number tool.
 #[derive(Debug, Clone, Default)]
@@ -43,16 +43,8 @@ impl Tool for Number {
     }
 
     fn wheel(&mut self, cx: &mut ToolCx<'_, '_>, _: Point, _: f64, dy: f64, _: Modifiers) -> bool {
-        if dy == 0.0 {
-            return false;
-        }
         let style: NumberStyle = parse_style(cx.ctx).unwrap_or_default();
-        if let Some(size) = wheel_change(style.size.get(), dy, FontSize::MIN, FontSize::MAX) {
-            cx.emit(Command::new(
-                "snap.tool.style.set",
-                json!({ "tool": "number", "style": { "size": size } }),
-            ));
-        }
-        true
+        let range = (FontSize::MIN, FontSize::MAX);
+        wheel_style(cx, ToolId::Number, "size", style.size.get(), dy, 1.0, range)
     }
 }

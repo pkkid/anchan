@@ -32,8 +32,8 @@ use shade_doc::{Aspect, CropTarget};
 use crate::display::{DisplayItem, DisplayList, Guide, GuideKind};
 use crate::handles;
 use crate::hit::{distance, rect_of};
-use crate::input::{DRAG_THRESHOLD_PX, Key, Modifiers};
-use crate::snapping::clamped;
+use crate::input::{Key, Modifiers};
+use crate::snapping::{clamped, horizontal, snap_axis, vertical};
 use crate::tool::{Command, Context, Tool, ToolCx, ToolId};
 use crate::tools::parse_style;
 
@@ -177,15 +177,6 @@ pub struct Crop {
     drag: Option<CropDrag>,
 }
 
-/// The nearest line to `v` within `reach`.
-fn snap_to(v: f64, lines: &[f64], reach: f64) -> Option<f64> {
-    lines
-        .iter()
-        .copied()
-        .filter(|l| (l - v).abs() <= reach)
-        .min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs()))
-}
-
 /// `r` with its edges rounded to whole pixels; `None` when nothing is left.
 /// Rounded on the pixel grid that starts at `origin` (the target's top left), and at `ratio`
 /// shrunk to the same centred fit `snap.crop.set` makes, so what shows is what applies.
@@ -318,21 +309,21 @@ impl Crop {
         let Some(d) = self.drag.as_mut() else {
             return;
         };
-        if distance(d.anchor, p) > ctx.view.doc_len(DRAG_THRESHOLD_PX) {
+        if ctx.is_drag(d.anchor, p) {
             d.moved = true;
         }
         let reach = ctx.snap_distance();
         let mut guides = Vec::new();
-        let mut snap_x = |v: f64, guides: &mut Vec<Guide>| match snap_to(v, &s.xs, reach) {
+        let snap_x = |v: f64, guides: &mut Vec<Guide>| match snap_axis(v, &s.xs, reach) {
             Some(x) => {
-                guides.push(vline(x, s.area));
+                guides.push(vertical(x, s.area));
                 x
             }
             None => v,
         };
-        let snap_y = |v: f64, guides: &mut Vec<Guide>| match snap_to(v, &s.ys, reach) {
+        let snap_y = |v: f64, guides: &mut Vec<Guide>| match snap_axis(v, &s.ys, reach) {
             Some(y) => {
-                guides.push(hline(y, s.area));
+                guides.push(horizontal(y, s.area));
                 y
             }
             None => v,
@@ -371,13 +362,13 @@ impl Crop {
                 } else {
                     (y, None)
                 };
-                guides.extend(gx.map(|v| vline(v, a)));
-                guides.extend(gy.map(|v| hline(v, a)));
+                guides.extend(gx.map(|v| vertical(v, a)));
+                guides.extend(gy.map(|v| horizontal(v, a)));
                 rect_of(x, y, w, h)
             }
             Grab::Edge(side, start) => {
                 let p = s.inside(p);
-                edge(side, start, p, &s, ratio, &mut snap_x, &snap_y, &mut guides)
+                edge(side, start, p, &s, ratio, &snap_x, &snap_y, &mut guides)
             }
         };
         // A move keeps the crop's size; only drawing and resizing take the aspect fit.
@@ -428,7 +419,7 @@ impl Crop {
 fn snap_span(x: f64, len: f64, lines: &[f64], reach: f64) -> (f64, Option<f64>) {
     let mut best: Option<(f64, f64)> = None;
     for at in [x, x + len / 2.0, x + len] {
-        if let Some(l) = snap_to(at, lines, reach) {
+        if let Some(l) = snap_axis(at, lines, reach) {
             let off = l - at;
             if best.is_none_or(|(b, _)| off.abs() < b.abs()) {
                 best = Some((off, l));
@@ -450,7 +441,7 @@ fn edge(
     p: Point,
     s: &Setup,
     ratio: Option<f64>,
-    snap_x: &mut impl FnMut(f64, &mut Vec<Guide>) -> f64,
+    snap_x: &impl Fn(f64, &mut Vec<Guide>) -> f64,
     snap_y: &impl Fn(f64, &mut Vec<Guide>) -> f64,
     guides: &mut Vec<Guide>,
 ) -> Rect {
@@ -489,22 +480,6 @@ fn edge(
             y1 = y0 + h;
         }
         rect_of(cx - w / 2.0, y0, w, y1 - y0)
-    }
-}
-
-fn vline(x: f64, area: Rect) -> Guide {
-    Guide {
-        from: clamped(x, area.y()),
-        to: clamped(x, area.bottom()),
-        kind: GuideKind::Snap,
-    }
-}
-
-fn hline(y: f64, area: Rect) -> Guide {
-    Guide {
-        from: clamped(area.x(), y),
-        to: clamped(area.right(), y),
-        kind: GuideKind::Snap,
     }
 }
 

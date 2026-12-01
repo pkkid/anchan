@@ -137,7 +137,7 @@ impl Canvas {
     /// Sends `input` to the controller against the session as it is now, then runs its
     /// commands. Returns whether the canvas used it.
     pub fn send(&mut self, cx: &mut Cx, map: Option<DocMap>, input: Input) -> bool {
-        let view = map.map_or_else(View::default, |m| View::new(m.zoom(), 0.0, 0.0));
+        let view = map.map_or_else(View::default, |m| View::new(m.zoom()));
         let (tool, style) = self.options(cx);
         let controller = &mut self.controller;
         let Some(out) = with_context(cx, view, tool, style.as_ref(), |ctx| {
@@ -155,7 +155,7 @@ impl Canvas {
     pub fn draft(&mut self, cx: &Cx, zoom: f64) -> Option<DocShape> {
         let (tool, style) = self.options(cx);
         let controller = &self.controller;
-        let list = with_context(cx, View::new(zoom, 0.0, 0.0), tool, style.as_ref(), |ctx| {
+        let list = with_context(cx, View::new(zoom), tool, style.as_ref(), |ctx| {
             controller.display(ctx)
         })?;
         list.items.into_iter().find_map(|item| match item {
@@ -262,7 +262,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
         return;
     };
     let stage = ui.max_rect();
-    let view_zoom = View::new(map.zoom(), 0.0, 0.0);
+    let view_zoom = View::new(map.zoom());
     let (tool, style) = view.canvas.options(cx);
     let controller = &view.canvas.controller;
     let list = with_context(cx, view_zoom, tool, style.as_ref(), |ctx| {
