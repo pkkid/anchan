@@ -5,16 +5,17 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use egui::epaint::{RectShape, Shape};
-use egui::{Color32, CornerRadius, Key, Modifiers, Popup, Rect, Vec2};
+use egui::{Color32, CornerRadius, Key, Popup, Rect, Vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use shade_ui_kit::testing::{TestError, TestUi};
-use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::widgets::{
     AlertDialog, Appearance, Button, ButtonLayout, Card, Dropdown, Entry, HeaderBar, Icon, Row,
     Segmented, Switch, Toast, ToastEvent, Toasts, WindowButton, button, card, dialog, entry,
     headerbar, menu, popover, segmented, switch, toast,
 };
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
+
+use crate::support::{SCHEMES, advance, focus, key, tokens};
 
 /// The icon buttons of the gallery: (accessible name, tooltip).
 const ICON_BUTTONS: [(&str, &str); 4] = [
@@ -155,10 +156,6 @@ fn gallery(tokens: Tokens, seen: Rc<RefCell<Seen>>, open_menu: bool) -> impl FnM
     }
 }
 
-fn tokens(scheme: Scheme) -> Tokens {
-    Tokens::adwaita(scheme, ADWAITA_BLUE)
-}
-
 fn open(
     scheme: Scheme,
     open_menu: bool,
@@ -177,18 +174,13 @@ fn open(
 }
 
 #[test]
-fn gallery_matches_dark_baseline() {
-    let (mut ui, _) = open(Scheme::Dark, true).unwrap();
-    assert!(ui.has("Edit formats…"), "the menu is open in the snapshot");
-    let image = ui.render().unwrap();
-    assert_snapshot!("chrome-dark", &image);
-}
-
-#[test]
-fn gallery_matches_light_baseline() {
-    let (mut ui, _) = open(Scheme::Light, true).unwrap();
-    let image = ui.render().unwrap();
-    assert_snapshot!("chrome-light", &image);
+fn gallery_matches_baselines() {
+    for scheme in SCHEMES {
+        let (mut ui, _) = open(scheme, true).unwrap();
+        assert!(ui.has("Edit formats…"), "the menu is open in the snapshot");
+        let image = ui.render().unwrap();
+        assert_snapshot!(&format!("chrome-{}", scheme.name()), &image);
+    }
 }
 
 // Metrics: docs/ux-guidelines.md §4 (radii, spacing) and §5 (components).
@@ -302,20 +294,19 @@ fn segmented_control_switches_by_click_and_arrow_keys() {
     let (mut ui, seen) = open(Scheme::Dark, false).unwrap();
     ui.click("Formats").unwrap();
     assert_eq!(seen.borrow().tab, 1);
-    ui.get("Formats").unwrap().focus();
-    ui.run().unwrap();
-    ui.press_key(Modifiers::NONE, Key::ArrowRight).unwrap();
+    focus(&mut ui, "Formats").unwrap();
+    key(&mut ui, Key::ArrowRight).unwrap();
     assert_eq!(seen.borrow().tab, 2);
     assert!(
         ui.get("Mix").unwrap().is_focused(),
         "focus follows the choice"
     );
-    ui.press_key(Modifiers::NONE, Key::ArrowRight).unwrap();
+    key(&mut ui, Key::ArrowRight).unwrap();
     assert_eq!(seen.borrow().tab, 2, "the last segment stays chosen");
-    ui.press_key(Modifiers::NONE, Key::ArrowLeft).unwrap();
-    ui.press_key(Modifiers::NONE, Key::ArrowLeft).unwrap();
+    key(&mut ui, Key::ArrowLeft).unwrap();
+    key(&mut ui, Key::ArrowLeft).unwrap();
     assert_eq!(seen.borrow().tab, 0);
-    ui.press_key(Modifiers::NONE, Key::End).unwrap();
+    key(&mut ui, Key::End).unwrap();
     assert_eq!(seen.borrow().tab, 2);
     // The header switcher is a separate control.
     assert_eq!(seen.borrow().tool, 0);
@@ -332,9 +323,8 @@ fn menu_items_fire_by_click_and_enter() {
     assert!(!ui.has("Edit formats…"), "a fired item closes the menu");
 
     ui.click("Main menu").unwrap();
-    ui.get("Keyboard shortcuts").unwrap().focus();
-    ui.run().unwrap();
-    ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
+    focus(&mut ui, "Keyboard shortcuts").unwrap();
+    key(&mut ui, Key::Enter).unwrap();
     assert_eq!(seen.borrow().fired, ["formats", "shortcuts"]);
     assert!(!ui.has("Keyboard shortcuts"));
 
@@ -359,12 +349,12 @@ fn esc_closes_popovers() {
     let (mut ui, _) = open(Scheme::Dark, false).unwrap();
     ui.click("Main menu").unwrap();
     assert!(ui.has("Edit formats…"));
-    ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+    key(&mut ui, Key::Escape).unwrap();
     assert!(!ui.has("Edit formats…"));
 
     ui.click("Color model").unwrap();
     assert!(ui.has("OKLCH"));
-    ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+    key(&mut ui, Key::Escape).unwrap();
     assert!(!ui.has("OKLCH"));
 }
 
@@ -394,9 +384,7 @@ fn every_icon_button_has_a_tooltip_and_an_accessible_name() {
         node.hover();
         ui.run().unwrap();
         // The tooltip shows after the hover delay.
-        ui.harness().input_mut().time = Some(10.0 + ui.harness().input().time.unwrap_or(0.0));
-        ui.step();
-        ui.run().unwrap();
+        advance(&mut ui, 10.0).unwrap();
         let shown = ui
             .harness()
             .query_all_by_label(tooltip)
@@ -500,10 +488,7 @@ fn toasts_time_out_and_queue() {
         !ui.has("Saved to Pictures/Screenshots"),
         "one toast at a time"
     );
-    let now = ui.harness().input().time.unwrap_or(0.0);
-    ui.harness().input_mut().time = Some(now + 3.0);
-    ui.step();
-    ui.run().unwrap();
+    advance(&mut ui, 3.0).unwrap();
     assert_eq!(*events.borrow(), [ToastEvent::Dismissed(1)]);
     assert!(ui.has("Saved to Pictures/Screenshots"));
     ui.click("Dismiss").unwrap();
@@ -513,9 +498,10 @@ fn toasts_time_out_and_queue() {
     );
 }
 
-/// A "Copied" confirmation with a check, alone in a small window, and its events.
+/// The events a toast under test reported.
 type Events = Rc<RefCell<Vec<ToastEvent>>>;
 
+/// A "Copied" confirmation with a check, alone in a small window, and its events.
 fn confirmation_ui(scheme: Scheme) -> Result<(TestUi<'static>, Events), TestError> {
     let t = tokens(scheme);
     let events = Rc::new(RefCell::new(Vec::new()));
@@ -543,11 +529,11 @@ fn largest_difference(image: &tiny_skia::Pixmap, other: &tiny_skia::Pixmap) -> u
 
 #[test]
 fn a_confirmation_shows_a_check_then_fades_out_smoothly() {
-    for (scheme, name) in [(Scheme::Dark, "toast-dark"), (Scheme::Light, "toast-light")] {
+    for scheme in SCHEMES {
         let (mut ui, _) = confirmation_ui(scheme).unwrap();
         assert!(ui.has("Copied"));
         let image = ui.render().unwrap();
-        assert_snapshot!(name, &image);
+        assert_snapshot!(&format!("toast-{}", scheme.name()), &image);
     }
 
     let (mut ui, events) = confirmation_ui(Scheme::Dark).unwrap();
@@ -631,7 +617,7 @@ fn dialog_default_is_the_safe_response() {
         ui.get("Cancel").unwrap().is_focused(),
         "the safe default has focus"
     );
-    ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
+    key(&mut ui, Key::Enter).unwrap();
     assert_eq!(*chosen.borrow(), ["cancel"]);
     assert!(!ui.has("Discard changes?"));
 }
@@ -639,7 +625,7 @@ fn dialog_default_is_the_safe_response() {
 #[test]
 fn esc_closes_the_dialog_with_the_safe_response() {
     let (mut ui, chosen) = dialog_ui(Scheme::Light).unwrap();
-    ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+    key(&mut ui, Key::Escape).unwrap();
     assert_eq!(*chosen.borrow(), ["cancel"]);
 }
 
@@ -757,7 +743,7 @@ fn icon_gallery(t: Tokens) -> impl FnMut(&mut egui::Ui) {
 
 #[test]
 fn icons_match_baselines() {
-    for (scheme, name) in [(Scheme::Dark, "icons-dark"), (Scheme::Light, "icons-light")] {
+    for scheme in SCHEMES {
         let t = tokens(scheme);
         let mut ui = TestUi::new(t, Vec2::new(480.0, 130.0), icon_gallery(t)).unwrap();
         for icon in Icon::ALL {
@@ -767,7 +753,7 @@ fn icons_match_baselines() {
             );
         }
         let image = ui.render().unwrap();
-        assert_snapshot!(name, &image);
+        assert_snapshot!(&format!("icons-{}", scheme.name()), &image);
     }
 }
 

@@ -2,9 +2,11 @@
 //! style mapping.
 
 use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
-use shade_ui_kit::testing::{TestError, TestUi};
+use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::{ADWAITA_BLUE, accent_fg, label_style, title_large_style};
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
+
+use crate::support::{SCHEMES, tokens};
 
 /// Every color token as a labelled swatch, then each text style and a button.
 fn swatch_sheet(tokens: Tokens) -> impl FnMut(&mut egui::Ui) {
@@ -40,30 +42,21 @@ fn swatch_sheet(tokens: Tokens) -> impl FnMut(&mut egui::Ui) {
     }
 }
 
-fn sheet(scheme: Scheme) -> Result<TestUi<'static>, TestError> {
-    let tokens = Tokens::adwaita(scheme, ADWAITA_BLUE);
-    TestUi::new(tokens, Vec2::new(320.0, 880.0), swatch_sheet(tokens))
-}
-
 #[test]
-fn swatch_sheet_matches_dark_baseline() {
-    let mut ui = sheet(Scheme::Dark).unwrap();
-    assert!(ui.has("window_bg") && ui.has("destructive_bg"));
-    let image = ui.render().unwrap();
-    assert_snapshot!("tokens-dark", &image);
-}
-
-#[test]
-fn swatch_sheet_matches_light_baseline() {
-    let mut ui = sheet(Scheme::Light).unwrap();
-    let image = ui.render().unwrap();
-    assert_snapshot!("tokens-light", &image);
+fn swatch_sheet_matches_baselines() {
+    for scheme in SCHEMES {
+        let t = tokens(scheme);
+        let mut ui = TestUi::new(t, Vec2::new(320.0, 880.0), swatch_sheet(t)).unwrap();
+        assert!(ui.has("window_bg") && ui.has("destructive_bg"));
+        let image = ui.render().unwrap();
+        assert_snapshot!(&format!("tokens-{}", scheme.name()), &image);
+    }
 }
 
 #[test]
 fn every_named_token_is_distinct_per_scheme() {
-    for scheme in [Scheme::Dark, Scheme::Light] {
-        let swatches = Tokens::adwaita(scheme, ADWAITA_BLUE).swatches();
+    for scheme in SCHEMES {
+        let swatches = tokens(scheme).swatches();
         let mut names: Vec<&str> = swatches.iter().map(|(n, _)| *n).collect();
         names.sort_unstable();
         names.dedup();
@@ -76,14 +69,11 @@ fn every_named_token_is_distinct_per_scheme() {
 #[test]
 fn accent_is_an_input() {
     let green = Color32::from_rgb(0x3a, 0x94, 0x4a);
-    for scheme in [Scheme::Dark, Scheme::Light] {
-        let tokens = Tokens::adwaita(scheme, green);
-        assert_eq!(tokens.colors.accent_bg, green);
-        assert_eq!(tokens.colors.accent_fg, accent_fg(green, scheme));
-        assert_ne!(
-            tokens.colors.accent_fg,
-            Tokens::adwaita(scheme, ADWAITA_BLUE).colors.accent_fg
-        );
+    for scheme in SCHEMES {
+        let t = Tokens::adwaita(scheme, green);
+        assert_eq!(t.colors.accent_bg, green);
+        assert_eq!(t.colors.accent_fg, accent_fg(green, scheme));
+        assert_ne!(t.colors.accent_fg, tokens(scheme).colors.accent_fg);
     }
 }
 
@@ -114,8 +104,8 @@ fn accent_fg_follows_libadwaita() {
 
 #[test]
 fn style_reads_the_tokens() {
-    for scheme in [Scheme::Dark, Scheme::Light] {
-        let t = Tokens::adwaita(scheme, ADWAITA_BLUE);
+    for scheme in SCHEMES {
+        let t = tokens(scheme);
         let style = t.style();
         let v = &style.visuals;
         assert_eq!(v.dark_mode, scheme == Scheme::Dark);
@@ -145,16 +135,13 @@ fn style_reads_the_tokens() {
 #[test]
 fn apply_sets_the_scheme_and_fonts() {
     let ctx = egui::Context::default();
-    let tokens = Tokens::adwaita(Scheme::Light, ADWAITA_BLUE);
-    shade_ui_kit::apply(&ctx, &tokens);
+    let t = tokens(Scheme::Light);
+    shade_ui_kit::apply(&ctx, &t);
     ctx.run_ui(Default::default(), |_| {})
         .textures_delta
         .clear();
     assert_eq!(ctx.theme(), egui::Theme::Light);
-    assert_eq!(
-        ctx.global_style().visuals.panel_fill,
-        tokens.colors.window_bg
-    );
+    assert_eq!(ctx.global_style().visuals.panel_fill, t.colors.window_bg);
     let families = ctx.fonts(|f| f.families());
     assert!(
         families.contains(&shade_ui_kit::fonts::bold()),
@@ -185,8 +172,8 @@ fn contrast(a: Color32, b: Color32) -> f32 {
 
 #[test]
 fn active_segment_stands_out_from_its_track() {
-    for scheme in [Scheme::Dark, Scheme::Light] {
-        let c = Tokens::adwaita(scheme, ADWAITA_BLUE).colors;
+    for scheme in SCHEMES {
+        let c = tokens(scheme).colors;
         for surface in [c.window_bg, c.headerbar_bg, c.sidebar_bg, c.popover_bg] {
             let track = over(c.segment_track_bg, surface);
             let active = over(c.segment_active_bg, track);

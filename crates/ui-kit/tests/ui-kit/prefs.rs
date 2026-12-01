@@ -8,12 +8,13 @@ use egui::{Key, Modifiers, Popup, Vec2};
 use egui_kittest::kittest::NodeT;
 use shade_core::Color;
 use shade_ui_kit::testing::{TestError, TestUi};
-use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::widgets::color_button::{self, HEX_ENTRY, parse_hex};
 use shade_ui_kit::widgets::prefs;
 use shade_ui_kit::widgets::swatch::SwatchItem;
 use shade_ui_kit::widgets::{Button, Group, Number, PrefRow, PrefsDialog};
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
+
+use crate::support::{SCHEMES, focus, key, press, tokens};
 
 const FONTS: [&str; 3] = ["Adwaita Sans 11", "Adwaita Mono 11", "Cantarell 11"];
 
@@ -74,10 +75,6 @@ impl Default for State {
             close: false,
         }
     }
-}
-
-fn tokens(scheme: Scheme) -> Tokens {
-    Tokens::adwaita(scheme, ADWAITA_BLUE)
 }
 
 fn opacity() -> Number {
@@ -182,7 +179,7 @@ fn settings(
                     let readout = rows
                         .row(PrefRow::new("Readout color").color(&mut s.readout_color, &palette));
                     if first.replace(false) {
-                        Popup::open_id(ui_ctx(&readout), Popup::default_response_id(&readout));
+                        Popup::open_id(&readout.ctx, Popup::default_response_id(&readout));
                     }
                     note(readout, "readout_color");
                 });
@@ -193,10 +190,6 @@ fn settings(
         s.changed.extend(out.inner);
         s.close |= out.close;
     }
-}
-
-fn ui_ctx(r: &egui::Response) -> &egui::Context {
-    &r.ctx
 }
 
 fn open_with(
@@ -218,16 +211,6 @@ fn open() -> Result<(TestUi<'static>, Rc<RefCell<State>>), TestError> {
     open_with(Scheme::Dark, false, false)
 }
 
-/// Focuses the widget labelled `label` and runs.
-fn focus(ui: &mut TestUi<'_>, label: &str) -> Result<(), TestError> {
-    ui.get(label)?.focus();
-    ui.run()
-}
-
-fn key(ui: &mut TestUi<'_>, key: Key) -> Result<(), TestError> {
-    ui.press_key(Modifiers::NONE, key)
-}
-
 fn value(ui: &TestUi<'_>, label: &str) -> Option<String> {
     ui.get(label).ok().and_then(|n| n.value())
 }
@@ -235,21 +218,16 @@ fn value(ui: &TestUi<'_>, label: &str) -> Option<String> {
 // Snapshots.
 
 #[test]
-fn prefs_match_dark_baseline() {
-    let (mut ui, _) = open_with(Scheme::Dark, false, true).unwrap();
-    assert!(
-        ui.has(HEX_ENTRY),
-        "the color popover is open in the snapshot"
-    );
-    let image = ui.render().unwrap();
-    assert_snapshot!("prefs-dark", &image);
-}
-
-#[test]
-fn prefs_match_light_baseline() {
-    let (mut ui, _) = open_with(Scheme::Light, false, true).unwrap();
-    let image = ui.render().unwrap();
-    assert_snapshot!("prefs-light", &image);
+fn prefs_match_baselines() {
+    for scheme in SCHEMES {
+        let (mut ui, _) = open_with(scheme, false, true).unwrap();
+        assert!(
+            ui.has(HEX_ENTRY),
+            "the color popover is open in the snapshot"
+        );
+        let image = ui.render().unwrap();
+        assert_snapshot!(&format!("prefs-{}", scheme.name()), &image);
+    }
 }
 
 // Metrics.
@@ -435,18 +413,8 @@ fn slider_row_follows_a_click_on_the_track() {
     // The far left of the track is the minimum.
     let pos = egui::pos2(rect.min.x + 2.0, rect.center().y);
     ui.harness().hover_at(pos);
-    ui.harness().event(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
-    ui.harness().event(egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    press(&mut ui, pos, true);
+    press(&mut ui, pos, false);
     ui.run().unwrap();
     assert_eq!(s.borrow().opacity, 0.0);
     assert!(

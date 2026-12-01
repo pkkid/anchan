@@ -8,7 +8,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, RichText, Vec2};
 use shade_color::{Model, ModelColor};
 use shade_core::Color;
 use shade_ui_kit::testing::{TestError, TestUi};
-use shade_ui_kit::tokens::{ADWAITA_BLUE, label_style};
+use shade_ui_kit::tokens::label_style;
 use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::widgets::pill::{Hint, HintBar, OsdButton, OsdPill, ValuePill};
 use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
@@ -16,6 +16,8 @@ use shade_ui_kit::widgets::swatch::{
     Swatch, SwatchDrop, SwatchGrid, SwatchItem, SwatchShape, SwatchStrip,
 };
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
+
+use crate::support::{SCHEMES, drag, focus, key, press, tokens};
 
 // The colors below are user content shown by the widgets, not UI colors.
 fn shade_blue() -> Color {
@@ -144,60 +146,50 @@ fn model_name(model: Model) -> &'static str {
     }
 }
 
-fn sheet(scheme: Scheme) -> Result<TestUi<'static>, TestError> {
-    let tokens = Tokens::adwaita(scheme, ADWAITA_BLUE);
-    TestUi::new(tokens, Vec2::new(640.0, 940.0), color_sheet(tokens))
-}
-
 #[test]
-fn color_sheet_matches_dark_baseline() {
-    let mut ui = sheet(Scheme::Dark).unwrap();
-    for label in ["Red", "Cyan", "Chroma", "Green-red", "Red value"] {
-        assert!(ui.has(label), "{label}");
+fn color_sheet_matches_baselines() {
+    for scheme in SCHEMES {
+        let t = tokens(scheme);
+        let mut ui = TestUi::new(t, Vec2::new(640.0, 940.0), color_sheet(t)).unwrap();
+        for label in ["Red", "Cyan", "Chroma", "Green-red", "Red value"] {
+            assert!(ui.has(label), "{label}");
+        }
+        let image = ui.render().unwrap();
+        assert_snapshot!(&format!("color-widgets-{}", scheme.name()), &image);
     }
-    let image = ui.render().unwrap();
-    assert_snapshot!("color-widgets-dark", &image);
 }
 
-#[test]
-fn color_sheet_matches_light_baseline() {
-    let mut ui = sheet(Scheme::Light).unwrap();
-    let image = ui.render().unwrap();
-    assert_snapshot!("color-widgets-light", &image);
-}
-
-/// A UI with one RGB slider for `channel` of Shade Blue; returns it and the events it saw.
+/// The events a slider under test reported.
 type Events = Rc<RefCell<Vec<SliderEvent>>>;
 
-fn one_slider(channel: SliderChannel) -> Result<(TestUi<'static>, Events), TestError> {
-    let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
+/// A UI with one slider for `channel` of `color`, and the events it reports.
+fn slider_ui(
+    color: ModelColor,
+    channel: SliderChannel,
+) -> Result<(TestUi<'static>, Events), TestError> {
+    let t = tokens(Scheme::Dark);
     let events = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&events);
-    let color = ModelColor::from_color(Model::Rgb, shade_blue());
-    let ui = TestUi::new(tokens, Vec2::new(320.0, 60.0), move |ui| {
-        let out = ColorSlider::new(&tokens, color, channel).show(ui);
+    let ui = TestUi::new(t, Vec2::new(320.0, 60.0), move |ui| {
+        let out = ColorSlider::new(&t, color, channel).show(ui);
         seen.borrow_mut().extend(out.events);
     })?;
     Ok((ui, events))
 }
 
-/// The track's x for a value in `0..=1`, as the widget lays it out.
-fn track_x(ui: &TestUi<'_>, label: &str, f: f32) -> Result<(f32, f32), TestError> {
+/// [`slider_ui`] for `channel` of Shade Blue in RGB.
+fn one_slider(channel: SliderChannel) -> Result<(TestUi<'static>, Events), TestError> {
+    slider_ui(ModelColor::from_color(Model::Rgb, shade_blue()), channel)
+}
+
+/// The track's point for a value in `0..=1`, as the widget lays it out.
+fn track_at(ui: &TestUi<'_>, label: &str, f: f32) -> Result<Pos2, TestError> {
     let rect = ui.get(label)?.rect();
     let r = 7.0;
-    Ok((
+    Ok(Pos2::new(
         rect.left() + r + (rect.width() - 2.0 * r) * f,
         rect.center().y,
     ))
-}
-
-fn press(ui: &mut TestUi<'_>, pos: Pos2, pressed: bool) {
-    ui.harness().event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
 }
 
 fn values(events: &[SliderEvent]) -> Vec<(f64, bool)> {
@@ -210,33 +202,21 @@ fn values(events: &[SliderEvent]) -> Vec<(f64, bool)> {
         .collect()
 }
 
-fn drag(ui: &mut TestUi<'_>, from: Pos2, to: Pos2, shift: bool) -> Result<(), TestError> {
-    if shift {
-        ui.harness()
-            .event(Event::ModifiersChanged(Modifiers::SHIFT));
-    }
-    ui.harness().hover_at(from);
-    press(ui, from, true);
-    ui.step();
-    for k in 1..=4 {
-        let p = from + (to - from) * (k as f32 / 4.0);
-        ui.harness().hover_at(p);
-        ui.step();
-    }
-    press(ui, to, false);
-    ui.step();
-    if shift {
-        ui.harness().event(Event::ModifiersChanged(Modifiers::NONE));
-    }
+/// A [`drag`] with Shift held throughout.
+fn shift_drag(ui: &mut TestUi<'_>, from: Pos2, to: Pos2) -> Result<(), TestError> {
+    ui.harness()
+        .event(Event::ModifiersChanged(Modifiers::SHIFT));
+    drag(ui, from, to)?;
+    ui.harness().event(Event::ModifiersChanged(Modifiers::NONE));
     ui.run()
 }
 
 #[test]
 fn a_drag_reports_start_values_and_end() {
     let (mut ui, events) = one_slider(SliderChannel::Channel(0)).unwrap();
-    let (x0, y) = track_x(&ui, "Red", 0.5).unwrap();
-    let (x1, _) = track_x(&ui, "Red", 0.9).unwrap();
-    drag(&mut ui, Pos2::new(x0, y), Pos2::new(x1, y), false).unwrap();
+    let from = track_at(&ui, "Red", 0.5).unwrap();
+    let to = track_at(&ui, "Red", 0.9).unwrap();
+    drag(&mut ui, from, to).unwrap();
     let ev = events.borrow().clone();
     assert_eq!(ev.first(), Some(&SliderEvent::DragStart), "{ev:?}");
     assert_eq!(ev.last(), Some(&SliderEvent::DragEnd), "{ev:?}");
@@ -255,9 +235,9 @@ fn a_drag_reports_start_values_and_end() {
 #[test]
 fn shift_drag_reports_the_lock() {
     let (mut ui, events) = one_slider(SliderChannel::Channel(1)).unwrap();
-    let (x0, y) = track_x(&ui, "Green", 0.2).unwrap();
-    let (x1, _) = track_x(&ui, "Green", 0.6).unwrap();
-    drag(&mut ui, Pos2::new(x0, y), Pos2::new(x1, y), true).unwrap();
+    let from = track_at(&ui, "Green", 0.2).unwrap();
+    let to = track_at(&ui, "Green", 0.6).unwrap();
+    shift_drag(&mut ui, from, to).unwrap();
     let v = values(&events.borrow());
     assert!(!v.is_empty());
     assert!(v.iter().all(|(_, locked)| *locked), "{v:?}");
@@ -266,8 +246,7 @@ fn shift_drag_reports_the_lock() {
 #[test]
 fn double_click_on_the_knob_reports_reset() {
     let (mut ui, events) = one_slider(SliderChannel::Channel(0)).unwrap();
-    let (x, y) = track_x(&ui, "Red", 53.0 / 255.0).unwrap();
-    let knob = Pos2::new(x, y);
+    let knob = track_at(&ui, "Red", 53.0 / 255.0).unwrap();
     ui.harness().hover_at(knob);
     ui.run().unwrap();
     // The harness runs each queued event in its own 0.25 s step, longer than egui's
@@ -289,8 +268,7 @@ fn double_click_on_the_knob_reports_reset() {
 #[test]
 fn a_click_on_the_track_jumps_there() {
     let (mut ui, events) = one_slider(SliderChannel::Channel(2)).unwrap();
-    let (x, y) = track_x(&ui, "Blue", 0.25).unwrap();
-    let at = Pos2::new(x, y);
+    let at = track_at(&ui, "Blue", 0.25).unwrap();
     ui.harness().hover_at(at);
     press(&mut ui, at, true);
     press(&mut ui, at, false);
@@ -303,12 +281,11 @@ fn a_click_on_the_track_jumps_there() {
 #[test]
 fn arrow_keys_move_the_slider() {
     let (mut ui, events) = one_slider(SliderChannel::Channel(0)).unwrap();
-    ui.get("Red").unwrap().focus();
-    ui.run().unwrap();
-    ui.press_key(Modifiers::NONE, Key::ArrowRight).unwrap();
-    ui.press_key(Modifiers::NONE, Key::ArrowLeft).unwrap();
+    focus(&mut ui, "Red").unwrap();
+    key(&mut ui, Key::ArrowRight).unwrap();
+    key(&mut ui, Key::ArrowLeft).unwrap();
     ui.press_key(Modifiers::SHIFT, Key::ArrowUp).unwrap();
-    ui.press_key(Modifiers::NONE, Key::End).unwrap();
+    key(&mut ui, Key::End).unwrap();
     let v: Vec<f64> = values(&events.borrow()).iter().map(|(v, _)| *v).collect();
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
     assert_eq!(v.len(), 4, "{v:?}");
@@ -320,18 +297,10 @@ fn arrow_keys_move_the_slider() {
 
 #[test]
 fn hue_keys_wrap() {
-    let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
-    let events = Rc::new(RefCell::new(Vec::new()));
-    let seen = Rc::clone(&events);
-    let color = ModelColor::new(Model::Hsl, &[0.0, 0.5, 0.5], 1.0).unwrap();
-    let mut ui = TestUi::new(tokens, Vec2::new(320.0, 60.0), move |ui| {
-        let out = ColorSlider::new(&tokens, color, SliderChannel::Channel(0)).show(ui);
-        seen.borrow_mut().extend(out.events);
-    })
-    .unwrap();
-    ui.get("Hue").unwrap().focus();
-    ui.run().unwrap();
-    ui.press_key(Modifiers::NONE, Key::ArrowLeft).unwrap();
+    let hsl = ModelColor::new(Model::Hsl, &[0.0, 0.5, 0.5], 1.0).unwrap();
+    let (mut ui, events) = slider_ui(hsl, SliderChannel::Channel(0)).unwrap();
+    focus(&mut ui, "Hue").unwrap();
+    key(&mut ui, Key::ArrowLeft).unwrap();
     assert_eq!(values(&events.borrow()), vec![(359.0, false)]);
 }
 
@@ -342,12 +311,10 @@ fn typing_a_value_reports_it() {
         ui.get("Alpha value").unwrap().value().as_deref(),
         Some("100%")
     );
-    let entry = ui.get("Alpha value").unwrap();
-    entry.focus();
-    ui.run().unwrap();
+    focus(&mut ui, "Alpha value").unwrap();
     ui.press_key(Modifiers::COMMAND, Key::A).unwrap();
     ui.type_text("Alpha value", "40%").unwrap();
-    ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
+    key(&mut ui, Key::Enter).unwrap();
     assert_eq!(values(&events.borrow()), vec![(0.4, false)]);
 }
 
@@ -382,7 +349,7 @@ fn slider_channels_and_gradients() {
 type Seen = Rc<RefCell<(Vec<usize>, Vec<SwatchDrop>, Vec<SwatchDrop>)>>;
 
 fn swatch_ui() -> Result<(TestUi<'static>, Seen), TestError> {
-    let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
+    let tokens = tokens(Scheme::Dark);
     let seen: Seen = Rc::default();
     let s = Rc::clone(&seen);
     let colors = palette();
@@ -419,25 +386,12 @@ fn swatches_are_named_and_clickable() {
     assert_eq!(seen.borrow().0, vec![2, 101]);
 }
 
-fn drag_between(ui: &mut TestUi<'_>, from: Pos2, to: Pos2) -> Result<(), TestError> {
-    ui.harness().hover_at(from);
-    press(ui, from, true);
-    ui.step();
-    for k in 1..=6 {
-        ui.harness().hover_at(from + (to - from) * (k as f32 / 6.0));
-        ui.step();
-    }
-    press(ui, to, false);
-    ui.step();
-    ui.run()
-}
-
 #[test]
 fn a_swatch_dropped_on_a_swatch_reports_the_color_and_target() {
     let (mut ui, seen) = swatch_ui().unwrap();
     let from = ui.get("Shade Blue").unwrap().rect().center();
     let to = ui.get("#E01B24").unwrap().rect().center();
-    drag_between(&mut ui, from, to).unwrap();
+    drag(&mut ui, from, to).unwrap();
     assert_eq!(
         seen.borrow().2,
         vec![SwatchDrop {
@@ -455,7 +409,7 @@ fn a_swatch_dropped_beside_the_swatches_reports_an_add() {
     // The grid has four columns but two swatches: the third cell is empty space.
     let last = ui.get("#F6D32D").unwrap().rect();
     let to = last.center() + Vec2::new(last.width(), 0.0);
-    drag_between(&mut ui, from, to).unwrap();
+    drag(&mut ui, from, to).unwrap();
     assert_eq!(
         seen.borrow().2,
         vec![SwatchDrop {
@@ -469,13 +423,13 @@ fn a_swatch_dropped_beside_the_swatches_reports_an_add() {
 fn a_swatch_dropped_on_itself_reports_nothing() {
     let (mut ui, seen) = swatch_ui().unwrap();
     let at = ui.get("Paper").unwrap().rect().center();
-    drag_between(&mut ui, at, at + Vec2::new(4.0, 8.0)).unwrap();
+    drag(&mut ui, at, at + Vec2::new(4.0, 8.0)).unwrap();
     assert!(seen.borrow().1.is_empty());
 }
 
 #[test]
 fn osd_pill_reports_the_clicked_button() {
-    let tokens = Tokens::adwaita(Scheme::Light, ADWAITA_BLUE);
+    let tokens = tokens(Scheme::Light);
     let clicked = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&clicked);
     let mut ui = TestUi::new(tokens, Vec2::new(240.0, 80.0), move |ui| {
@@ -490,7 +444,7 @@ fn osd_pill_reports_the_clicked_button() {
 
 #[test]
 fn pills_are_readable_by_assistive_tech() {
-    let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
+    let tokens = tokens(Scheme::Dark);
     let ui = TestUi::new(tokens, Vec2::new(400.0, 100.0), move |ui| {
         let _ = ValuePill::new(&tokens, "rgb(53, 132, 228)").show(ui);
         let _ = HintBar::new(&tokens, &HINTS).show(ui);
@@ -503,27 +457,25 @@ fn pills_are_readable_by_assistive_tech() {
 #[test]
 fn tab_commits_a_typed_value() {
     let (mut ui, events) = one_slider(SliderChannel::Alpha).unwrap();
-    ui.get("Alpha value").unwrap().focus();
-    ui.run().unwrap();
+    focus(&mut ui, "Alpha value").unwrap();
     ui.press_key(Modifiers::COMMAND, Key::A).unwrap();
     ui.type_text("Alpha value", "25").unwrap();
-    ui.press_key(Modifiers::NONE, Key::Tab).unwrap();
+    key(&mut ui, Key::Tab).unwrap();
     assert_eq!(values(&events.borrow()), vec![(0.25, false)]);
 }
 
 #[test]
 fn a_release_away_from_the_last_move_reports_the_final_value() {
     let (mut ui, events) = one_slider(SliderChannel::Channel(0)).unwrap();
-    let (x0, y) = track_x(&ui, "Red", 0.5).unwrap();
-    let (x1, _) = track_x(&ui, "Red", 0.6).unwrap();
-    let (x2, _) = track_x(&ui, "Red", 0.8).unwrap();
-    ui.harness().hover_at(Pos2::new(x0, y));
-    press(&mut ui, Pos2::new(x0, y), true);
+    let start = track_at(&ui, "Red", 0.5).unwrap();
+    let middle = track_at(&ui, "Red", 0.6).unwrap();
+    let end = track_at(&ui, "Red", 0.8).unwrap();
+    ui.harness().hover_at(start);
+    press(&mut ui, start, true);
     ui.step();
-    ui.harness().hover_at(Pos2::new(x1, y));
+    ui.harness().hover_at(middle);
     ui.step();
     // The last move, the release and a move after it all land in the same frame.
-    let end = Pos2::new(x2, y);
     let input = ui.harness().input_mut();
     input.events.push(Event::PointerMoved(end));
     input.events.push(Event::PointerButton {
@@ -532,7 +484,7 @@ fn a_release_away_from_the_last_move_reports_the_final_value() {
         pressed: false,
         modifiers: Modifiers::NONE,
     });
-    input.events.push(Event::PointerMoved(Pos2::new(x0, y)));
+    input.events.push(Event::PointerMoved(start));
     ui.step();
     ui.run().unwrap();
     let ev = events.borrow().clone();
@@ -543,7 +495,7 @@ fn a_release_away_from_the_last_move_reports_the_final_value() {
 
 #[test]
 fn an_empty_strip_takes_a_drop() {
-    let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
+    let tokens = tokens(Scheme::Dark);
     let seen = Rc::new(RefCell::new((None, Vec::new())));
     let s = Rc::clone(&seen);
     let mut ui = TestUi::new(tokens, Vec2::new(320.0, 200.0), move |ui| {
@@ -559,7 +511,7 @@ fn an_empty_strip_takes_a_drop() {
     let strip = seen.borrow().0.unwrap();
     assert!(strip.height() > 0.0, "{strip:?}");
     let from = ui.get("Shade Blue").unwrap().rect().center();
-    drag_between(&mut ui, from, strip.center()).unwrap();
+    drag(&mut ui, from, strip.center()).unwrap();
     assert_eq!(
         seen.borrow().1,
         vec![SwatchDrop {
