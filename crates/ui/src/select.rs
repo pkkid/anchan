@@ -229,6 +229,7 @@ impl Grip {
         }
     }
 
+    /// The pointer over it, or while it is held.
     fn cursor(self) -> CursorIcon {
         match self {
             Grip::Move => CursorIcon::Move,

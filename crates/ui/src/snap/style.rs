@@ -165,6 +165,7 @@ impl Subject {
         }
     }
 
+    /// The flat style the controls read, when there is one.
     fn style(&self) -> Option<&Map<String, Value>> {
         match self {
             Subject::Selection { style, .. } | Subject::Tool { style, .. } => Some(style),

@@ -77,6 +77,7 @@ struct LooksState {
     focus: bool,
 }
 
+/// Where [`LooksState`] lives in egui memory.
 fn state_id() -> Id {
     Id::unique("shade-snap-looks")
 }

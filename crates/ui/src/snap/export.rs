@@ -447,6 +447,8 @@ impl SaveAs {
         }
     }
 
+    /// The chooser answered: writes to the chosen path, or ends the flow on a cancel.
+    /// `None` while the replace dialog asks.
     fn chosen(
         &mut self,
         cx: &mut Cx,
