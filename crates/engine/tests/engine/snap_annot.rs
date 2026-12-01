@@ -227,6 +227,40 @@ fn a_coalesced_drag_of_moves_is_one_undo_step() {
 }
 
 #[test]
+fn a_new_number_follows_the_highest_one_left_through_undo_and_redo() {
+    let mut s = session();
+    let num = |s: &Session, n: u64| s.snap().document().unwrap().number_of(id(n));
+    let ones: Vec<u64> = (0..3).map(|i| number(&mut s, f64::from(i))).collect();
+    assert_eq!(num(&s, ones[2]), Some(3));
+
+    // Delete the top badge: the next one takes its number back.
+    run(&mut s, "snap.annot.delete", json!({"ids": [ones[2]]}));
+    let again = number(&mut s, 5.0);
+    assert_eq!(num(&s, again), Some(3));
+    // Undo the add and the delete, then redo both: the numbers follow the badges.
+    let after = s.snap().clone();
+    run(&mut s, "snap.undo", json!({}));
+    assert_eq!(order(&s), ones[..2]);
+    run(&mut s, "snap.undo", json!({}));
+    assert_eq!(order(&s), ones);
+    assert_eq!(num(&s, ones[2]), Some(3));
+    run(&mut s, "snap.redo", json!({}));
+    run(&mut s, "snap.redo", json!({}));
+    assert_eq!(s.snap(), &after);
+    assert_eq!(num(&s, again), Some(3));
+
+    // A rectangle on top changes nothing; with every badge gone the next one is 1.
+    rect(&mut s, 0.0, 0.0);
+    let ids: Vec<u64> = vec![ones[0], ones[1], again];
+    let four = number(&mut s, 6.0);
+    assert_eq!(num(&s, four), Some(4));
+    run(&mut s, "snap.annot.delete", json!({"ids": [four]}));
+    run(&mut s, "snap.annot.delete", json!({"ids": ids}));
+    let first = number(&mut s, 7.0);
+    assert_eq!(num(&s, first), Some(1));
+}
+
+#[test]
 fn deleting_a_number_renumbers_the_rest_and_undo_restores_it() {
     let mut s = session();
     let one = number(&mut s, 1.0);

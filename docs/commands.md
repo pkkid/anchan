@@ -217,7 +217,8 @@ changes fail with `io` until it is fixed.
   each selected annotation it restyles its tool's default; the result's `remembered` is `true`, `false` (off) or
   `{ error }` when the settings could not be saved (the edit stands).
 - Number badges are numbered by their order among the badges, so deleting or restacking one
-  renumbers the rest. `reorder` keeps the order of `ids` among themselves: `front` and `back`
+  renumbers the rest, and a new badge is always one more than the badges left (after deleting
+  the top badge, the next one takes its number; with none left, it is 1). `reorder` keeps the order of `ids` among themselves: `front` and `back`
   move them to the top or bottom, `forward` and `backward` one step past the next other
   annotation, and an index (0 is the bottom) puts the first of them there among the others,
   clamped to the end.

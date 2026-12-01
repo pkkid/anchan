@@ -745,3 +745,35 @@ fn a_click_on_the_stage_shows_the_shape_in_style_or_highlights_its_layer() {
     click_at(&mut ui, 180.0, 115.0);
     assert!(ui.has("Style tab") && shows(&mut ui, "Corners"));
 }
+
+#[test]
+fn deleting_the_top_badge_then_clicking_shows_its_number_again() {
+    let (app, mut ui, _png) = editor("numbers");
+    ui.press_key(Modifiers::NONE, Key::N).unwrap();
+    for x in [40.0, 120.0, 200.0] {
+        click_at(&mut ui, x, 40.0);
+    }
+    ui.press_key(Modifiers::NONE, Key::V).unwrap();
+    click_at(&mut ui, 200.0, 40.0);
+    let top = annotations(&app)[2]["id"].clone();
+    assert_eq!(selection(&app), json!([top]));
+    ui.press_key(Modifiers::NONE, Key::Delete).unwrap();
+    assert_eq!(annotations(&app).len(), 2);
+
+    ui.press_key(Modifiers::NONE, Key::N).unwrap();
+    click_at(&mut ui, 200.0, 120.0);
+    let numbers: Vec<Option<usize>> = {
+        let app = app.borrow();
+        let doc = app.session().snap().document().unwrap();
+        doc.annotations()
+            .iter()
+            .map(|a| doc.number_of(a.id))
+            .collect()
+    };
+    assert_eq!(numbers, [Some(1), Some(2), Some(3)]);
+    // The stage, updated in parts, shows what a whole upload shows.
+    let partial = ui.render().unwrap();
+    ui.click("Zoom in").unwrap();
+    ui.click("Fit").unwrap();
+    assert!(ui.render().unwrap().data() == partial.data());
+}
