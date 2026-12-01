@@ -54,14 +54,6 @@ impl Envelope {
     pub fn is_ok(&self) -> bool {
         matches!(self, Envelope::Ok(_))
     }
-
-    /// Back to a `Result`, dropping suggestions.
-    pub fn into_result(self) -> Result<Value, Error> {
-        match self {
-            Envelope::Ok(v) => Ok(v),
-            Envelope::Err(f) => Err(Error::new(f.code, f.message)),
-        }
-    }
 }
 
 /// The wire shape. Kept private so an envelope with both or neither of `result` and `error`
@@ -117,11 +109,7 @@ mod tests {
         for (env, wire) in table {
             assert_eq!(serde_json::to_value(&env).unwrap(), wire);
         }
-        let ok = Envelope::ok(json!({"a": 1}));
-        assert!(ok.is_ok());
-        assert_eq!(ok.into_result().unwrap(), json!({"a": 1}));
-        let err = Envelope::err(Error::bad_params("nope"), vec![]);
-        assert!(!err.is_ok());
-        assert_eq!(err.into_result().unwrap_err().code, ErrorCode::BadParams);
+        assert!(Envelope::ok(json!({"a": 1})).is_ok());
+        assert!(!Envelope::err(Error::bad_params("nope"), vec![]).is_ok());
     }
 }

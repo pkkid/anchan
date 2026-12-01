@@ -181,11 +181,6 @@ impl Keymap {
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
     }
-
-    /// The bindings that run command `id`, for menus and tooltips.
-    pub fn keys_for<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Binding> + 'a {
-        self.bindings.iter().filter(move |b| b.id == id)
-    }
 }
 
 /// Modifiers in their canonical order.
@@ -284,7 +279,6 @@ mod tests {
         assert_eq!(map.resolve(Context::Snap, "Ctrl+Z").unwrap().id, "test.a");
         assert!(map.resolve(Context::Pick, "Ctrl+Y").is_none());
         assert!(map.resolve(Context::Pick, "Hyper+Y").is_none());
-        assert_eq!(map.keys_for("test.b").count(), 1);
     }
 
     #[test]
