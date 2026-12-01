@@ -40,7 +40,8 @@ shade mcp
 ```
 
 `shade snap --area` captures straight away: the running Shade (or a new one) takes the
-screenshot first and opens the editor after, so no Shade window is in the shot. `--delay` is
+screenshot first, shows its area selector over it, and opens the editor after, so no Shade
+window is in the shot. `--delay` is
 in seconds (fractions allowed, at most an hour), and `--open` takes a path relative to where
 the command runs. Mixing a capture mode with another mode or with `--open`, or `--delay` and
 `--pointer` without a capture, is a usage error (exit code 2).
@@ -68,9 +69,16 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
 
 ### Capture
 
-- On GNOME Wayland, capture goes through the desktop's screenshot portal. Area and window
-  selection use GNOME's own screenshot UI, because Wayland does not let apps grab the screen
-  themselves.
+- On GNOME Wayland, capture goes through the desktop's screenshot portal, because Wayland
+  does not let apps grab the screen themselves.
+- **Screen** captures the current monitor only: the monitor the pointer is on, which is where
+  the desktop puts Shade's full-screen capture window.
+- **Area** uses Shade's own selector: a screenshot is taken at once and frozen full screen on
+  the current monitor, and the user drags a rectangle with a thin outline and small square
+  handles, a dimmed outside, a live size in pixels and a magnifier beside the pointer. Arrows
+  nudge it (Shift for 10 px), Enter or a double-click captures, Esc cancels. The result is cut
+  from the frozen screenshot, so it is exactly what was shown.
+- **Window** uses GNOME's own screenshot UI, since Wayland gives apps no list of windows.
 - Other inputs:
   - open a file
   - paste an image or an image file (Ctrl+V)
@@ -137,8 +145,10 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
 
 ### Eyedropper
 
-- On Wayland, a screenshot is taken through the portal and frozen, and Shade draws its own
-  fullscreen loupe over it. The same design is used on every platform.
+- On Wayland, a screenshot is taken through the portal and frozen, and Shade shows its own
+  loupe in a transparent full-screen window on the current monitor: the live desktop stays
+  visible and only the magnifier, showing the frozen pixels under the pointer, is drawn. The
+  same design is used on every platform.
 - **Loupe:** a round magnifier with a pixel grid, a two-tone center target that is visible on
   any color, and a value pill showing the hex value and coordinates.
 - **Keys:**
@@ -283,6 +293,7 @@ actions that run `shade snap --area`, `shade pick` and `shade ruler`.
 | 2026-11-29 | GNOME is the primary platform and must look native; Windows and macOS soon after v1 |
 | 2026-11-29 | Background mode with a tray icon is optional; on-demand is the alternative |
 | 2026-11-29 | Capture uses GNOME's screenshot portal UI on Wayland |
+| 2026-12-01 | Area capture uses Shade's own selector over a frozen screenshot (GNOME's UI is hard to be precise with and cannot be restyled); window capture keeps GNOME's UI. Screen captures and the loupe cover only the current monitor, and the loupe draws only its magnifier over the live desktop |
 | 2026-11-29 | Global shortcuts are CLI lines bound by the user in GNOME Settings |
 | 2026-11-29 | Ship Flatpak and AppImage on Linux |
 | 2026-11-29 | Pick v1 includes the zoom loupe, the slider editor and everything Colorpecker had, plus palettes |

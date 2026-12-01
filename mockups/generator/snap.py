@@ -391,3 +391,42 @@ def snap_close_dialog(px, py):
     frame(dlg, 24, 216, 20, 20, fill="#ffffff1a", r=5)
     text(dlg, 52, 218, "Always copy and close", 12, DIM)
     return dlg
+
+def snap_area_select(px, py):
+    """Shade's own area selector over the frozen screen of the current monitor."""
+    from pick import desktop, fake_browser, loupe_image
+    W, H = 1440, 900
+    d = desktop("Snap / Area selector (frozen screen)", px, py, W, H)
+    fake_browser(d, 160, 90, 1000, 640)
+    # The selection: the browser's hero banner and button, while its corner is dragged.
+    sx, sy, sw_, sh = 196, 150, 560, 230
+    dim = "#00000080"
+    rect(d, 0, 0, W, sy, fill=dim, name="Dim above")
+    rect(d, 0, sy + sh, W, H - sy - sh, fill=dim, name="Dim below")
+    rect(d, 0, sy, sx, sh, fill=dim, name="Dim left")
+    rect(d, sx + sw_, sy, W - sx - sw_, sh, fill=dim, name="Dim right")
+    rect(d, sx, sy, sw_, sh, fill="none", stroke=ACC, sw=1, align="outside", name="Selection outline")
+    k = 7
+    for hx_, hy_ in [(0, 0), (0.5, 0), (1, 0), (1, 0.5), (1, 1), (0.5, 1), (0, 1), (0, 0.5)]:
+        rect(d, sx + sw_ * hx_ - k / 2, sy + sh * hy_ - k / 2, k, k, fill="#ffffff", stroke=ACC, sw=1, name="Handle")
+    pill = frame(d, sx + sw_ / 2 - 64, sy + sh + 8, 128, 28, name="Size pill", fill="#1e1e22f2", r=14, fx=SOFT)
+    ctext(pill, 0, 0, 128, 28, "1120 × 460", 12, FG, "Bold", font=MONO)
+    # The magnifier below and right of the pointer (at the dragged corner).
+    L = 120
+    cx, cy = sx + sw_ + 24 + L / 2 + 4, sy + sh + 24 + L / 2 + 4
+    lo = ell(d, cx - L / 2, cy - L / 2, L, L, name="Magnifier", fill="#000000", stroke="#ffffff", sw=4, fx=SHADOW, align="outside")
+    fill_image(lo, loupe_image(), mode="fill")
+    z = L / 15
+    rect(d, cx - z / 2, cy - z / 2, z, z, fill="none", stroke="#ffffff", sw=2, name="Target outer", align="outside")
+    rect(d, cx - z / 2, cy - z / 2, z, z, fill="none", stroke="#000000", sw=1, name="Target inner", align="inside")
+    # The hint bar.
+    hints = [("Drag", "select"), ("Arrows", "move"), ("Enter", "capture"), ("Esc", "cancel")]
+    width = 20 + sum(len(k_) * 7.5 + 24 + len(v) * 6.6 + 22 for k_, v in hints)
+    hb = frame(d, W / 2 - width / 2, H - 70, width, 44, name="Hint bar", fill="#1e1e22f2", r=22, fx=SHADOW)
+    x = 20
+    for k_, v in hints:
+        kb = frame(hb, x, 11, len(k_) * 7.5 + 16, 22, fill="#ffffff1f", r=6)
+        ctext(kb, 0, 0, len(k_) * 7.5 + 16, 22, k_, 11, FG, "Bold")
+        x += len(k_) * 7.5 + 24
+        vtext(hb, x, 0, 44, v, 12, DIM); x += len(v) * 6.6 + 22
+    return d

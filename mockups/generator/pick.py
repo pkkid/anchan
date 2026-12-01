@@ -182,7 +182,7 @@ def fake_browser(par, x, y, w, h):
     return b
 
 def pick_loupe(px, py):
-    d = desktop("Pick / Eyedropper loupe (frozen screen)", px, py)
+    d = desktop("Pick / Eyedropper loupe (live desktop)", px, py)
     fake_browser(d, 160, 90, 1000, 640)
     # loupe at the edge of the "Get started" button (approx)
     cx, cy = 260 + 120, 90 + 222 + 10

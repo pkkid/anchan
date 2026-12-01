@@ -217,6 +217,20 @@ mockups:
   OSD.
 - **Start screen** (no image): large capture mode cards (Area, Window, Screen), delay and pointer
   options, recent screenshots, and default capture settings in the inspector.
+- **Area selector:** full screen on the current monitor over the frozen screenshot, drawn 1:1.
+  - Before a selection the whole monitor is dimmed (ink at 50%) under a crosshair. A drag
+    draws the selection; the outside stays dimmed and the selection shows the frozen pixels
+    undimmed, with a 1 px accent outline and eight 7 px square handles (paper fill, accent
+    edge; the side handles hide on a small selection).
+  - A value pill reads the size in pixels (`640 × 360`) under the selection, or above it
+    when there is no room.
+  - A 120 px magnifier (15 × 15 pixels, the loupe's look) sits below and right of the
+    pointer, flipping to the other side near edges, and hides while the selection is moved.
+  - Drag inside moves, handles resize, a click outside clears. Arrows move 1 px and
+    Shift+arrows 10 px; Enter or a double-click captures, Esc cancels. The hint bar lists
+    these and hides during a drag.
+  - Screen captures use the same window but take the whole monitor at once, so nothing is
+    seen.
 - **Crop:** dims the outside to 65% black, shows a rule-of-thirds grid while dragging, and uses
   corner brackets as handles. Apply and Reset live in the OSD, and Enter applies.
   - While the crop tool is active the OSD also has a "Crop the whole export" toggle: off crops
@@ -242,11 +256,14 @@ mockups:
   - The Formats tab lists every format with its value, a star and a copy button. At most three
     are starred; starring a fourth says why in a toast. Every copy shows a "Copied" toast.
 - **Loupe:**
-  - Full screen over the frozen screenshot, with a 210 px round magnifier, a 15 × 15 pixel grid
-    and a two-tone target square.
+  - A transparent full-screen window on the current monitor: the live desktop shows through,
+    and only a 210 px round magnifier of the frozen screenshot's pixels is drawn, with a
+    15 × 15 pixel grid and a two-tone target square on the middle pixel. The pointer is hidden.
   - A value pill sits below the loupe, a hint bar at the bottom, and a multi-pick bar at the
     top while Ctrl+clicking.
-  - The loupe flips to stay on screen near edges.
+  - The magnifier always stays centered on the pointer; near an edge it is cut off by the
+    monitor. The value pill moves above it when there is no room below and slides sideways to
+    stay on screen.
 - **Palettes library:**
   - A palette list column, then the selected palette as a grid of named color cards, ending in
     an "Add current" dashed card.

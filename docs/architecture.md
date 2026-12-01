@@ -9,7 +9,7 @@ agent can therefore do exactly the same things, and they get the same pixels out
 surfaces   ui (egui, all platforms) · shade CLI · MCP · control channel
 engine     Session, command registry, undo history, keymap, jobs, settings, palette store
 core       doc (markup model) · render · canvas (editor behaviour) · color · measure
-platform   traits: ScreenSource, ColorSampler, Clipboard, Shortcuts, Tray, Notifier,
+platform   traits: ScreenSource, Monitors, ColorSampler, Clipboard, Shortcuts, Tray, Notifier,
            Appearance, FileChooser, Instance, Launcher, WindowEffects
 backends   linux (portals via ashpd) · windows · macos · fixture (tests, headless)
 ```
@@ -294,8 +294,9 @@ menu is open.
 
 | Need | Linux (GNOME Wayland) | Windows | macOS |
 |---|---|---|---|
-| Capture | Screenshot portal (interactive for area and window, non-interactive for screen) | Graphics Capture | ScreenCaptureKit |
-| Eyedropper source | Non-interactive portal screenshot, frozen under Shade's loupe overlay; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
+| Capture | Non-interactive Screenshot portal capture of the whole desktop, cut to the current monitor (screen) or chosen in Shade's own area selector (area); the portal's interactive UI for window, and for area without a window | Graphics Capture | ScreenCaptureKit |
+| Monitor layout | `xdg-output` on a short Wayland connection | Later | Later |
+| Eyedropper source | Non-interactive portal screenshot, frozen, shown in the magnifier of Shade's transparent loupe overlay; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
 | Clipboard | X11 `CLIPBOARD` selection over Xwayland, bridged to Wayland by Mutter (text, image and files) | Win32 | NSPasteboard |
 | Global keys | User-bound GNOME shortcuts calling the CLI; GlobalShortcuts portal optional | RegisterHotKey | Carbon or event tap |
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
@@ -315,6 +316,7 @@ The traits live in `platform` (crates/platform/README.md has the details):
 | Trait | Does |
 |---|---|
 | `ScreenSource` | `capture(CaptureRequest { mode: Area \| Window \| Screen, pointer })` returns a `Screenshot` (RGBA image plus scale factor) |
+| `Monitors` | `layout()` returns the `MonitorLayout`: each monitor's name, logical rectangle and scale (empty when unknown) |
 | `ColorSampler` | `pick()` lets the user pick one pixel and returns its color |
 | `Clipboard` | `read()` and `write()` of text, an image or files |
 | `Shortcuts` | `bind`, `unbind`, `bindings`, and `take_activations` for pressed shortcuts |
@@ -343,6 +345,18 @@ the window and showed stale and smeared. The Linux backend (`WaylandEffects`) bi
 (libwayland through dlopen, no C build), and reads the display and surface only while their
 handles are borrowed. Calls fail with the shared error codes: `unsupported`, `cancelled`,
 `permission_denied`.
+
+**Monitors.** A whole-desktop screenshot (the Screenshot portal on GNOME) holds every
+monitor in one image, so the loupe and Snap's area selector need to know which pixels are the
+monitor their window is on. `MonitorLayout::pixel_rect` (in `platform`, pure and unit-tested)
+scales the union of the monitors' logical rectangles to the image: it holds for one monitor,
+monitors side by side, mixed and fractional scales and negative origins. The Linux backend
+(`WaylandMonitors`) reads the layout from `xdg-output` on a short Wayland connection of its
+own. Wayland gives no pointer position, but the compositor puts a new full-screen window on
+the current monitor, so "current" is wherever that window lands: the UI asks winit which
+monitor the root viewport's window is on, and matches a child viewport by its monitor's size
+and scale (a tie moves the window to the chosen monitor with `SetMonitor`). The window then
+maps 1:1 onto that monitor's pixels (`shade_ui::monitor`).
 
 The Fixture backend implements every trait from files and in-memory state, for tests and
 headless runs. A new session starts on a fixture with no screen, so capture and pick answer
