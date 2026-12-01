@@ -252,7 +252,11 @@ mockups:
 - Ticks and labels use the foreground color. The background can be translucent.
 - The readout uses the accent color.
 - The right-click menu has orientation radios, Background / Opacity / Length submenus, Blur
-  Background, Keep on Top…, Lock Position, Show Cursor Readout, Settings… and Close.
+  Background, Keep on Top…, Lock Position, Show Cursor Readout, Settings… and Close. It opens
+  at the pointer: it is drawn in the ruler's own window, which grows right and down while the
+  menu is open (Wayland windows cannot place themselves, so a menu window of its own opened in
+  the middle of the screen). A click anywhere outside the menu closes it, and Esc closes the
+  menu, not the ruler.
 - The settings dialog (double-click, Settings… or the Background "+") is a preferences dialog
   in its own window: the four presets as cards with a small ruler in each style, then
   Appearance (background and tick colors offering the preset and active palette colors,

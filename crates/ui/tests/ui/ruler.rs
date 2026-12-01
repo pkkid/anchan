@@ -247,3 +247,23 @@ fn double_click_opens_the_settings_dialog() {
     assert!(ui.has(settings::PRESETS), "the dialog is open");
     assert_eq!(toast_title(&app), None, "and no toast");
 }
+
+#[test]
+fn a_new_length_does_not_resize_the_window_through_its_builder() {
+    // The ruler sizes its own window; a builder that followed `ruler.length` would be sent
+    // again by eframe with every length a resize drag saves, fighting the drag.
+    let (app, mut ui) = ruler_app();
+    let opened = app.borrow().root_viewport().and_then(|b| b.inner_size);
+    assert_eq!(opened, Some(ruler::SIZE));
+    let set = app
+        .borrow_mut()
+        .run("ruler.length.set", json!({ "px": 800 }));
+    assert!(matches!(set, Run::Done(_)), "{set:?}");
+    ui.run().unwrap();
+    let now = app.borrow().root_viewport().and_then(|b| b.inner_size);
+    assert_eq!(
+        now,
+        Some(ruler::SIZE),
+        "the builder keeps the size it opened at"
+    );
+}

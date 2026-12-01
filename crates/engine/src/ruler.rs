@@ -207,17 +207,19 @@ pub struct RulerBlur {
     sent: Option<BlurRequest>,
     unsupported: bool,
     hosted: bool,
+    held: bool,
 }
 
 impl RulerBlur {
     /// The request to send for the blur `on` or off, with the ruler showing as `shape` in the
     /// window the request goes to (`None`: that window does not show the ruler, so any blur
-    /// is dropped), or `None` when it was already sent or the compositor cannot blur.
+    /// is dropped), or `None` when it was already sent or the compositor cannot blur. While
+    /// the blur is held ([`RulerBlur::held`]) it is asked off.
     pub fn next(&self, on: bool, shape: Option<RulerShape>) -> Option<BlurRequest> {
         if self.unsupported {
             return None;
         }
-        let want = shape.filter(|_| on).map(|s| {
+        let want = shape.filter(|_| on && !self.held).map(|s| {
             let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
             blur_region(side(s.width), side(s.height), side(s.radius))
         });
@@ -253,6 +255,16 @@ impl RulerBlur {
 
     pub(crate) fn set_hosted(&mut self, hosted: bool) {
         self.hosted = hosted;
+    }
+
+    /// Whether the blur is held off while the compositor moves the ruler
+    /// ([`crate::Session::hold_ruler_blur`]).
+    pub fn held(&self) -> bool {
+        self.held
+    }
+
+    pub(crate) fn set_held(&mut self, held: bool) {
+        self.held = held;
     }
 }
 

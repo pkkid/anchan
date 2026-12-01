@@ -35,7 +35,7 @@ use crate::ruler;
 use crate::screen::Screen;
 use crate::shell::{self, ShellState};
 use crate::snap::SnapScreen;
-use crate::{keys, loupe};
+use crate::{grab, keys, loupe};
 
 /// The main window's starting size in points.
 pub const MAIN_SIZE: [f32; 2] = [1280.0, 800.0];
@@ -112,6 +112,11 @@ pub struct ShadeApp {
     embedded: bool,
     /// The root moved to another window and still has to take its size.
     reshape: Option<Reshape>,
+    /// The size the ruler's window opened at, in points, while it is open. Its builder keeps
+    /// it: the ruler sizes its window itself ([`ruler::size_sync`]), and a builder size that
+    /// followed `ruler.length` would be sent again by eframe with every saved length, fighting
+    /// a resize drag.
+    ruler_size: Option<Vec2>,
 }
 
 impl ShadeApp {
@@ -139,6 +144,7 @@ impl ShadeApp {
             root_builder: None,
             embedded: false,
             reshape: None,
+            ruler_size: None,
         };
         app.open(tool);
         Ok(app)
@@ -355,6 +361,11 @@ impl ShadeApp {
             }
         }
 
+        self.ruler_size = match self.ruler_size {
+            Some(size) if self.ruler => Some(size),
+            _ if self.ruler => self.builder(Window::Ruler).inner_size,
+            _ => None,
+        };
         self.sync_root(&ctx);
         let first = Window::ALL.into_iter().filter(|w| self.in_root(*w));
         let rest = Window::ALL.into_iter().filter(|w| !self.in_root(*w));
@@ -390,8 +401,14 @@ impl ShadeApp {
         if !ruler_open && !self.session.ruler_blur().on() {
             return;
         }
-        let shape = (ruler_open && self.root == Window::Ruler)
-            .then(|| ruler::blur::shape(ctx, ctx.content_rect()));
+        let hosted = ruler_open && self.root == Window::Ruler;
+        // The ruler's own rect, not the window's: the window is bigger while its menu is open.
+        // (The harness embeds the ruler in a window of its own, so it uses the whole root.)
+        let shape = hosted.then(|| {
+            let drawn = ruler::drawn_rect(ctx).filter(|_| self.in_root(Window::Ruler));
+            ruler::blur::shape(ctx, drawn.unwrap_or_else(|| ctx.content_rect()))
+        });
+        self.session.hold_ruler_blur(hosted && ruler::moving(ctx));
         self.session.sync_ruler_blur(window, shape);
     }
 
@@ -476,7 +493,13 @@ impl ShadeApp {
                 .with_min_inner_size(mini::SIZE)
                 .with_resizable(false)
                 .with_transparent(true),
-            Window::Ruler => ruler::viewport(&self.session, APP_ID),
+            Window::Ruler => {
+                let mut builder = ruler::viewport(&self.session, APP_ID);
+                if let Some(size) = self.ruler_size {
+                    builder.inner_size = Some(size);
+                }
+                builder
+            }
             Window::Loupe => ViewportBuilder::default()
                 .with_title("Pick color")
                 .with_resizable(false)
@@ -534,7 +557,10 @@ impl ShadeApp {
             }
             Window::Ruler => {
                 let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
-                keys::handle(&ctx, &self.keymap, Context::Ruler, &mut cx);
+                // The open menu has the keys: Esc closes it, not the ruler.
+                if !ruler::menu::is_open(&ctx) {
+                    keys::handle(&ctx, &self.keymap, Context::Ruler, &mut cx);
+                }
                 ruler::show(ui, rect, &mut cx);
             }
             Window::Loupe => {
@@ -560,14 +586,14 @@ impl ShadeApp {
         let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
         keys::handle(ctx, &self.keymap, screen.context(), &mut cx);
         let out = shell::show(ui, rect, &mut cx, screen, &mut self.shell, &self.layout);
-        if out.drag {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
+        // Through `grab`: a move on a window that does not have the focus yet waits for it.
+        let start = out
+            .resize
+            .map(grab::Kind::Resize)
+            .or(out.drag.then_some(grab::Kind::Move));
+        grab::drive(ctx, egui::Id::unique("shade-main-grab"), start);
         if out.toggle_maximize {
             toggle_maximized(ctx);
-        }
-        if let Some(dir) = out.resize {
-            ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir));
         }
         if screen.take_close() {
             self.main = None;

@@ -3,6 +3,7 @@
 //! - [`app`]: [`ShadeApp`], the eframe app: the session, a window per tool, tokens, quitting.
 //! - [`dispatch`]: the only path to `Session::execute` ([`Cx::run`]), toasts and the busy state.
 //! - [`keys`]: key presses through the engine keymap.
+//! - [`grab`]: moving and resizing a window through the compositor.
 //! - [`screen`] and [`shell`]: the [`Screen`] trait and the shared shell that lays it out.
 //! - The slots: [`pick`] (screen, stage, adjust, formats, library), [`palette_tray`], [`mini`],
 //!   [`loupe`], and the [`snap`] and [`ruler`] placeholders.
@@ -13,6 +14,7 @@
 
 pub mod app;
 pub mod dispatch;
+pub mod grab;
 pub mod keys;
 pub mod loupe;
 pub mod mini;

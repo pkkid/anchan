@@ -2,22 +2,25 @@
 //! Background / Opacity / Length submenus, Blur Background, Keep on Top…, Lock Position, Show
 //! Cursor Readout, Settings… and Close. Every item runs a `ruler.*` command; Settings… opens [`settings`].
 //!
-//! The ruler window is only 40 px thick and an egui popup cannot leave its window, so the menu
-//! gets a window of its own: an undecorated, transparent immediate viewport ([`viewport_id`])
-//! big enough for the menu and one submenu beside it. Inside it the menu is the ui-kit popover,
-//! opened at its top left, so it looks and behaves like every other Shade menu (hover and arrow
-//! keys open submenus, Esc closes). It closes when an item fires, on a click outside the menu,
-//! on Esc, on a click on the ruler, and when its window loses focus. Where the platform reports window positions the
-//! window opens at the pointer; GNOME Wayland places it itself.
+//! The ruler window is only 40 px thick and an egui popup cannot leave its window, and on
+//! Wayland a window cannot place itself: a menu in a window of its own opened wherever the
+//! compositor put it, in the middle of the screen. So the menu is drawn in the ruler's own
+//! window instead. While it is open the ruler asks for a window big enough for the menu and a
+//! submenu beside it, measured from the pointer ([`room`]); the window grows right and down
+//! from its top left corner, which stays put, so the ruler does not move and the menu opens at
+//! the pointer. The ruler keeps its own size in the top left corner and the rest of the window
+//! is transparent. Once the window has grown (or the compositor would not grow it), the menu is
+//! the ui-kit popover at the pointer, so it looks and behaves like every other Shade menu
+//! (hover and arrow keys open submenus, Esc closes). It closes when an item fires, on a click
+//! outside the menu (in the grown window, so that click does not reach the window below), on
+//! Esc, on a click on the ruler, and when the ruler window loses the focus; the window then
+//! shrinks back to the ruler.
 //!
 //! "Keep on Top…" runs `ruler.keep_on_top`, which asks for the compositor's window menu; on
 //! GNOME the app answers with a toast naming Alt+Space ([`super::WINDOW_MENU_HINT`]), and the
 //! item's tooltip says so before it is clicked ([`KEEP_ON_TOP_NOTE`]).
 
-use egui::{
-    Id, Pos2, Rect, Response, Sense, TextStyle, Ui, Vec2, ViewportBuilder, ViewportClass,
-    ViewportId, WindowLevel,
-};
+use egui::{Id, Pos2, Rect, Response, Sense, TextStyle, Ui, Vec2, ViewportId};
 use serde_json::{Value, json};
 use shade_core::Color;
 use shade_engine::ruler::Preset;
@@ -27,7 +30,7 @@ use shade_ui_kit::widgets::swatch::Swatch;
 use shade_ui_kit::widgets::{Button, Icon};
 
 use super::settings;
-use crate::app::{APP_ID, hex_color};
+use crate::app::hex_color;
 use crate::dispatch::Cx;
 
 /// The "Horizontal" radio.
@@ -83,11 +86,6 @@ pub fn percent_label(percent: i64) -> String {
     format!("{percent}%")
 }
 
-/// The menu window's viewport.
-pub fn viewport_id() -> ViewportId {
-    ViewportId::from_hash_of("shade-ruler-menu")
-}
-
 /// The width of the menu itself, in points (the mockup's 280).
 pub fn menu_width(tokens: &Tokens) -> f32 {
     70.0 * tokens.spacing.grid
@@ -98,24 +96,37 @@ pub fn margin(tokens: &Tokens) -> f32 {
     4.0 * tokens.spacing.grid
 }
 
-/// The menu window's size: the menu, a submenu beside it and the shadow margins.
+/// The area the menu draws in: the menu, a submenu beside it and the shadow margins.
 pub fn window_size(tokens: &Tokens) -> Vec2 {
     let g = tokens.spacing.grid;
     Vec2::new(menu_width(tokens) * 2.0 + 2.0 * margin(tokens), 110.0 * g)
 }
 
+/// Where the menu's area starts, from the point it opens at: its top left corner sits at that
+/// point, less the shadow margins ([`body`]).
+fn inset(tokens: &Tokens) -> Vec2 {
+    let m = margin(tokens);
+    Vec2::new(m, m - tokens.spacing.grid)
+}
+
+/// How long to wait, in frames, for the window to grow before showing the menu anyway (a
+/// compositor that keeps the window smaller, at a screen edge).
+const PATIENCE: u32 = 8;
+
 /// What the menu remembers between frames, in the egui memory of the app.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct State {
-    /// The menu window is open.
+    /// The menu is open.
     open: bool,
-    /// It opened this frame, so its popover still has to be opened.
+    /// Its popover still has to be opened.
     fresh: bool,
-    /// Where it was asked for, in screen points when the platform knows the ruler's position.
-    at: Option<Pos2>,
+    /// The point it opened at, from the ruler's top left corner, in points.
+    at: Vec2,
     /// The ruler pass it was last drawn in, so it is drawn once per frame.
     drawn: Option<u64>,
-    /// Its window has had the focus, so losing it closes the menu.
+    /// Frames waited for the window to grow.
+    waited: u32,
+    /// The ruler window has had the focus since the menu opened, so losing it closes the menu.
     focused: bool,
 }
 
@@ -123,79 +134,92 @@ fn state_id() -> Id {
     Id::unique("shade-ruler-menu-state")
 }
 
-/// Opens the menu on a secondary click on `response` (a part of the ruler) and draws its window
-/// while open. The ruler calls it for each of its parts; the window is drawn once a frame.
-pub fn show(response: &Response, cx: &mut Cx) {
-    let ctx = response.ctx.clone();
-    // The root viewport's count: it runs every frame, while the ruler's own count stops when
-    // the ruler hides and starts again from zero when it comes back.
-    let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
-    let mut state = ctx.data(|d| d.get_temp::<State>(state_id()).unwrap_or_default());
-    // The ruler was hidden while the menu was open: it does not come back with it.
-    if state.open && state.drawn.is_some_and(|p| p + 1 < pass || p > pass) {
-        state = State::default();
-    }
-    // A primary click or drag on the ruler dismisses the menu, even if its window never got
-    // the focus to lose.
+fn state(ctx: &egui::Context) -> State {
+    ctx.data(|d| d.get_temp::<State>(state_id()).unwrap_or_default())
+}
+
+/// Whether the menu is open. The ruler's keys wait while it is: Esc closes the menu, not the
+/// ruler.
+pub fn is_open(ctx: &egui::Context) -> bool {
+    state(ctx).open
+}
+
+/// The size the ruler window needs while the menu is open, from the ruler's top left corner, in
+/// points. `None` while it is closed.
+pub fn room(ctx: &egui::Context, tokens: &Tokens) -> Option<Vec2> {
+    let state = state(ctx);
+    state
+        .open
+        .then(|| state.at + window_size(tokens) - inset(tokens))
+}
+
+/// Opens the menu on a secondary click on `response` (a part of the ruler drawn from `origin`,
+/// its top left corner), and closes it on a primary click or drag there. The ruler calls it for
+/// each of its parts, then [`show`] once.
+pub fn open_on(response: &Response, origin: Pos2) {
+    let ctx = &response.ctx;
+    let mut state = state(ctx);
+    // A primary click or drag on the ruler dismisses the menu.
     if state.open && (response.clicked() || response.drag_started()) {
         state = State::default();
     }
     if response.secondary_clicked() {
-        let pointer = response.interact_pointer_pos();
-        let origin = ctx.input(|i| i.viewport().inner_rect.map(|r| r.min));
+        let at = response
+            .interact_pointer_pos()
+            .map_or(Vec2::ZERO, |p| p - origin);
         state = State {
             open: true,
             fresh: true,
-            at: pointer.zip(origin).map(|(p, o)| o + p.to_vec2()),
-            drawn: None,
-            focused: false,
+            at,
+            ..State::default()
         };
-    }
-    if state.open && state.drawn != Some(pass) {
-        state.drawn = Some(pass);
-        window(&ctx, &mut state, cx);
     }
     ctx.data_mut(|d| d.insert_temp(state_id(), state));
 }
 
-/// The menu window for one frame.
-fn window(ctx: &egui::Context, state: &mut State, cx: &mut Cx) {
+/// Draws the open menu in the ruler window `ui`, which covers `window` with the ruler at its top
+/// left corner. In a window the compositor sizes (`managed`) it waits for the window to have
+/// grown to [`room`].
+pub fn show(ui: &mut Ui, window: Rect, cx: &mut Cx, managed: bool) {
+    let ctx = ui.ctx().clone();
+    // The root viewport's count: it runs every frame, while the ruler's own count stops when
+    // the ruler hides and starts again from zero when it comes back.
+    let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
+    let mut state = state(&ctx);
+    // The ruler was hidden while the menu was open: it does not come back with it.
+    if state.open && state.drawn.is_some_and(|p| p + 1 < pass || p > pass) {
+        state = State::default();
+    }
+    if state.open && state.drawn != Some(pass) {
+        state.drawn = Some(pass);
+        draw(ui, window, &mut state, cx, managed);
+    }
+    ctx.data_mut(|d| d.insert_temp(state_id(), state));
+}
+
+/// The open menu for one frame.
+fn draw(ui: &mut Ui, window: Rect, state: &mut State, cx: &mut Cx, managed: bool) {
     let tokens = cx.tokens;
-    let mut builder = ViewportBuilder::default()
-        .with_title("Ruler menu")
-        .with_app_id(APP_ID)
-        .with_inner_size(window_size(&tokens))
-        .with_decorations(false)
-        .with_transparent(true)
-        .with_resizable(false)
-        .with_window_level(WindowLevel::AlwaysOnTop);
-    if let Some(at) = state.at {
-        let m = margin(&tokens);
-        builder = builder.with_position(at - Vec2::splat(m));
-    }
-    let fresh = state.fresh;
-    if fresh {
-        ctx.send_viewport_cmd_to(viewport_id(), egui::ViewportCommand::Focus);
-    }
-    let (open, focused) = ctx.show_viewport_immediate(viewport_id(), builder, |ui, class| {
-        let open = body(ui, cx, fresh);
-        let (focused, close) = ui
-            .ctx()
-            .input(|i| (i.viewport().focused, i.viewport().close_requested()));
-        let embedded = class == ViewportClass::EmbeddedWindow;
-        // A close from the compositor (Alt+F4) dismisses the menu, not the ruler.
-        (open && !close, if embedded { None } else { focused })
-    });
-    state.fresh = false;
-    match focused {
+    let ctx = ui.ctx().clone();
+    match ctx.input(|i| i.viewport().focused) {
         Some(true) => state.focused = true,
-        Some(false) if state.focused => state.open = false,
+        Some(false) if state.focused => {
+            *state = State::default();
+            return;
+        }
         _ => {}
     }
-    if !open {
-        state.open = false;
+    let area = Rect::from_min_size(window.min + state.at - inset(&tokens), window_size(&tokens));
+    let grown = window.max.x + 0.5 >= area.max.x && window.max.y + 0.5 >= area.max.y;
+    if managed && !grown && state.waited < PATIENCE {
+        state.waited += 1;
+        ctx.request_repaint();
+        return;
     }
-    if !state.open {
+    let mut menu_ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    let open = body(&mut menu_ui, cx, state.fresh);
+    state.fresh = false;
+    if !open {
         *state = State::default();
     }
 }

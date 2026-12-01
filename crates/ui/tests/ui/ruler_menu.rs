@@ -1,7 +1,8 @@
 //! The ruler's right-click menu: a snapshot against the mockup (dark, Background open), each
 //! item sending its command through the app, Keep on Top… pushing the `ShowWindowMenu` window
-//! request, and the menu closing after an item or Esc. The menu's own window is embedded in
-//! the harness, so nothing reaches a compositor.
+//! request, the menu closing after an item or Esc (which leaves the ruler open), and the menu
+//! opening at the pointer in the grown ruler window. Viewport commands are read from the
+//! harness and the tests resize the window themselves, so nothing reaches a compositor.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -323,4 +324,112 @@ fn a_menu_open_when_the_ruler_hides_does_not_come_back_with_it() {
     ui.run().unwrap();
     assert!(app.borrow().is_open(Window::Ruler));
     assert!(!ui.has(menu::KEEP_ON_TOP), "the menu stays closed");
+}
+
+/// The ruler alone in a compositor-managed window whose size the test sets, standing in for
+/// the compositor.
+struct Managed {
+    size: Rc<Cell<egui::Vec2>>,
+    ui: TestUi<'static>,
+}
+
+fn managed() -> Managed {
+    let tokens = Tokens::adwaita(Scheme::Light, ADWAITA_BLUE);
+    let mut session = Session::new().unwrap();
+    session.set_has_window(true);
+    let state = Rc::new(RefCell::new((session, Dispatcher::new())));
+    let size = Rc::new(Cell::new(ruler::SIZE));
+    let z = Rc::clone(&size);
+    let ui = TestUi::new(tokens, egui::Vec2::new(1000.0, 600.0), move |ui| {
+        let mut guard = state.borrow_mut();
+        let (session, dispatch) = &mut *guard;
+        let mut cx = Cx::new(session, dispatch, tokens);
+        let rect = egui::Rect::from_min_size(ui.max_rect().min, z.get());
+        ruler::show_in(ui, rect, &mut cx, true);
+    })
+    .unwrap();
+    Managed { size, ui }
+}
+
+impl Managed {
+    /// Steps one frame per event and returns the window sizes the frames asked for.
+    fn frames(&mut self, events: Vec<Event>) -> Vec<egui::Vec2> {
+        let mut sizes = Vec::new();
+        for event in events {
+            self.ui.harness().input_mut().events.push(event);
+            self.ui.step();
+            for out in self.ui.harness().output().viewport_output.values() {
+                sizes.extend(out.commands.iter().filter_map(|c| match c {
+                    egui::ViewportCommand::InnerSize(s) => Some(*s),
+                    _ => None,
+                }));
+            }
+        }
+        sizes
+    }
+}
+
+#[test]
+fn the_menu_opens_at_the_pointer_in_the_grown_ruler_window() {
+    let mut m = managed();
+    let origin = m.ui.get(BODY_LABEL).unwrap().rect().min;
+    let at = origin + egui::Vec2::new(300.0, 20.0);
+    let asked = m.frames(vec![
+        Event::PointerMoved(at),
+        button(at, PointerButton::Secondary, true),
+        button(at, PointerButton::Secondary, false),
+        Event::PointerMoved(at),
+    ]);
+    // The window is asked to grow right and down from its top left corner, enough for the
+    // menu and a submenu at the pointer; the menu waits for it.
+    let grown = *asked.last().expect("the window is asked to grow");
+    let tokens = Tokens::adwaita(Scheme::Light, ADWAITA_BLUE);
+    let menu = menu::window_size(&tokens);
+    let from = at - origin;
+    assert!(
+        grown.x >= from.x + menu.x - menu::margin(&tokens),
+        "{grown:?}"
+    );
+    assert!(
+        grown.y >= from.y + menu.y - menu::margin(&tokens),
+        "{grown:?}"
+    );
+    assert!(!m.ui.has(menu::KEEP_ON_TOP), "not before the window grew");
+
+    m.size.set(grown);
+    m.ui.run().unwrap();
+    assert!(
+        m.ui.has(menu::KEEP_ON_TOP),
+        "the menu shows once it has room"
+    );
+    let first = m.ui.get(menu::HORIZONTAL).unwrap().rect();
+    assert!(
+        (first.min.x - at.x).abs() < 16.0 && (first.min.y - at.y).abs() < 24.0,
+        "the menu is at the pointer: {first:?}"
+    );
+    let body = m.ui.get(BODY_LABEL).unwrap().rect();
+    assert_eq!(body.size(), ruler::SIZE, "the ruler keeps its size");
+
+    // Esc closes it, and the window shrinks back to the ruler.
+    m.ui.harness().input_mut().events.push(Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    let asked = m.frames(vec![Event::PointerMoved(at)]);
+    let more = m.frames(vec![Event::PointerMoved(at)]);
+    assert!(!m.ui.has(menu::KEEP_ON_TOP), "Esc closes the menu");
+    let all: Vec<_> = asked.into_iter().chain(more).collect();
+    assert_eq!(all.last(), Some(&ruler::SIZE), "{all:?}");
+}
+
+#[test]
+fn escape_with_the_menu_open_keeps_the_ruler() {
+    let (app, mut ui) = open_menu();
+    ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+    assert!(!ui.has(menu::KEEP_ON_TOP), "Esc closes the menu");
+    assert!(app.borrow().is_open(Window::Ruler), "not the ruler");
+    assert!(!sent(&app, "ruler.hide", None));
 }

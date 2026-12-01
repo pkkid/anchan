@@ -7,12 +7,17 @@
 //! context (Esc runs `ruler.hide`, which closes it).
 //!
 //! The window moves and resizes through the compositor (docs/product.md §4): a primary drag on
-//! the body sends [`ViewportCommand::StartDrag`], a drag on an end sends
-//! [`ViewportCommand::BeginResize`], and the new length is saved back to `ruler.length` (one
-//! `coalesce` key per drag). While `ruler.lock` is on (L) both are refused. A middle-click
-//! runs `ruler.rotate` (as R does), right-click opens [`menu::show`], double-click
+//! the body moves it and a drag on an end resizes it, both through [`crate::grab`], which holds
+//! a move until the window has the focus. Only a resize drag on an end saves the new length to
+//! `ruler.length` (one `coalesce` key per drag), and while it runs the app never asks for a
+//! size ([`size_sync`]). While `ruler.lock` is on (L) both are refused. A middle-click runs
+//! `ruler.rotate` (as R does), right-click opens [`menu`] at the pointer, double-click
 //! [`settings::show`]. [`draw`] paints the ticks, numbers and cursor readout, and [`blur`] has
 //! the ruler's shape for the background blur and the note its switch shows.
+//!
+//! The ruler owns its window's size: the app opens the window at the settings' size and
+//! [`size_sync`] keeps it in step from then on (the viewport builder's size does not follow
+//! the settings, or eframe would send it again with every saved length, fighting a drag).
 
 pub mod blur;
 pub mod draw;
@@ -27,6 +32,7 @@ use serde_json::{Value, json};
 use shade_engine::Session;
 
 use crate::dispatch::Cx;
+use crate::grab;
 
 /// The window's size in points before the settings are read (the `ruler.*` defaults).
 pub const SIZE: Vec2 = Vec2::new(600.0, 40.0);
@@ -36,6 +42,9 @@ pub const END: f32 = 12.0;
 
 /// The smallest ruler, in px: the `ruler.length` and `ruler.thickness` minimum.
 pub const MIN_PX: f32 = 16.0;
+
+/// The longest ruler, in px: the `ruler.length` maximum.
+pub const MAX_PX: f32 = 16384.0;
 
 /// The clear color behind every Shade window. It shows through the ruler's translucent surface
 /// and the rounded corners of the main window and the mini picker.
@@ -131,16 +140,21 @@ pub enum Grab {
 }
 
 impl Grab {
-    /// The viewport command for this grab on a ruler that is `horizontal`.
-    pub fn command(self, horizontal: bool) -> ViewportCommand {
+    /// The compositor grab for this part of a ruler that is `horizontal`.
+    pub fn kind(self, horizontal: bool) -> grab::Kind {
         let dir = match (self, horizontal) {
-            (Grab::Move, _) => return ViewportCommand::StartDrag,
+            (Grab::Move, _) => return grab::Kind::Move,
             (Grab::Start, true) => ResizeDirection::West,
             (Grab::End, true) => ResizeDirection::East,
             (Grab::Start, false) => ResizeDirection::North,
             (Grab::End, false) => ResizeDirection::South,
         };
-        ViewportCommand::BeginResize(dir)
+        grab::Kind::Resize(dir)
+    }
+
+    /// The viewport command for this grab on a ruler that is `horizontal`.
+    pub fn command(self, horizontal: bool) -> ViewportCommand {
+        self.kind(horizontal).command()
     }
 }
 
@@ -149,9 +163,10 @@ impl Grab {
 pub enum SizeSync {
     /// Nothing changed.
     Keep,
-    /// The compositor resized the window: save this length (px).
+    /// A resize drag on an end changed the window: save this length (px).
     Save(f32),
-    /// The settings changed (a rotate, a new length): resize the window to this (points).
+    /// The window differs from what the ruler needs (a rotate, a new length, the open menu):
+    /// resize it to this (points).
     Resize(Vec2),
 }
 
@@ -163,52 +178,87 @@ pub struct SizeState {
     /// The size last asked for with [`SizeSync::Resize`], so a compositor that keeps it
     /// smaller is not asked again every frame.
     pub asked: Option<Vec2>,
-    /// A resize was asked for and the window has not changed since: the next change is the
-    /// answer, not a drag.
-    pub pending: bool,
+    /// A resize drag on an end is running: the settings it expects, from its start and then
+    /// each length it saved. While it runs the app never asks for a size, and only its
+    /// changes are saved.
+    pub drag: Option<Geometry>,
     /// Counts the resize drags, so each one is its own `coalesce` key.
     pub drags: u64,
 }
 
 impl SizeState {
-    /// An end drag began: a new `coalesce` key, and a resize the compositor never answered
-    /// does not swallow this drag's change.
-    pub fn resize_started(&mut self) {
+    /// A resize drag on an end began over the settings `geometry`: a new `coalesce` key.
+    pub fn resize_started(&mut self, geometry: Geometry) {
         self.drags += 1;
-        self.pending = false;
+        self.drag = Some(geometry);
+        self.asked = None;
     }
 }
 
-/// Compares the window's `actual` size (points) with what `state` saw last frame and what
-/// the settings want. A change the app did not ask for is the compositor's (a resize drag), so
-/// its length is saved; otherwise a window that differs from the settings follows them, once
-/// per new size.
-pub fn size_sync(geometry: &Geometry, state: &mut SizeState, actual: Vec2, ppp: f32) -> SizeSync {
-    let close = |a: Vec2, b: Vec2| (a - b).abs().max_elem() < 0.5;
-    let want = geometry.size(ppp);
-    let changed = state.last.is_some_and(|last| !close(last, actual));
+/// One frame's view of the ruler window for [`size_sync`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SizeFrame {
+    /// The window's size, in points.
+    pub actual: Vec2,
+    /// Pixels per point.
+    pub ppp: f32,
+    /// The least size the window needs besides the ruler, in points (the open menu,
+    /// [`menu::room`]); zero for none.
+    pub room: Vec2,
+    /// The compositor is running a resize drag on one of the ruler's ends ([`crate::grab`]).
+    pub resizing: bool,
+}
+
+/// How far apart two sizes in points may be and still count as one: less than a logical
+/// pixel, so a length in px that a fractional scale cannot show exactly is not asked for again
+/// and again.
+const SLACK: f32 = 1.0;
+
+/// Compares the window's size with what `state` saw last frame and what the ruler needs.
+///
+/// While a resize drag on an end runs, the compositor owns the size: each change is saved as
+/// the new length and nothing is ever asked, so the app cannot fight the drag. The drag ends a
+/// frame after the compositor lets go with no change left to save, or at once when something
+/// else changed the settings. Any other change (a resize the app asked for, one answered late
+/// or out of order, the compositor's own) is never saved: the window is asked again for the
+/// size the settings want, once per new size.
+pub fn size_sync(geometry: &Geometry, state: &mut SizeState, frame: SizeFrame) -> SizeSync {
+    let same = |a: Vec2, b: Vec2| (a - b).abs().max_elem() < 0.5;
+    let fits = |a: Vec2, b: Vec2| (a - b).abs().max_elem() < SLACK;
+    let actual = frame.actual;
+    let changed = state.last.is_some_and(|last| !same(last, actual));
     state.last = Some(actual);
-    if changed {
-        if state.pending {
-            state.pending = false;
+    if state.drag.is_some_and(|d| d != *geometry) {
+        // A rotate or a new length from elsewhere: the drag is over.
+        state.drag = None;
+    }
+    if let Some(drag) = state.drag.as_mut() {
+        if changed {
+            let length = geometry.length_of(actual, frame.ppp).clamp(MIN_PX, MAX_PX);
+            if (length - geometry.length).abs() >= 1.0 {
+                drag.length = length;
+                return SizeSync::Save(length);
+            }
             return SizeSync::Keep;
         }
-        state.asked = None;
-        let length = geometry.length_of(actual, ppp);
-        if (length - geometry.length).abs() >= 1.0 {
-            return SizeSync::Save(length.max(MIN_PX));
+        if frame.resizing {
+            return SizeSync::Keep;
         }
-        return SizeSync::Keep;
+        state.drag = None;
     }
-    if close(want, actual) {
+    let want = geometry.size(frame.ppp).max(frame.room);
+    if fits(want, actual) {
         state.asked = None;
         return SizeSync::Keep;
     }
-    if state.asked.is_some_and(|asked| close(asked, want)) {
+    if changed {
+        // The window changed on its own, or answered only part of the way: ask again.
+        state.asked = None;
+    }
+    if state.asked.is_some_and(|asked| same(asked, want)) {
         return SizeSync::Keep;
     }
     state.asked = Some(want);
-    state.pending = true;
     SizeSync::Resize(want)
 }
 
@@ -216,9 +266,17 @@ fn size_id() -> Id {
     Id::unique("shade-ruler-size")
 }
 
-/// Forgets the window size the ruler saw last, so the next one is not taken for a resize drag
-/// and saved. Call it when the ruler moves to another window: the root viewport took it over
-/// or gave it back, and that window still has its old size for a frame or two.
+fn grab_id() -> Id {
+    Id::unique("shade-ruler-grab")
+}
+
+fn rect_id() -> Id {
+    Id::unique("shade-ruler-rect")
+}
+
+/// Forgets the window size the ruler saw last, so the size of the window it lands in is
+/// answered with its own. Call it when the ruler moves to another window: the root viewport
+/// took it over or gave it back, and that window still has its old size for a frame or two.
 pub fn forget_size(ctx: &egui::Context) {
     ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_default::<SizeState>(size_id());
@@ -229,6 +287,17 @@ pub fn forget_size(ctx: &egui::Context) {
     });
 }
 
+/// Whether the compositor is moving the ruler window ([`crate::grab`]).
+pub fn moving(ctx: &egui::Context) -> bool {
+    grab::active(ctx, grab_id()) == Some(grab::Kind::Move)
+}
+
+/// The rect the ruler was last drawn over, in its window. It is smaller than the window while
+/// the menu is open.
+pub fn drawn_rect(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp::<Rect>(rect_id()))
+}
+
 /// Draws the ruler over `rect` and handles its pointer input.
 pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
     // An embedded viewport (the headless harness) is not a window the compositor resizes.
@@ -237,16 +306,34 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
 }
 
 /// [`show`], saying whether `rect` is a window the compositor sizes (`managed`): only then is
-/// a change in its size a resize drag to save, and a settings change resized. Tests pass
+/// a resize drag saved from its size, and the window resized to the settings. Tests pass
 /// `true` with a `rect` they resize themselves, standing in for the compositor.
 pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
     let geometry = Geometry::read(cx.session());
     let ctx = ui.ctx().clone();
+    let ppp = ctx.pixels_per_point();
     let size_id = size_id();
     let mut size = ctx.data(|d| d.get_temp::<SizeState>(size_id).unwrap_or_default());
+    let resizing = matches!(grab::active(&ctx, grab_id()), Some(grab::Kind::Resize(_)));
     if managed {
-        sync_size(&ctx, &geometry, &mut size, rect.size(), cx);
+        let frame = SizeFrame {
+            actual: rect.size(),
+            ppp,
+            room: menu::room(&ctx, &cx.tokens).unwrap_or(Vec2::ZERO),
+            resizing,
+        };
+        sync_size(&ctx, &geometry, &mut size, frame, cx);
     }
+    // The ruler keeps its own size in the top left corner of a window that is bigger (the
+    // menu is open, or a resize has not been answered yet). During a resize drag the window
+    // leads and the settings follow a frame later, so the ruler fills it.
+    let window = rect;
+    let rect = if managed && size.drag.is_none() {
+        Rect::from_min_size(rect.min, rect.size().min(geometry.size(ppp)))
+    } else {
+        rect
+    };
+    ctx.data_mut(|d| d.insert_temp(rect_id(), rect));
 
     let body = part(ui, rect, "body", BODY_LABEL);
     let (start, end) = ends(rect, geometry.horizontal);
@@ -276,12 +363,10 @@ pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
     } else {
         None
     };
-    if let Some(grab) = grab {
-        if grab != Grab::Move {
-            size.resize_started();
-        }
-        ctx.send_viewport_cmd(grab.command(geometry.horizontal));
+    if grab.is_some_and(|g| g != Grab::Move) {
+        size.resize_started(geometry);
     }
+    grab::drive(&ctx, grab_id(), grab.map(|g| g.kind(geometry.horizontal)));
     ctx.data_mut(|d| d.insert_temp(size_id, size));
 
     let parts = [&body, &start, &end];
@@ -297,22 +382,23 @@ pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
         settings::show(ui, cx);
     }
     for response in parts {
-        menu::show(response, cx);
+        menu::open_on(response, rect.min);
     }
+    menu::show(ui, window, cx, managed);
     settings::window(ui, cx);
 }
 
-/// Saves a compositor resize to `ruler.length`, or resizes the window to the settings.
-/// `actual` is the window's drawable size: Wayland gives no window position, so egui's
+/// Saves a resize drag to `ruler.length`, or resizes the window to what the ruler needs.
+/// The size is the window's drawable size: Wayland gives no window position, so egui's
 /// `inner_rect` stays empty there.
 fn sync_size(
     ctx: &egui::Context,
     geometry: &Geometry,
     state: &mut SizeState,
-    actual: Vec2,
+    frame: SizeFrame,
     cx: &mut Cx,
 ) {
-    match size_sync(geometry, state, actual, ctx.pixels_per_point()) {
+    match size_sync(geometry, state, frame) {
         SizeSync::Keep => {}
         SizeSync::Save(px) => {
             let coalesce = format!("ruler-resize-{}", state.drags);
@@ -396,58 +482,207 @@ mod tests {
         assert_eq!(v.length_of(Vec2::new(40.0, 351.4), 2.0), 703.0);
     }
 
+    /// One frame of a window `actual` points big at 1 px per point, with no menu open.
+    fn at(actual: Vec2) -> SizeFrame {
+        SizeFrame {
+            actual,
+            ppp: 1.0,
+            room: Vec2::ZERO,
+            resizing: false,
+        }
+    }
+
+    /// [`at`] while the compositor runs a resize drag.
+    fn dragging(actual: Vec2) -> SizeFrame {
+        SizeFrame {
+            resizing: true,
+            ..at(actual)
+        }
+    }
+
     #[test]
     fn a_ruler_that_changes_windows_forgets_the_size_it_saw() {
         let ctx = egui::Context::default();
         let seen = SizeState {
             last: Some(Vec2::new(600.0, 40.0)),
             asked: Some(Vec2::new(600.0, 40.0)),
-            pending: true,
+            drag: Some(Geometry::default()),
             drags: 3,
         };
         ctx.data_mut(|d| d.insert_temp(size_id(), seen));
         forget_size(&ctx);
         let state = ctx.data(|d| d.get_temp::<SizeState>(size_id())).unwrap();
         assert_eq!(state.drags, 3, "drag keys stay distinct");
+        assert_eq!(state.drag, None);
         // The editor-sized window the ruler lands in first is not a resize drag: it is asked
         // to take the ruler's size.
         let mut state = state;
         assert_eq!(state.last, None);
         let g = Geometry::default();
         assert_eq!(
-            size_sync(&g, &mut state, Vec2::new(1280.0, 800.0), 1.0),
+            size_sync(&g, &mut state, at(Vec2::new(1280.0, 800.0))),
             SizeSync::Resize(Vec2::new(600.0, 40.0))
         );
     }
 
     #[test]
-    fn size_sync_saves_compositor_resizes_and_follows_settings() {
+    fn a_resize_drag_saves_each_change_and_ends_when_the_compositor_lets_go() {
         let g = Geometry::default();
         let fits = Vec2::new(600.0, 40.0);
         let mut state = SizeState::default();
-        assert_eq!(size_sync(&g, &mut state, fits, 1.0), SizeSync::Keep);
-        assert_eq!(size_sync(&g, &mut state, fits, 1.0), SizeSync::Keep);
-        // The compositor made it longer: save the new length.
+        assert_eq!(size_sync(&g, &mut state, at(fits)), SizeSync::Keep);
+        state.resize_started(g);
+        assert_eq!(state.drags, 1);
+        assert_eq!(size_sync(&g, &mut state, dragging(fits)), SizeSync::Keep);
         let longer = Vec2::new(720.0, 40.0);
         assert_eq!(
-            size_sync(&g, &mut state, longer, 1.0),
+            size_sync(&g, &mut state, dragging(longer)),
             SizeSync::Save(720.0)
         );
-        // Once saved, the window and the settings agree again.
         let saved = Geometry { length: 720.0, ..g };
-        assert_eq!(size_sync(&saved, &mut state, longer, 1.0), SizeSync::Keep);
+        assert_eq!(
+            size_sync(&saved, &mut state, dragging(longer)),
+            SizeSync::Keep
+        );
         // A resize that only changed the thickness saves nothing.
         let thicker = Vec2::new(720.0, 60.0);
-        assert_eq!(size_sync(&saved, &mut state, thicker, 1.0), SizeSync::Keep);
-        // A rotate changed the settings: the window follows.
+        assert_eq!(
+            size_sync(&saved, &mut state, dragging(thicker)),
+            SizeSync::Keep
+        );
+        // Let go: the last change of the drag still counts, then the drag is over and the
+        // thickness follows the settings again.
+        let last = Vec2::new(730.0, 60.0);
+        assert_eq!(
+            size_sync(&saved, &mut state, at(last)),
+            SizeSync::Save(730.0)
+        );
+        let saved = Geometry { length: 730.0, ..g };
+        assert_eq!(
+            size_sync(&saved, &mut state, at(last)),
+            SizeSync::Resize(Vec2::new(730.0, 40.0))
+        );
+        assert_eq!(state.drag, None);
+    }
+
+    #[test]
+    fn an_oscillating_resize_drag_is_never_fought() {
+        // The bug: during a drag the app asked for the size it had just saved, while the
+        // compositor was already a few px further on, and the end flickered between the two.
+        let g = Geometry::default();
+        let mut state = SizeState::default();
+        let mut settings = g;
+        assert_eq!(
+            size_sync(&settings, &mut state, at(Vec2::new(600.0, 40.0))),
+            SizeSync::Keep
+        );
+        state.resize_started(settings);
+        for (i, length) in [700.0, 705.0, 700.0, 705.0, 705.0, 700.0]
+            .into_iter()
+            .enumerate()
+        {
+            let out = size_sync(&settings, &mut state, dragging(Vec2::new(length, 40.0)));
+            assert!(!matches!(out, SizeSync::Resize(_)), "frame {i}: {out:?}");
+            if let SizeSync::Save(px) = out {
+                settings.length = px;
+            }
+            // A frame where the settings lag behind the window asks for nothing either.
+            let lagging = Geometry {
+                length: 600.0,
+                ..settings
+            };
+            let mut copy = state;
+            copy.drag = Some(lagging);
+            let out = size_sync(&lagging, &mut copy, dragging(Vec2::new(length, 40.0)));
+            assert!(!matches!(out, SizeSync::Resize(_)), "frame {i}: {out:?}");
+        }
+        assert_eq!(settings.length, 700.0);
+    }
+
+    #[test]
+    fn a_fractional_scale_does_not_ask_for_a_length_it_cannot_show() {
+        // At 1.25, 601 px is 480.8 points; the compositor gives the window 481.
+        let g = Geometry {
+            length: 601.0,
+            ..Geometry::default()
+        };
+        let mut state = SizeState::default();
+        let frame = SizeFrame {
+            ppp: 1.25,
+            ..at(Vec2::new(481.0, 32.0))
+        };
+        assert_eq!(size_sync(&g, &mut state, frame), SizeSync::Keep);
+        // At 2, 601 px is 300.5 points; the window is 301 (or 300).
+        let frame = SizeFrame {
+            ppp: 2.0,
+            ..at(Vec2::new(301.0, 20.0))
+        };
+        let mut state = SizeState::default();
+        assert_eq!(size_sync(&g, &mut state, frame), SizeSync::Keep);
+        // A drag there saves what the window shows, which then fits.
+        state.resize_started(g);
+        let frame = SizeFrame {
+            ppp: 2.0,
+            ..dragging(Vec2::new(350.5, 20.0))
+        };
+        assert_eq!(size_sync(&g, &mut state, frame), SizeSync::Save(701.0));
+        let saved = Geometry { length: 701.0, ..g };
+        let frame = SizeFrame {
+            ppp: 2.0,
+            ..at(Vec2::new(350.5, 20.0))
+        };
+        assert_eq!(size_sync(&saved, &mut state, frame), SizeSync::Keep);
+        assert_eq!(size_sync(&saved, &mut state, frame), SizeSync::Keep);
+    }
+
+    #[test]
+    fn a_rotate_keeps_the_length_even_when_answers_come_out_of_order() {
+        let g = Geometry {
+            length: 720.0,
+            ..Geometry::default()
+        };
+        let wide = Vec2::new(720.0, 40.0);
+        let tall = Vec2::new(40.0, 720.0);
+        let mut state = SizeState::default();
+        assert_eq!(size_sync(&g, &mut state, at(wide)), SizeSync::Keep);
         let rotated = Geometry {
             horizontal: false,
-            ..saved
+            ..g
         };
-        let tall = Vec2::new(40.0, 720.0);
         assert_eq!(
-            size_sync(&rotated, &mut state, thicker, 1.0),
+            size_sync(&rotated, &mut state, at(wide)),
             SizeSync::Resize(tall)
+        );
+        // The answer comes in two steps, then a stale configure puts the old size back. Nothing
+        // is saved (the bug saved 40, the old thickness, as the new length) and the window is
+        // asked again for the vertical size.
+        let half = Vec2::new(40.0, 40.0);
+        assert_eq!(
+            size_sync(&rotated, &mut state, at(half)),
+            SizeSync::Resize(tall)
+        );
+        assert_eq!(size_sync(&rotated, &mut state, at(tall)), SizeSync::Keep);
+        assert_eq!(
+            size_sync(&rotated, &mut state, at(wide)),
+            SizeSync::Resize(tall)
+        );
+        assert_eq!(size_sync(&rotated, &mut state, at(tall)), SizeSync::Keep);
+        assert_eq!(
+            rotated.length_of(tall, 1.0),
+            720.0,
+            "same length, now vertical"
+        );
+        // A rotate in the middle of a drag ends the drag instead of saving the new shape.
+        state.resize_started(rotated);
+        let back = g;
+        assert_eq!(
+            size_sync(&back, &mut state, dragging(tall)),
+            SizeSync::Resize(wide)
+        );
+        assert_eq!(state.drag, None);
+        assert_eq!(
+            size_sync(&back, &mut state, dragging(half)),
+            SizeSync::Resize(wide)
         );
     }
 
@@ -456,14 +691,18 @@ mod tests {
         // At 2x the 600 px ruler opens 600 points wide and is shrunk to 300.
         let g = Geometry::default();
         let mut state = SizeState::default();
+        let frame = |actual| SizeFrame {
+            ppp: 2.0,
+            ..at(actual)
+        };
         let opened = Vec2::new(600.0, 40.0);
         let half = Vec2::new(300.0, 20.0);
         assert_eq!(
-            size_sync(&g, &mut state, opened, 2.0),
+            size_sync(&g, &mut state, frame(opened)),
             SizeSync::Resize(half)
         );
-        assert_eq!(size_sync(&g, &mut state, half, 2.0), SizeSync::Keep);
-        assert_eq!(size_sync(&g, &mut state, half, 2.0), SizeSync::Keep);
+        assert_eq!(size_sync(&g, &mut state, frame(half)), SizeSync::Keep);
+        assert_eq!(size_sync(&g, &mut state, frame(half)), SizeSync::Keep);
     }
 
     #[test]
@@ -471,7 +710,7 @@ mod tests {
         let g = Geometry::default();
         let mut state = SizeState::default();
         let fits = Vec2::new(600.0, 40.0);
-        assert_eq!(size_sync(&g, &mut state, fits, 1.0), SizeSync::Keep);
+        assert_eq!(size_sync(&g, &mut state, at(fits)), SizeSync::Keep);
         // The settings ask for a ruler longer than the screen; the compositor stops at 1920.
         let long = Geometry {
             length: 4000.0,
@@ -479,52 +718,67 @@ mod tests {
         };
         let want = Vec2::new(4000.0, 40.0);
         assert_eq!(
-            size_sync(&long, &mut state, fits, 1.0),
+            size_sync(&long, &mut state, at(fits)),
             SizeSync::Resize(want)
         );
         let screen = Vec2::new(1920.0, 40.0);
+        // Its answer is a change, so it is asked once more; then left alone.
         assert_eq!(
-            size_sync(&long, &mut state, screen, 1.0),
-            SizeSync::Keep,
-            "no save"
+            size_sync(&long, &mut state, at(screen)),
+            SizeSync::Resize(want)
         );
         assert_eq!(
-            size_sync(&long, &mut state, screen, 1.0),
+            size_sync(&long, &mut state, at(screen)),
             SizeSync::Keep,
             "no re-ask"
         );
-        // A later drag is the user's again and is saved.
+        assert_eq!(
+            size_sync(&long, &mut state, at(screen)),
+            SizeSync::Keep,
+            "no re-ask"
+        );
+        // A drag is the user's and is saved.
+        state.resize_started(long);
         let dragged = Vec2::new(1500.0, 40.0);
         assert_eq!(
-            size_sync(&long, &mut state, dragged, 1.0),
+            size_sync(&long, &mut state, dragging(dragged)),
             SizeSync::Save(1500.0)
-        );
-        // And a new length after it is asked for even if it was asked before.
-        assert_eq!(
-            size_sync(&long, &mut state, dragged, 1.0),
-            SizeSync::Resize(want)
         );
     }
 
     #[test]
-    fn an_unanswered_resize_does_not_swallow_the_next_drag() {
+    fn a_change_outside_a_drag_is_never_saved() {
         let g = Geometry::default();
         let mut state = SizeState::default();
-        let screen = Vec2::new(1920.0, 40.0);
         let fits = Vec2::new(600.0, 40.0);
+        assert_eq!(size_sync(&g, &mut state, at(fits)), SizeSync::Keep);
+        let other = Vec2::new(900.0, 40.0);
+        assert_eq!(size_sync(&g, &mut state, at(other)), SizeSync::Resize(fits));
+        assert_eq!(size_sync(&g, &mut state, at(fits)), SizeSync::Keep);
+    }
+
+    #[test]
+    fn the_open_menu_grows_the_window_and_closing_it_shrinks_it() {
+        let g = Geometry::default();
+        let mut state = SizeState::default();
+        let fits = Vec2::new(600.0, 40.0);
+        assert_eq!(size_sync(&g, &mut state, at(fits)), SizeSync::Keep);
+        let menu = SizeFrame {
+            room: Vec2::new(700.0, 460.0),
+            ..at(fits)
+        };
+        let grown = Vec2::new(700.0, 460.0);
+        assert_eq!(size_sync(&g, &mut state, menu), SizeSync::Resize(grown));
+        let menu = SizeFrame {
+            actual: grown,
+            ..menu
+        };
         assert_eq!(
-            size_sync(&g, &mut state, screen, 1.0),
-            SizeSync::Resize(fits)
+            size_sync(&g, &mut state, menu),
+            SizeSync::Keep,
+            "never saved"
         );
-        // The compositor leaves it at 1920; a drag then changes it once.
-        assert_eq!(size_sync(&g, &mut state, screen, 1.0), SizeSync::Keep);
-        state.resize_started();
-        assert_eq!(state.drags, 1);
-        let dragged = Vec2::new(1000.0, 40.0);
-        assert_eq!(
-            size_sync(&g, &mut state, dragged, 1.0),
-            SizeSync::Save(1000.0)
-        );
+        assert_eq!(size_sync(&g, &mut state, at(grown)), SizeSync::Resize(fits));
     }
 
     #[test]
@@ -534,7 +788,7 @@ mod tests {
         let screen = Vec2::new(1920.0, 40.0);
         let fits = Vec2::new(600.0, 40.0);
         assert_eq!(
-            size_sync(&g, &mut state, screen, 1.0),
+            size_sync(&g, &mut state, at(screen)),
             SizeSync::Resize(fits)
         );
         // The compositor keeps 1920, then the settings ask for exactly that.
@@ -543,12 +797,12 @@ mod tests {
             ..g
         };
         assert_eq!(
-            size_sync(&at_screen, &mut state, screen, 1.0),
+            size_sync(&at_screen, &mut state, at(screen)),
             SizeSync::Keep
         );
         // Back to 600: asked again, though 600 was the last ask.
         assert_eq!(
-            size_sync(&g, &mut state, screen, 1.0),
+            size_sync(&g, &mut state, at(screen)),
             SizeSync::Resize(fits)
         );
     }

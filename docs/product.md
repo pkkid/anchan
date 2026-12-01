@@ -221,11 +221,11 @@ app had.
 
   | Action | Result |
   |---|---|
-  | Drag | Move |
-  | Drag an end | Resize |
-  | R or middle-click | Rotate |
+  | Drag | Move (works on the first press, even when the ruler was not focused) |
+  | Drag an end | Resize (saves the new length) |
+  | R or middle-click | Rotate (the length and thickness stay the same) |
   | L | Lock position |
-  | Right-click | Menu |
+  | Right-click | Menu, at the pointer |
   | Double-click | Settings |
   | Esc | Close |
 
@@ -238,7 +238,9 @@ app had.
   The blur shows while the ruler is the window Shade started with (alone or with the mini
   picker beside it) or the last Shade window open. A ruler opened beside the main window or an
   earlier mini picker is not blurred, and the switch says it shows when the ruler is Shade's
-  only window. No preset turns it on.
+  only window. No preset turns it on. While the ruler is being moved the blur is held off and
+  it comes back where the ruler lands: the compositor cannot keep a blur in step with a window
+  it is moving, and a stale blur looked worse than none.
 - Settings are saved on every change, including orientation, length and position where the
   platform allows it.
 - **GNOME Wayland limits:** an app cannot keep itself on top, place its own window, or read the

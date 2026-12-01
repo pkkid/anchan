@@ -177,6 +177,16 @@ impl Session {
         }
     }
 
+    /// Window plumbing for the UI, not a command: holds the ruler's blur off while the
+    /// compositor moves the ruler window, and lets it back once the move ends. The next
+    /// [`Session::sync_ruler_blur`] sends the change. A blur region cannot follow a window
+    /// the compositor is moving (the app draws nothing during the move), and the compositor
+    /// shows a stale, smeared blur until it is let go, so the ruler moves unblurred and the
+    /// blur comes back where it lands. The `ruler.blur` setting is not changed.
+    pub fn hold_ruler_blur(&mut self, held: bool) {
+        self.ruler_blur.set_held(held);
+    }
+
     /// The eyedropper's frozen screen while the loupe is open (`pick.loupe.*`). The UI draws
     /// the loupe from it.
     pub fn loupe(&self) -> Option<&Loupe> {

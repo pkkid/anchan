@@ -249,6 +249,34 @@ deferred viewports.
 `scripts/headless-windows.sh` checks this on a headless mutter: it runs launch steps under
 `WAYLAND_DEBUG=client` and asserts which toplevels have a buffer after each step.
 
+### Window grabs
+
+Shade's windows are undecorated, so they move and resize by handing the pointer to the
+compositor: a drag on the header bar or the ruler's body sends `ViewportCommand::StartDrag`, a
+press on a resize edge or a drag on a ruler end sends `BeginResize`. Both go through
+`crates/ui/src/grab.rs`, never straight to egui:
+
+- egui-winit 0.37 drops `StartDrag` unless the window has the keyboard focus, and on Wayland a
+  press on an unfocused window arrives before the focus. A move on an unfocused window waits
+  until the window reports the focus while the button is still held, and is dropped on
+  release. `BeginResize` has no such check and goes out at once.
+- The compositor never gives the window the release that ends its grab, so egui would keep the
+  widget dragged and ignore the next press. Sending a grab stops egui's drag.
+- The grab is followed until the compositor lets go (on Wayland the pointer leaves the window
+  when the grab starts and comes back when it ends). The ruler uses that to save only lengths
+  from its own resize drags, to never ask for a window size during one, and to hold its blur
+  off while it moves.
+
+The ruler owns its window size: the app opens the ruler's viewport at the settings' size and
+keeps that builder size for as long as the ruler is open, and `ruler::size_sync` asks for any
+later size. eframe sends a viewport's builder size again whenever it changes, so a builder that
+followed `ruler.length` would fight every resize drag with the length saved a frame earlier.
+
+Wayland windows cannot place themselves, so a popup that needs more room than its window
+cannot be a window of its own (the compositor would center it). The ruler's menu is drawn in
+the ruler's own window, which grows right and down from its fixed top left corner while the
+menu is open.
+
 ### Single instance and launch
 
 `apps/shade` is both the GUI and the CLI.
@@ -305,7 +333,10 @@ the root viewport only, so the ruler is blurred while the root hosts it (the pro
 with it, or it is the last window left open), and not as a child viewport beside the main
 window or the mini picker. Each frame `ShadeApp::sync_blur` passes the root's `Frame` and the
 ruler's shape (or none when the root hosts another window) to `Session::sync_ruler_blur`, which
-asks the platform only when the region changes. The Linux backend (`WaylandEffects`) binds
+asks the platform only when the region changes. While the compositor moves the ruler,
+`Session::hold_ruler_blur` asks for no blur and the region comes back when the move ends: the
+app draws and commits nothing during a compositor move, so the blur behind it could not follow
+the window and showed stale and smeared. The Linux backend (`WaylandEffects`) binds
 `ext_background_effect_manager_v1` on that `wl_display` with a separate event queue
 (libwayland through dlopen, no C build), and reads the display and surface only while their
 handles are borrowed. Calls fail with the shared error codes: `unsupported`, `cancelled`,

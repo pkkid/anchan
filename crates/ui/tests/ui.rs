@@ -59,3 +59,6 @@ mod windows;
 
 #[path = "ui/window_chrome.rs"]
 mod window_chrome;
+
+#[path = "ui/window_grab.rs"]
+mod window_grab;

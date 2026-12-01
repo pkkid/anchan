@@ -1,6 +1,7 @@
 //! `Session::sync_ruler_blur` on a fixture platform: the `ruler.blur` setting turns the
 //! platform's blur request on and off, the region follows a resize, a window that stops showing
-//! the ruler has its blur dropped, and a compositor that cannot blur is asked once.
+//! the ruler has its blur dropped, a move holds it off until the ruler lands, and a compositor
+//! that cannot blur is asked once.
 #![cfg(test)]
 
 use serde_json::json;
@@ -122,4 +123,35 @@ fn a_compositor_without_blur_is_asked_once() {
     // The setting itself still saves.
     let on = s.execute("ruler.blur.set", json!({})).unwrap();
     assert_eq!(on["ruler"]["blur"], true);
+}
+
+#[test]
+fn a_held_blur_is_dropped_while_the_ruler_moves_and_comes_back_after() {
+    let fx = Fixture::new();
+    fx.set_blur_supported(true);
+    let mut s = session(&fx);
+    s.execute("ruler.blur.set", json!({ "on": true })).unwrap();
+    s.sync_ruler_blur(&Root, ruler(600, 40));
+    assert_eq!(fx.blur_requests().last().cloned(), Some(whole(600, 40)));
+    // The compositor takes the window to move it: the blur goes, once.
+    s.hold_ruler_blur(true);
+    assert!(s.ruler_blur().held());
+    s.sync_ruler_blur(&Root, ruler(600, 40));
+    s.sync_ruler_blur(&Root, ruler(600, 40));
+    assert_eq!(fx.blur_requests().last().cloned(), Some(None));
+    assert_eq!(fx.blur_requests().len(), 2);
+    assert!(
+        s.ruler_blur().hosted(),
+        "the ruler still shows in the window"
+    );
+    assert_eq!(
+        s.settings().get("ruler.blur").unwrap(),
+        true,
+        "the setting stays"
+    );
+    // It lands: the same region comes back.
+    s.hold_ruler_blur(false);
+    s.sync_ruler_blur(&Root, ruler(600, 40));
+    assert_eq!(fx.blur_requests().last().cloned(), Some(whole(600, 40)));
+    assert_eq!(fx.blur_requests().len(), 3);
 }

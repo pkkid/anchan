@@ -1,7 +1,7 @@
 //! The ruler's background blur through the app (issue #184): the root window asks for it
 //! over the ruler's shape while it hosts the ruler, drops it when the root moves to the main
-//! window, asks again when the root comes back, and the switch notes when the blur cannot
-//! show. The fixture platform records each request; nothing reaches a compositor.
+//! window, asks again when the root comes back, holds it off while the ruler moves, and the
+//! switch notes when the blur cannot show. The fixture platform records each request; nothing reaches a compositor.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -132,4 +132,43 @@ fn an_app_without_the_ruler_asks_nothing() {
     let mut ui = harness(&app, Scheme::Light, crate::support::WIDE);
     frame(&app, &mut ui);
     assert!(fx.blur_requests().is_empty());
+}
+
+#[test]
+fn the_blur_is_held_off_while_the_ruler_moves() {
+    let fx = Fixture::new();
+    fx.set_blur_supported(true);
+    let (app, mut ui) = ruler_app(&fx);
+    frame(&app, &mut ui);
+    assert!(fx.blur_requests().last().cloned().unwrap().is_some());
+
+    // A drag on the body hands the window to the compositor to move.
+    let at = ui.get(shade_ui::ruler::BODY_LABEL).unwrap().rect().center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for event in [
+        egui::Event::PointerMoved(at),
+        press(true),
+        egui::Event::PointerMoved(at + egui::Vec2::new(20.0, 0.0)),
+    ] {
+        ui.harness().input_mut().events.push(event);
+        ui.step();
+    }
+    let ctx = ui.harness().ctx.clone();
+    assert!(shade_ui::ruler::moving(&ctx));
+    app.borrow_mut().sync_blur(&ctx, &Root);
+    assert_eq!(fx.blur_requests().last().cloned(), Some(None), "held off");
+    assert_eq!(note(&app), None, "no note: the ruler still shows here");
+
+    // The compositor lets go: the blur comes back where the ruler landed.
+    ui.harness().input_mut().events.push(press(false));
+    ui.step();
+    ui.step();
+    assert!(!shade_ui::ruler::moving(&ctx));
+    app.borrow_mut().sync_blur(&ctx, &Root);
+    assert!(fx.blur_requests().last().cloned().unwrap().is_some());
 }
