@@ -1,8 +1,9 @@
 # shade-platform
 
-Platform traits (screen, monitors, color sampler, clipboard, shortcuts, tray, notifier, appearance, file
-chooser, single instance, launcher, window effects) and the Fixture backend. The engine reaches the desktop only through this crate; real backends live in the
-`platform-*` crates. This crate calls no OS desktop API.
+Platform traits (screen, monitors, color sampler, clipboard, shortcuts, tray, notifier,
+appearance, file chooser, single instance, launcher, window effects) and the Fixture backend.
+The engine reaches the desktop only through this crate; real backends live in the `platform-*`
+crates. This crate calls no OS desktop API.
 
 | Module | What it holds |
 |---|---|
@@ -10,9 +11,9 @@ chooser, single instance, launcher, window effects) and the Fixture backend. The
 | `monitor` | `Monitor` and `MonitorLayout`: where each monitor sits in the desktop's logical coordinates and its scale, and `MonitorLayout::pixel_rect`, the pixels of one monitor in a whole-desktop screenshot (the union of the logical rectangles scaled to the image, so it holds for side-by-side, mixed and fractional scales and negative origins). |
 | `platform` | `Platform`, the handle a `Session` holds: one boxed service per trait, built from `Services` (plus `with_launcher`, `with_effects` and `with_monitors`) or from a `Fixture`. |
 | `fixture` | `Fixture`, every trait from files and memory, and `Service`, to script failures. |
-| `image` | A re-export of `shade_core::image` (`RgbaImage`, `MAX_PIXELS`), which moved to `shade-core` in M3.1 so the Snap document and the renderer share it. Platform paths such as `shade_platform::RgbaImage` still work. |
+| `image` | A re-export of `shade_core::image` (`RgbaImage`, `MAX_PIXELS`), which lives in `shade-core` so the Snap document and the renderer share it. |
 
-## The newer traits
+## Traits with more to say
 
 - **`Appearance`**: `color_scheme()` (`Light`, `Dark` or `NoPreference`) and `accent()` (an
   optional `Color`), from the Settings portal on GNOME.

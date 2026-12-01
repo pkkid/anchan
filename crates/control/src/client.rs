@@ -1,6 +1,6 @@
 //! The sending side: connect to a running primary and send request lines.
 
-use std::io::{BufReader, Write};
+use std::io::BufReader;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use shade_core::{Error, ErrorCode, Result};
 
-use crate::{ANSWER_TIMEOUT, Line, MAX_LINE_BYTES, TokenFile, read_line, token};
+use crate::{ANSWER_TIMEOUT, Line, MAX_LINE_BYTES, TokenFile, read_line, token, write_line};
 
 /// How long connecting, and a ping, may take before the primary counts as gone.
 const PING_TIMEOUT: Duration = Duration::from_secs(2);
@@ -82,13 +82,10 @@ impl Client {
         self.exchange(line, ANSWER_TIMEOUT.saturating_add(Duration::from_secs(5)))
     }
 
+    /// Sends one line and reads its answer line, waiting at most `timeout`.
     fn exchange(&mut self, line: &[u8], timeout: Duration) -> Result<String> {
         self.writer.set_read_timeout(Some(timeout)).map_err(io)?;
-        let mut bytes = Vec::with_capacity(line.len().saturating_add(1));
-        bytes.extend_from_slice(line);
-        bytes.push(b'\n');
-        self.writer.write_all(&bytes).map_err(io)?;
-        self.writer.flush().map_err(io)?;
+        write_line(&mut self.writer, line).map_err(io)?;
         match read_line(&mut self.reader, MAX_LINE_BYTES).map_err(io)? {
             Line::Text(answer) => String::from_utf8(answer)
                 .map_err(|_| Error::new(ErrorCode::Io, "the answer line is not UTF-8")),

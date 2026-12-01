@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use shade_core::{Error, ErrorCode};
 use shade_engine::spec::parse;
-use shade_engine::{CommandSpec, Effect, Envelope, Session};
+use shade_engine::{CommandSpec, Effect, Envelope, Needs, Session};
 
 use crate::names::Helper;
 
@@ -177,6 +177,7 @@ pub fn hints(effect: Effect) -> Value {
     })
 }
 
+/// `hints` with the tool's `title` added, as MCP's `annotations`.
 fn with_title(mut hints: Value, title: &str) -> Value {
     if let Value::Object(map) = &mut hints {
         map.insert("title".to_owned(), Value::from(title));
@@ -193,14 +194,15 @@ fn effect_name(effect: Effect) -> &'static str {
     }
 }
 
-fn needs_name(needs: shade_engine::Needs) -> &'static str {
+fn needs_name(needs: Needs) -> &'static str {
     match needs {
-        shade_engine::Needs::Headless => "headless",
-        shade_engine::Needs::Display => "display",
-        shade_engine::Needs::Window => "window",
+        Needs::Headless => "headless",
+        Needs::Display => "display",
+        Needs::Window => "window",
     }
 }
 
+/// The `inputSchema` of a helper's params type.
 fn schema_of<T: JsonSchema>() -> Value {
     clean_schema(serde_json::to_value(schemars::schema_for!(T)).unwrap_or_default())
 }
@@ -247,7 +249,7 @@ fn require_confirm(schema: &mut Value) {
 /// Runs a command tool: the arguments are the command's params.
 pub(crate) fn call_command(session: &mut Session, spec: &CommandSpec, args: Value) -> Value {
     let envelope = session.execute_envelope(spec.id, args);
-    call_result(&envelope_value(&envelope), envelope.is_ok())
+    envelope_result(&envelope)
 }
 
 /// Runs a helper tool.
@@ -285,9 +287,10 @@ pub(crate) fn call_helper(session: &mut Session, helper: Helper, args: Value) ->
             Err(e) => bad_args(e),
         },
     };
-    call_result(&envelope_value(&envelope), envelope.is_ok())
+    envelope_result(&envelope)
 }
 
+/// Tool arguments that do not parse, as a `bad_params` envelope.
 fn bad_args(error: Error) -> Envelope {
     Envelope::err(
         Error::bad_params(format!("tool arguments: {}", error.message)),
@@ -343,7 +346,7 @@ fn render_preview(session: &mut Session, max_size: u32) -> Value {
             }
             Envelope::Err(_) => match fallback {
                 Some(result) => return preview_result(&result),
-                None => return call_result(&envelope_value(&envelope), false),
+                None => return envelope_result(&envelope),
             },
         };
         let longest = side(result, "width").max(side(result, "height"));
@@ -372,13 +375,12 @@ fn render_preview(session: &mut Session, max_size: u32) -> Value {
     if let Some(result) = fallback {
         return preview_result(&result);
     }
-    let envelope = Envelope::err(
+    envelope_result(&Envelope::err(
         Error::bad_params(format!(
             "the preview does not fit in {max_size} px and {PREVIEW_MAX_BASE64} base64 bytes"
         )),
         Vec::new(),
-    );
-    call_result(&envelope_value(&envelope), false)
+    ))
 }
 
 /// The scale (at most 1, at least [`MIN_SCALE`]) that brings `longest` down to `max`.
@@ -390,6 +392,7 @@ fn fit(longest: f64, max: f64) -> f64 {
     }
 }
 
+/// A numeric field of a `snap.inspect` or `snap.render` result, 0 when missing.
 fn side(result: &Value, key: &str) -> f64 {
     result.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
@@ -412,6 +415,12 @@ fn preview_result(result: &Value) -> Value {
     })
 }
 
+/// A `tools/call` result for one execute envelope.
+fn envelope_result(envelope: &Envelope) -> Value {
+    call_result(&envelope_value(envelope), envelope.is_ok())
+}
+
+/// The envelope as JSON, or an `internal` failure envelope if it cannot be encoded.
 fn envelope_value(envelope: &Envelope) -> Value {
     serde_json::to_value(envelope).unwrap_or_else(
         |e| json!({"ok": false, "error": {"code": "internal", "message": e.to_string()}}),

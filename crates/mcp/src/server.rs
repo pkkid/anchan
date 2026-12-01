@@ -89,11 +89,6 @@ impl Server {
         &self.tools
     }
 
-    /// The session.
-    pub fn session(&self) -> &Session {
-        &self.session
-    }
-
     /// Whether a command asked the app to quit; [`Server::serve`] stops after that response.
     pub fn quit_requested(&self) -> bool {
         self.session.quit_requested()
@@ -228,6 +223,7 @@ impl Server {
         Some(response)
     }
 
+    /// Runs one request's method and returns its `result`.
     fn handle_request(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
         let params = match params {
             Value::Null => Map::new(),
@@ -390,6 +386,7 @@ fn discover() -> Value {
     })
 }
 
+/// A JSON-RPC error response.
 fn error_response(id: Value, error: RpcError) -> Value {
     let mut body = json!({ "code": error.code, "message": error.message });
     if let (Some(data), Value::Object(map)) = (error.data, &mut body) {
@@ -407,9 +404,13 @@ fn write_message(output: &mut dyn Write, message: &Value) -> io::Result<()> {
     output.flush()
 }
 
+/// What [`read_line`] found.
 enum Line {
+    /// A whole line, now in the buffer.
     Read,
+    /// A line over the limit, read and dropped.
     TooLong,
+    /// The input ended before any byte of a new line.
     End,
 }
 

@@ -12,11 +12,15 @@ use shade_platform::{Instance, InstanceRequest, Role};
 
 use super::{Primary, local, parse};
 
-fn about() -> InstanceRequest {
+fn request(id: &str, params: &str) -> InstanceRequest {
     InstanceRequest {
-        id: "app.about".into(),
-        params: "{}".into(),
+        id: id.into(),
+        params: params.into(),
     }
+}
+
+fn about() -> InstanceRequest {
+    request("app.about", "{}")
 }
 
 #[cfg(test)]
@@ -38,11 +42,7 @@ fn the_second_instance_forwards_and_gets_the_primarys_envelope() {
     let envelope = second.forward(about()).unwrap();
     assert_eq!(parse(&envelope), local("app.about", json!({})));
 
-    let failing = InstanceRequest {
-        id: "pick.nope".into(),
-        params: "{}".into(),
-    };
-    let envelope = second.forward(failing).unwrap();
+    let envelope = second.forward(request("pick.nope", "{}")).unwrap();
     assert_eq!(parse(&envelope), local("pick.nope", json!({})));
     assert!(second.take_requests().is_empty());
 }
@@ -59,10 +59,7 @@ fn requests_reach_the_primary_through_take_requests() {
         let mut second = ControlInstance::new(path);
         assert_eq!(second.acquire().unwrap(), Role::Secondary);
         second
-            .forward(InstanceRequest {
-                id: "app.open".into(),
-                params: r#"{"tool":"pick"}"#.into(),
-            })
+            .forward(request("app.open", r#"{"tool":"pick"}"#))
             .unwrap()
     });
     let incoming = loop {

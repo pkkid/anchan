@@ -6,7 +6,7 @@
 //! processes racing to replace the same file are settled by [`shade_fs::write_private`]'s
 //! compare-before-replace: the loser re-reads and forwards to the winner.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -50,11 +50,6 @@ impl ControlInstance {
         }
     }
 
-    /// The data dir holding the token file.
-    pub fn data_dir(&self) -> &Path {
-        &self.data_dir
-    }
-
     /// The role [`Instance::acquire`] settled on, if it has run.
     pub fn role(&self) -> Option<Role> {
         match self.state {
@@ -81,6 +76,7 @@ impl ControlInstance {
         }
     }
 
+    /// Becomes primary or secondary (see the module docs), retrying lost races.
     fn claim(&mut self) -> Result<Role> {
         shade_fs::create_dir_all(&self.data_dir)?;
         for _ in 0..ACQUIRE_ATTEMPTS {

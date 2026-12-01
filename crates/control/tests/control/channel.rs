@@ -4,16 +4,31 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use shade_control::{Client, MAX_LINE_BYTES, Server, TokenFile, token};
+use shade_control::{Client, ControlInstance, MAX_LINE_BYTES, Server, TokenFile, token};
+use shade_core::ErrorCode;
 use shade_fs::testing::TempDir;
+use shade_platform::{Instance, Role};
 
 use super::{Primary, code, local, parse};
 
+/// A primary in a fresh data dir and one client connected to it. Keep all three alive.
+#[cfg(test)]
+fn served(name: &str) -> (TempDir, Primary, Client) {
+    let dir = TempDir::new(name).unwrap();
+    let primary = Primary::start(dir.path());
+    let client = Client::connect(dir.path()).unwrap();
+    (dir, primary, client)
+}
+
+/// Whether `app.about` still succeeds on `client`.
+#[cfg(test)]
+fn about_ok(client: &mut Client) -> bool {
+    code(&client.request("app.about", &json!({})).unwrap()).is_none()
+}
+
 #[test]
 fn a_request_gets_the_primarys_envelope() {
-    let dir = TempDir::new("control-request").unwrap();
-    let _primary = Primary::start(dir.path());
-    let mut client = Client::connect(dir.path()).unwrap();
+    let (_dir, _primary, mut client) = served("control-request");
     let answer = client.request("app.about", &json!({})).unwrap();
     assert_eq!(parse(&answer), local("app.about", json!({})));
     // Failures come back as the primary's envelope too, suggestions and all.
@@ -24,9 +39,7 @@ fn a_request_gets_the_primarys_envelope() {
 
 #[test]
 fn a_ping_answers_with_the_primarys_pid() {
-    let dir = TempDir::new("control-ping").unwrap();
-    let _primary = Primary::start(dir.path());
-    let mut client = Client::connect(dir.path()).unwrap();
+    let (_dir, _primary, mut client) = served("control-ping");
     assert_eq!(client.ping().unwrap(), std::process::id());
 }
 
@@ -66,16 +79,12 @@ fn a_wrong_token_is_refused_and_the_server_keeps_serving() {
     let answer = none.send_line(br#"{"id": "app.about"}"#).unwrap();
     assert_eq!(code(&answer).as_deref(), Some("permission_denied"));
 
-    let mut client = Client::connect_to(&good).unwrap();
-    let answer = client.request("app.about", &json!({})).unwrap();
-    assert_eq!(code(&answer), None);
+    assert!(about_ok(&mut Client::connect_to(&good).unwrap()));
 }
 
 #[test]
 fn an_oversized_line_is_refused_and_the_connection_keeps_serving() {
-    let dir = TempDir::new("control-oversized").unwrap();
-    let _primary = Primary::start(dir.path());
-    let mut client = Client::connect(dir.path()).unwrap();
+    let (dir, _primary, mut client) = served("control-oversized");
 
     // 17 MiB: over the 16 MiB cap.
     let line = vec![b'a'; 17 * 1024 * 1024];
@@ -89,17 +98,13 @@ fn an_oversized_line_is_refused_and_the_connection_keeps_serving() {
             .contains("longer than")
     );
 
-    let answer = client.request("app.about", &json!({})).unwrap();
-    assert_eq!(code(&answer), None);
-    let mut other = Client::connect(dir.path()).unwrap();
-    assert_eq!(code(&other.request("app.about", &json!({})).unwrap()), None);
+    assert!(about_ok(&mut client));
+    assert!(about_ok(&mut Client::connect(dir.path()).unwrap()));
 }
 
 #[test]
 fn non_json_lines_are_refused_and_the_connection_keeps_serving() {
-    let dir = TempDir::new("control-non-json").unwrap();
-    let _primary = Primary::start(dir.path());
-    let mut client = Client::connect(dir.path()).unwrap();
+    let (_dir, _primary, mut client) = served("control-non-json");
     let bad: [&[u8]; 9] = [
         b"",
         b"   ",
@@ -120,26 +125,22 @@ fn non_json_lines_are_refused_and_the_connection_keeps_serving() {
             String::from_utf8_lossy(line)
         );
     }
-    let answer = client.request("app.about", &json!({})).unwrap();
-    assert_eq!(code(&answer), None);
+    assert!(about_ok(&mut client));
 }
 
 #[test]
 fn params_must_be_an_object() {
-    let dir = TempDir::new("control-params").unwrap();
-    let _primary = Primary::start(dir.path());
-    let mut client = Client::connect(dir.path()).unwrap();
+    let (_dir, _primary, mut client) = served("control-params");
     let answer = client.request("app.about", &json!([1])).unwrap();
     assert_eq!(code(&answer).as_deref(), Some("bad_params"));
-    let answer = client.request("app.about", &json!({})).unwrap();
-    assert_eq!(code(&answer), None);
+    assert!(about_ok(&mut client));
 }
 
 #[test]
 fn connecting_without_a_token_file_is_not_found() {
     let dir = TempDir::new("control-no-file").unwrap();
     let err = Client::connect(dir.path()).unwrap_err();
-    assert_eq!(err.code, shade_core::ErrorCode::NotFound);
+    assert_eq!(err.code, ErrorCode::NotFound);
 }
 
 #[test]
@@ -150,7 +151,7 @@ fn a_full_server_still_answers_pings_so_it_is_not_taken_for_stale() {
     let mut held: Vec<Client> = (0..16)
         .map(|_| {
             let mut c = Client::connect(dir.path()).unwrap();
-            assert_eq!(code(&c.request("app.about", &json!({})).unwrap()), None);
+            assert!(about_ok(&mut c));
             c
         })
         .collect();
@@ -162,28 +163,20 @@ fn a_full_server_still_answers_pings_so_it_is_not_taken_for_stale() {
         code(&extra.request("app.about", &json!({})).unwrap()).as_deref(),
         Some("io")
     );
-    let mut late = shade_control::ControlInstance::new(dir.path());
-    assert_eq!(
-        shade_platform::Instance::acquire(&mut late).unwrap(),
-        shade_platform::Role::Secondary
-    );
+    let mut late = ControlInstance::new(dir.path());
+    assert_eq!(late.acquire().unwrap(), Role::Secondary);
 
     // Held connections still work, and freeing one lets a new request in.
-    assert_eq!(
-        code(&held[0].request("app.about", &json!({})).unwrap()),
-        None
-    );
+    assert!(about_ok(&mut held[0]));
     held.clear();
-    let mut ok = false;
-    for _ in 0..200 {
-        let mut c = Client::connect(dir.path()).unwrap();
-        if code(&c.request("app.about", &json!({})).unwrap()).is_none() {
-            ok = true;
-            break;
+    let freed = (0..200).any(|_| {
+        let ok = about_ok(&mut Client::connect(dir.path()).unwrap());
+        if !ok {
+            thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(ok);
+        ok
+    });
+    assert!(freed);
 }
 
 #[test]

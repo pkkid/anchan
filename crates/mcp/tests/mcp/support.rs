@@ -92,6 +92,15 @@ pub fn call(server: &mut Server, tool: &str, arguments: Value) -> Value {
     response["result"].clone()
 }
 
+/// Checks a `tools/call` result is an error envelope with `code`.
+pub fn assert_fails(result: &Value, code: &str) {
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(
+        result["structuredContent"]["error"]["code"], code,
+        "{result}"
+    );
+}
+
 /// The JSON-RPC error code of a response.
 pub fn error_code(response: &Value) -> i64 {
     response["error"]["code"]

@@ -14,8 +14,8 @@ use crate::monitor::{Monitor, MonitorLayout};
 use crate::traits::{
     Appearance, CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, ColorScheme,
     FileChooser, FileRequest, Incoming, Instance, InstanceRequest, Launcher, Monitors,
-    Notification, Notifier, RegionRect, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray,
-    TrayMenu, WindowEffects,
+    NativeWindow, Notification, Notifier, RegionRect, Role, ScreenSource, Screenshot, Shortcut,
+    Shortcuts, Tray, TrayMenu, WindowEffects,
 };
 
 /// The largest fixture file read from disk: enough for a [`MAX_PIXELS`] RGBA PNG stored raw.
@@ -207,18 +207,12 @@ impl Fixture {
     /// Presses an accelerator: queues the command bound to it, if any. Returns whether one was.
     pub fn press(&self, accel: &str) -> bool {
         let mut s = self.lock();
-        let hit = s
-            .bindings
-            .iter()
-            .find(|b| b.accel == accel)
-            .map(|b| b.command.clone());
-        match hit {
-            Some(command) => {
-                s.activations.push(command);
-                true
-            }
-            None => false,
-        }
+        let Some(command) = s.bindings.iter().find(|b| b.accel == accel) else {
+            return false;
+        };
+        let command = command.command.clone();
+        s.activations.push(command);
+        true
     }
 
     /// The tray menu, or `None` while the icon is hidden.
@@ -281,6 +275,16 @@ impl Fixture {
     /// Every file handed to "Open with..." so far, oldest first.
     pub fn opened(&self) -> Vec<PathBuf> {
         self.lock().opened.clone()
+    }
+
+    /// Whether window effects can blur (a compositor with `ext-background-effect-v1`).
+    pub fn set_blur_supported(&self, supported: bool) {
+        self.lock().blur_supported = supported;
+    }
+
+    /// Every blur request so far, oldest first, whether or not it was supported.
+    pub fn blur_requests(&self) -> Vec<BlurRequest> {
+        self.lock().blur_requests.clone()
     }
 
     /// Makes the next call to `service` fail with `code`, once. Scripting the same service
@@ -514,22 +518,10 @@ impl Launcher for Fixture {
     }
 }
 
-impl Fixture {
-    /// Whether window effects can blur (a compositor with `ext-background-effect-v1`).
-    pub fn set_blur_supported(&self, supported: bool) {
-        self.lock().blur_supported = supported;
-    }
-
-    /// Every blur request so far, oldest first, whether or not it was supported.
-    pub fn blur_requests(&self) -> Vec<BlurRequest> {
-        self.lock().blur_requests.clone()
-    }
-}
-
 impl WindowEffects for Fixture {
     fn set_background_blur(
         &mut self,
-        _window: &dyn crate::traits::NativeWindow,
+        _window: &dyn NativeWindow,
         region: Option<&[RegionRect]>,
     ) -> Result<(), Error> {
         self.scripted(Service::Effects)?;

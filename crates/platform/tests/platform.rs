@@ -10,8 +10,9 @@ use shade_platform::{
     Shortcut, TrayItem, TrayMenu,
 };
 
+/// A 4x2 screen where pixel (x, y) is `[x, y, 0, 255]`. (`cfg(test)` lets clippy allow its
+/// `unwrap`, as in a test.)
 #[cfg(test)]
-/// A 4x2 screen where pixel (x, y) is `[x, y, 0, 255]`.
 fn screen() -> RgbaImage {
     let mut px = Vec::new();
     for y in 0..2u8 {

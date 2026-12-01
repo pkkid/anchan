@@ -13,7 +13,7 @@ use shade_mcp::{
     Helper, PREVIEW_DEFAULT_SIZE, PREVIEW_MAX_BASE64, Server, ToolTable, hints, tool_name,
 };
 
-use crate::support::{ask, builtin, call, error_code, spec, test_server};
+use crate::support::{ask, assert_fails, builtin, call, error_code, spec, test_server};
 
 fn tool_list(server: &mut Server) -> Vec<Value> {
     let r = ask(server, "tools/list", json!({}));
@@ -47,7 +47,7 @@ fn tools_are_well_formed() {
     let session = Session::new().unwrap();
     for tool in tool_list(&mut server) {
         let name = tool["name"].as_str().unwrap();
-        assert!(is_valid_name(name) && name.len() <= MAX_NAME_LEN, "{name}");
+        assert!(is_valid_name(name), "{name}");
         assert!(tool["title"].is_string(), "{name}");
         assert!(tool["description"].is_string(), "{name}");
         let schema = &tool["inputSchema"];
@@ -119,11 +119,7 @@ fn destructive_tools_require_confirm() {
         call(&mut server, "test_wipe", json!({"confirm": false})),
         call(&mut server, "command_run", json!({"id": "test.wipe"})),
     ] {
-        assert_eq!(result["isError"], true);
-        assert_eq!(
-            result["structuredContent"]["error"]["code"],
-            "needs_confirm"
-        );
+        assert_fails(&result, "needs_confirm");
     }
     let result = call(&mut server, "test_wipe", json!({"confirm": true}));
     assert_eq!(result["isError"], false);
@@ -149,15 +145,10 @@ fn results_carry_the_envelope() {
     assert_eq!(r["result"]["structuredContent"], ok["structuredContent"]);
 
     let bad = call(&mut server, "app_about", json!({"x": 1}));
-    assert_eq!(bad["isError"], true);
-    assert_eq!(bad["structuredContent"]["error"]["code"], "bad_params");
+    assert_fails(&bad, "bad_params");
 
     let unknown = call(&mut server, "command_run", json!({"id": "app.abuot"}));
-    assert_eq!(unknown["isError"], true);
-    assert_eq!(
-        unknown["structuredContent"]["error"]["code"],
-        "unknown_command"
-    );
+    assert_fails(&unknown, "unknown_command");
     assert_eq!(
         unknown["structuredContent"]["error"]["suggestions"][0],
         "app.about"
@@ -205,8 +196,7 @@ fn command_list_runs_app_commands() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0]["id"], "app.about");
     let bad = call(&mut server, "command_list", json!({"filter": 1}));
-    assert_eq!(bad["isError"], true);
-    assert_eq!(bad["structuredContent"]["error"]["code"], "bad_params");
+    assert_fails(&bad, "bad_params");
 }
 
 #[test]
@@ -253,11 +243,7 @@ fn command_batch_runs_steps_in_order() {
         json!({"steps": [], "x": 1}),
     ] {
         let r = call(&mut server, "command_batch", bad.clone());
-        assert_eq!(r["isError"], true, "{bad}");
-        assert_eq!(
-            r["structuredContent"]["error"]["code"], "bad_params",
-            "{bad}"
-        );
+        assert_fails(&r, "bad_params");
     }
 }
 
@@ -381,8 +367,7 @@ fn longest(structured: &Value) -> u64 {
 fn render_preview_runs_snap_render() {
     let mut server = fixture_server(6, 4);
     let none = call(&mut server, "render_preview", json!({}));
-    assert_eq!(none["isError"], true);
-    assert_eq!(none["structuredContent"]["error"]["code"], "disabled");
+    assert_fails(&none, "disabled");
 
     call(&mut server, "snap_capture", json!({"mode": "screen"}));
     let (structured, data) = preview(&mut server, json!({}));
@@ -405,11 +390,7 @@ fn render_preview_runs_snap_render() {
         json!({"path": "/tmp/x.png"}),
     ] {
         let r = call(&mut server, "render_preview", bad.clone());
-        assert_eq!(r["isError"], true, "{bad}");
-        assert_eq!(
-            r["structuredContent"]["error"]["code"], "bad_params",
-            "{bad}"
-        );
+        assert_fails(&r, "bad_params");
     }
 }
 
@@ -444,8 +425,7 @@ fn render_preview_caps_the_size() {
     }
     // Under snap.render's smallest scale it cannot fit: an error, never an oversized image.
     let tiny = call(&mut server, "render_preview", json!({"max_size": 1}));
-    assert_eq!(tiny["isError"], true);
-    assert_eq!(tiny["structuredContent"]["error"]["code"], "bad_params");
+    assert_fails(&tiny, "bad_params");
 }
 
 #[test]

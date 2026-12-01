@@ -1,7 +1,7 @@
 //! The primary's side: a loopback listener that turns request lines into [`Incoming`]
 //! requests and writes each answer back as one envelope line.
 
-use std::io::{BufReader, Write};
+use std::io::BufReader;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -14,7 +14,10 @@ use shade_core::{Error, ErrorCode, Result};
 use shade_engine::Envelope;
 use shade_platform::{Incoming, InstanceRequest};
 
-use crate::{ANSWER_TIMEOUT, Line, MAX_LINE_BYTES, RequestLine, error_line, read_line, token};
+use crate::{
+    ANSWER_TIMEOUT, Line, MAX_LINE_BYTES, RequestLine, envelope_line, error_line, read_line, token,
+    write_line,
+};
 
 /// Connections served at once; more are answered with an error and closed.
 const MAX_CONNECTIONS: usize = 16;
@@ -79,6 +82,7 @@ impl InFlight {
     }
 }
 
+/// One counted request; dropping it uncounts it and wakes [`InFlight::wait_idle`].
 struct InFlightGuard(Arc<InFlight>);
 
 impl Drop for InFlightGuard {
@@ -183,6 +187,7 @@ struct Shared {
     in_flight: Arc<InFlight>,
 }
 
+/// Accepts connections until `stop` is set, one thread each, up to the connection limits.
 fn accept_loop(listener: &TcpListener, stop: &AtomicBool, shared: &Shared) {
     for stream in listener.incoming() {
         if stop.load(Ordering::SeqCst) {
@@ -240,17 +245,18 @@ fn serve(stream: TcpStream, shared: &Shared, busy: bool) {
             Ok(Line::Text(bytes)) => match answer(&bytes, shared, busy) {
                 Reply::Line(text) => text,
                 Reply::Close(text) => {
-                    let _ = write_line(&mut writer, &text);
+                    let _ = write_line(&mut writer, text.as_bytes());
                     return;
                 }
             },
         };
-        if write_line(&mut writer, &reply).is_err() || busy {
+        if write_line(&mut writer, reply.as_bytes()).is_err() || busy {
             return;
         }
     }
 }
 
+/// What [`serve`] does after one line.
 enum Reply {
     /// Send this and keep reading.
     Line(String),
@@ -258,6 +264,7 @@ enum Reply {
     Close(String),
 }
 
+/// The answer to one request line: a refusal, a pong, or the primary's envelope.
 fn answer(bytes: &[u8], shared: &Shared, busy: bool) -> Reply {
     let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
     let line: RequestLine = match serde_json::from_slice(bytes) {
@@ -280,7 +287,7 @@ fn answer(bytes: &[u8], shared: &Shared, busy: bool) -> Reply {
     }
     let Some(id) = line.id else {
         let pong = Envelope::ok(json!({ "pid": std::process::id() }));
-        return Reply::Line(crate::envelope_line(pong));
+        return Reply::Line(envelope_line(pong));
     };
     if busy {
         return Reply::Close(error_line(Error::new(
@@ -313,12 +320,4 @@ fn answer(bytes: &[u8], shared: &Shared, busy: bool) -> Reply {
             format!("the running Shade did not answer: {e}"),
         ))),
     }
-}
-
-fn write_line(stream: &mut TcpStream, text: &str) -> std::io::Result<()> {
-    let mut bytes = Vec::with_capacity(text.len().saturating_add(1));
-    bytes.extend_from_slice(text.as_bytes());
-    bytes.push(b'\n');
-    stream.write_all(&bytes)?;
-    stream.flush()
 }

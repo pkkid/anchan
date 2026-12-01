@@ -1,6 +1,6 @@
 [package]
 name = "shade-platform"
-description = "Platform traits (screen, color sampler, clipboard, shortcuts, tray, notifier) and the Fixture backend."
+description = "Platform traits (screen, monitors, color sampler, clipboard, shortcuts, tray, notifier and more) and the Fixture backend."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

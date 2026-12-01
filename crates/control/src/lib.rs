@@ -20,7 +20,7 @@ pub use instance::ControlInstance;
 pub use server::Server;
 pub use token::TokenFile;
 
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, Write};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -99,11 +99,21 @@ fn read_line(reader: &mut impl BufRead, limit: usize) -> io::Result<Line> {
     }
 }
 
+/// Writes `line` and its newline in one write, then flushes.
+fn write_line(writer: &mut impl Write, line: &[u8]) -> io::Result<()> {
+    let mut bytes = Vec::with_capacity(line.len().saturating_add(1));
+    bytes.extend_from_slice(line);
+    bytes.push(b'\n');
+    writer.write_all(&bytes)?;
+    writer.flush()
+}
+
 /// An error as the envelope line text every surface prints.
 fn error_line(error: Error) -> String {
     envelope_line(Envelope::err(error, Vec::new()))
 }
 
+/// An envelope as one line of JSON text.
 fn envelope_line(envelope: Envelope) -> String {
     serde_json::to_string(&envelope).unwrap_or_else(|_| {
         r#"{"ok":false,"error":{"code":"internal","message":"cannot encode the envelope"}}"#
