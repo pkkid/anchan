@@ -97,7 +97,6 @@ app = Gtk.Application(application_id="org.example.Backdrop")
 app.connect("activate", activate)
 app.run([])
 PY
-
         sleep 1.5
     }
     if [[ "$HEADLESS_WINDOWS_BACKDROP" == 1 ]]; then

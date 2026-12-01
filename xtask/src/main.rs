@@ -5,6 +5,8 @@ mod ci;
 mod deps;
 mod layers;
 mod test_layout;
+#[cfg(test)]
+mod testing;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

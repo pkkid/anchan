@@ -12,6 +12,8 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::Value;
+
 use crate::ci::{Ctx, StepResult};
 
 /// Where a workspace package sits.
@@ -93,23 +95,12 @@ pub struct Package {
 
 /// Runs the check against the workspace at `ctx.root`.
 pub fn run(ctx: &Ctx) -> StepResult {
-    let mut cmd = ctx.cargo();
-    cmd.args(["metadata", "--format-version", "1", "--no-deps"]);
-    cmd.stdout(std::process::Stdio::piped());
-    let out = cmd
-        .output()
-        .map_err(|e| format!("could not start `cargo metadata`: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("`cargo metadata` failed ({})", out.status));
-    }
-    let text = String::from_utf8(out.stdout)
-        .map_err(|_| "`cargo metadata` printed invalid UTF-8".to_string())?;
-    let packages = parse_metadata(&text)?;
-    if !is_shade_workspace(&packages, LAYERS) {
+    let packages = packages(&ctx.metadata(true)?)?;
+    if !is_shade_workspace(&packages) {
         ctx.say("layers: no crate from the layer table here, not a Shade workspace, skipping");
         return Ok(());
     }
-    let problems = check(&packages, LAYERS);
+    let problems = check(&packages);
     if problems.is_empty() {
         ctx.say(&format!(
             "layers: {} workspace crates respect the layer table",
@@ -123,17 +114,17 @@ pub fn run(ctx: &Ctx) -> StepResult {
     Err(format!("{} layering problem(s)", problems.len()))
 }
 
-/// True when at least one package is in `table`. Scratch workspaces (such as the gate's own
-/// test fixtures in `ci.rs`) hold none and are not checked; Shade itself always holds them all.
-pub fn is_shade_workspace(packages: &[Package], table: &[(&str, Layer)]) -> bool {
+/// True when at least one package is in [`LAYERS`]. Scratch workspaces (such as the gate's
+/// own test fixtures in `ci.rs`) hold none and are not checked; Shade itself holds them all.
+pub fn is_shade_workspace(packages: &[Package]) -> bool {
     packages
         .iter()
-        .any(|p| table.iter().any(|(name, _)| *name == p.name))
+        .any(|p| LAYERS.iter().any(|(name, _)| *name == p.name))
 }
 
-/// Checks `packages` against `table`. Returns one line per problem, sorted, empty if clean.
-pub fn check(packages: &[Package], table: &[(&str, Layer)]) -> Vec<String> {
-    let layer_of: BTreeMap<&str, Layer> = table.iter().copied().collect();
+/// Checks `packages` against [`LAYERS`]. Returns one line per problem, sorted, empty if clean.
+pub fn check(packages: &[Package]) -> Vec<String> {
+    let layer_of: BTreeMap<&str, Layer> = LAYERS.iter().copied().collect();
     let workspace: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
     let mut problems = Vec::new();
     for pkg in packages {
@@ -183,27 +174,19 @@ pub fn check(packages: &[Package], table: &[(&str, Layer)]) -> Vec<String> {
 
 /// Pulls the workspace packages and their declared dependency names out of the JSON from
 /// `cargo metadata --no-deps`. A renamed dependency is reported by its real package name.
-pub fn parse_metadata(text: &str) -> Result<Vec<Package>, String> {
-    let root = json::parse(text)?;
-    let packages = root
-        .get("packages")
-        .and_then(json::Value::as_array)
+pub fn packages(meta: &Value) -> Result<Vec<Package>, String> {
+    let packages = meta["packages"]
+        .as_array()
         .ok_or("`cargo metadata` output has no `packages` list")?;
     let mut out = Vec::new();
     for pkg in packages {
-        let name = pkg
-            .get("name")
-            .and_then(json::Value::as_str)
+        let name = pkg["name"]
+            .as_str()
             .ok_or("a package in `cargo metadata` has no name")?;
-        let mut deps = Vec::new();
-        for dep in pkg
-            .get("dependencies")
-            .and_then(json::Value::as_array)
-            .unwrap_or(&[])
-        {
-            let dep_name = dep
-                .get("name")
-                .and_then(json::Value::as_str)
+        let mut deps: Vec<String> = Vec::new();
+        for dep in pkg["dependencies"].as_array().into_iter().flatten() {
+            let dep_name = dep["name"]
+                .as_str()
                 .ok_or_else(|| format!("a dependency of `{name}` has no name"))?;
             if !deps.iter().any(|d| d == dep_name) {
                 deps.push(dep_name.to_string());
@@ -217,238 +200,10 @@ pub fn parse_metadata(text: &str) -> Result<Vec<Package>, String> {
     Ok(out)
 }
 
-/// A small JSON reader, enough for `cargo metadata`, so xtask needs no dependencies.
-mod json {
-    #[derive(Debug, Clone, PartialEq)]
-    pub enum Value {
-        Null,
-        Bool(bool),
-        Number(f64),
-        String(String),
-        Array(Vec<Value>),
-        Object(Vec<(String, Value)>),
-    }
-
-    impl Value {
-        pub fn get(&self, key: &str) -> Option<&Value> {
-            match self {
-                Value::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-                _ => None,
-            }
-        }
-
-        pub fn as_str(&self) -> Option<&str> {
-            match self {
-                Value::String(s) => Some(s),
-                _ => None,
-            }
-        }
-
-        pub fn as_array(&self) -> Option<&[Value]> {
-            match self {
-                Value::Array(items) => Some(items),
-                _ => None,
-            }
-        }
-    }
-
-    pub fn parse(text: &str) -> Result<Value, String> {
-        let mut p = Parser {
-            src: text.as_bytes(),
-            pos: 0,
-        };
-        let value = p.value(0)?;
-        p.ws();
-        if p.pos != p.src.len() {
-            return Err(p.err("trailing characters"));
-        }
-        Ok(value)
-    }
-
-    struct Parser<'a> {
-        src: &'a [u8],
-        pos: usize,
-    }
-
-    impl Parser<'_> {
-        fn err(&self, what: &str) -> String {
-            format!(
-                "bad JSON from `cargo metadata` at byte {}: {what}",
-                self.pos
-            )
-        }
-
-        fn ws(&mut self) {
-            while let Some(b' ' | b'\n' | b'\r' | b'\t') = self.src.get(self.pos) {
-                self.pos += 1;
-            }
-        }
-
-        fn peek(&self) -> Option<u8> {
-            self.src.get(self.pos).copied()
-        }
-
-        fn eat(&mut self, byte: u8) -> Result<(), String> {
-            if self.peek() == Some(byte) {
-                self.pos += 1;
-                Ok(())
-            } else {
-                Err(self.err(&format!("expected `{}`", byte as char)))
-            }
-        }
-
-        fn literal(&mut self, word: &str, value: Value) -> Result<Value, String> {
-            if self.src[self.pos..].starts_with(word.as_bytes()) {
-                self.pos += word.len();
-                Ok(value)
-            } else {
-                Err(self.err("unknown literal"))
-            }
-        }
-
-        fn value(&mut self, depth: usize) -> Result<Value, String> {
-            if depth > 128 {
-                return Err(self.err("nested too deep"));
-            }
-            self.ws();
-            match self.peek() {
-                Some(b'{') => self.object(depth),
-                Some(b'[') => self.array(depth),
-                Some(b'"') => self.string().map(Value::String),
-                Some(b't') => self.literal("true", Value::Bool(true)),
-                Some(b'f') => self.literal("false", Value::Bool(false)),
-                Some(b'n') => self.literal("null", Value::Null),
-                Some(b'-' | b'0'..=b'9') => self.number(),
-                _ => Err(self.err("expected a value")),
-            }
-        }
-
-        fn object(&mut self, depth: usize) -> Result<Value, String> {
-            self.eat(b'{')?;
-            let mut fields = Vec::new();
-            self.ws();
-            if self.peek() == Some(b'}') {
-                self.pos += 1;
-                return Ok(Value::Object(fields));
-            }
-            loop {
-                self.ws();
-                let key = self.string()?;
-                self.ws();
-                self.eat(b':')?;
-                fields.push((key, self.value(depth + 1)?));
-                self.ws();
-                match self.peek() {
-                    Some(b',') => self.pos += 1,
-                    Some(b'}') => {
-                        self.pos += 1;
-                        return Ok(Value::Object(fields));
-                    }
-                    _ => return Err(self.err("expected `,` or `}`")),
-                }
-            }
-        }
-
-        fn array(&mut self, depth: usize) -> Result<Value, String> {
-            self.eat(b'[')?;
-            let mut items = Vec::new();
-            self.ws();
-            if self.peek() == Some(b']') {
-                self.pos += 1;
-                return Ok(Value::Array(items));
-            }
-            loop {
-                items.push(self.value(depth + 1)?);
-                self.ws();
-                match self.peek() {
-                    Some(b',') => self.pos += 1,
-                    Some(b']') => {
-                        self.pos += 1;
-                        return Ok(Value::Array(items));
-                    }
-                    _ => return Err(self.err("expected `,` or `]`")),
-                }
-            }
-        }
-
-        fn number(&mut self) -> Result<Value, String> {
-            let start = self.pos;
-            while let Some(b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') = self.peek() {
-                self.pos += 1;
-            }
-            std::str::from_utf8(&self.src[start..self.pos])
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .map(Value::Number)
-                .ok_or_else(|| self.err("bad number"))
-        }
-
-        fn hex4(&mut self) -> Result<u32, String> {
-            let digits = self
-                .src
-                .get(self.pos..self.pos + 4)
-                .and_then(|d| std::str::from_utf8(d).ok())
-                .and_then(|d| u32::from_str_radix(d, 16).ok())
-                .ok_or_else(|| self.err("bad \\u escape"))?;
-            self.pos += 4;
-            Ok(digits)
-        }
-
-        fn string(&mut self) -> Result<String, String> {
-            self.eat(b'"')?;
-            let mut out = Vec::new();
-            loop {
-                let Some(byte) = self.peek() else {
-                    return Err(self.err("unterminated string"));
-                };
-                self.pos += 1;
-                match byte {
-                    b'"' => break,
-                    b'\\' => {
-                        let Some(esc) = self.peek() else {
-                            return Err(self.err("unterminated escape"));
-                        };
-                        self.pos += 1;
-                        let ch = match esc {
-                            b'"' => '"',
-                            b'\\' => '\\',
-                            b'/' => '/',
-                            b'b' => '\u{8}',
-                            b'f' => '\u{c}',
-                            b'n' => '\n',
-                            b'r' => '\r',
-                            b't' => '\t',
-                            b'u' => {
-                                let hi = self.hex4()?;
-                                let code = if (0xD800..0xDC00).contains(&hi) {
-                                    self.eat(b'\\')?;
-                                    self.eat(b'u')?;
-                                    let lo = self.hex4()?;
-                                    if !(0xDC00..0xE000).contains(&lo) {
-                                        return Err(self.err("bad surrogate pair"));
-                                    }
-                                    0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
-                                } else {
-                                    hi
-                                };
-                                char::from_u32(code).ok_or_else(|| self.err("bad code point"))?
-                            }
-                            _ => return Err(self.err("unknown escape")),
-                        };
-                        let mut buf = [0; 4];
-                        out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
-                    }
-                    _ => out.push(byte),
-                }
-            }
-            String::from_utf8(out).map_err(|_| self.err("invalid UTF-8 in string"))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::quiet;
 
     fn pkg(name: &str, deps: &[&str]) -> Package {
         Package {
@@ -457,105 +212,109 @@ mod tests {
         }
     }
 
-    /// Every crate in the table, with no dependencies.
-    fn scaffold() -> Vec<Package> {
-        LAYERS.iter().map(|(name, _)| pkg(name, &[])).collect()
+    /// Every crate in the table, with `deps` set for the named ones.
+    fn workspace(deps: &[(&str, &[&str])]) -> Vec<Package> {
+        LAYERS
+            .iter()
+            .map(|(name, _)| {
+                let own = deps
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map_or(&[][..], |d| d.1);
+                pkg(name, own)
+            })
+            .collect()
     }
 
-    fn with(mut packages: Vec<Package>, name: &str, deps: &[&str]) -> Vec<Package> {
-        for p in &mut packages {
-            if p.name == name {
-                p.deps = deps.iter().map(|d| d.to_string()).collect();
-            }
+    /// The problems with the table's crates when `name` declares `deps`.
+    fn problems(name: &str, deps: &[&str]) -> Vec<String> {
+        check(&workspace(&[(name, deps)]))
+    }
+
+    /// Asserts exactly one problem, holding every needle.
+    fn one_problem(problems: &[String], needles: &[&str]) {
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        for needle in needles {
+            assert!(problems[0].contains(needle), "{needle}: {problems:?}");
         }
-        packages
     }
 
     #[test]
     fn downward_dependencies_pass() {
-        let packages = with(
-            with(
-                with(
-                    scaffold(),
-                    "shade-engine",
-                    &["shade-core", "shade-platform"],
-                ),
+        let packages = workspace(&[
+            ("shade-engine", &["shade-core", "shade-platform"]),
+            (
                 "shade-ui",
                 &["shade-engine", "shade-ui-kit", "egui", "eframe"],
             ),
-            "shade-platform-linux",
-            &["shade-platform", "ashpd", "zbus", "serde"],
-        );
-        let packages = with(
-            packages,
-            "shade",
-            &["shade-ui", "shade-core", "shade-engine"],
-        );
-        assert_eq!(check(&packages, LAYERS), Vec::<String>::new());
+            (
+                "shade-platform-linux",
+                &["shade-platform", "ashpd", "zbus", "serde"],
+            ),
+            ("shade-ui-kit", &["egui", "wgpu"]),
+            ("shade-platform-macos", &["objc2", "objc2-app-kit"]),
+            ("shade-fs", &["shade-core"]),
+            ("shade", &["shade-ui", "shade-core", "shade-engine"]),
+        ]);
+        assert_eq!(check(&packages), Vec::<String>::new());
     }
 
     #[test]
-    fn upward_dependency_is_rejected_naming_both_crates() {
-        let packages = with(scaffold(), "shade-core", &["shade-engine"]);
-        let problems = check(&packages, LAYERS);
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("`shade-core` (L0)"), "{}", problems[0]);
-        assert!(
-            problems[0].contains("`shade-engine` (L4)"),
-            "{}",
-            problems[0]
-        );
-    }
-
-    #[test]
-    fn same_layer_dependency_is_rejected() {
-        let packages = with(scaffold(), "shade-doc", &["shade-color"]);
-        let problems = check(&packages, LAYERS);
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("`shade-doc` (L1) depends on `shade-color` (L1)"));
-    }
-
-    #[test]
-    fn fs_sits_above_core_and_beside_the_other_l1_crates() {
-        let ok = with(scaffold(), "shade-fs", &["shade-core"]);
-        assert_eq!(check(&ok, LAYERS), Vec::<String>::new());
-        let same = check(&with(scaffold(), "shade-color", &["shade-fs"]), LAYERS);
-        assert_eq!(same.len(), 1, "{same:?}");
-        assert!(same[0].contains("`shade-color` (L1) depends on `shade-fs` (L1)"));
-        let up = check(&with(scaffold(), "shade-core", &["shade-fs"]), LAYERS);
-        assert_eq!(up.len(), 1, "{up:?}");
+    fn upward_and_same_layer_dependencies_are_rejected_naming_both_crates() {
+        for (from, to, needle) in [
+            (
+                "shade-core",
+                "shade-engine",
+                "`shade-core` (L0) depends on `shade-engine` (L4)",
+            ),
+            (
+                "shade-core",
+                "shade-fs",
+                "`shade-core` (L0) depends on `shade-fs` (L1)",
+            ),
+            (
+                "shade-doc",
+                "shade-color",
+                "`shade-doc` (L1) depends on `shade-color` (L1)",
+            ),
+            (
+                "shade-color",
+                "shade-fs",
+                "`shade-color` (L1) depends on `shade-fs` (L1)",
+            ),
+            (
+                "xtask",
+                "shade-core",
+                "`xtask` (tool) depends on `shade-core` (L0)",
+            ),
+            ("shade", "xtask", "`shade` (app) depends on `xtask` (tool)"),
+        ] {
+            one_problem(
+                &problems(from, &[to]),
+                &[needle, "only depend on lower layers"],
+            );
+        }
     }
 
     #[test]
     fn crate_missing_from_the_table_is_rejected() {
-        let mut packages = scaffold();
+        let mut packages = workspace(&[("shade", &["shade-new"])]);
         packages.push(pkg("shade-new", &["shade-core"]));
-        packages = with(packages, "shade", &["shade-new"]);
-        let problems = check(&packages, LAYERS);
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("`shade-new` is not in the layer table"));
-    }
-
-    #[test]
-    fn xtask_stays_apart_from_the_workspace() {
-        let up = check(&with(scaffold(), "xtask", &["shade-core"]), LAYERS);
-        assert_eq!(up.len(), 1, "{up:?}");
-        assert!(up[0].contains("`xtask` (tool) depends on `shade-core` (L0)"));
-        let down = check(&with(scaffold(), "shade", &["xtask"]), LAYERS);
-        assert_eq!(down.len(), 1, "{down:?}");
-        assert!(down[0].contains("`shade` (app) depends on `xtask` (tool)"));
+        one_problem(
+            &check(&packages),
+            &["`shade-new` is not in the layer table"],
+        );
     }
 
     #[test]
     fn toolkit_outside_ui_is_rejected() {
         for dep in ["egui", "eframe", "winit", "wgpu", "egui_extras"] {
-            let problems = check(&with(scaffold(), "shade-engine", &[dep]), LAYERS);
-            assert_eq!(problems.len(), 1, "{dep}: {problems:?}");
-            assert!(problems[0].contains(&format!("`shade-engine` depends on `{dep}`")));
-            assert!(problems[0].contains("only ui-kit and ui"));
+            let needle = format!("`shade-engine` depends on `{dep}`");
+            one_problem(
+                &problems("shade-engine", &[dep]),
+                &[&needle, "only ui-kit and ui"],
+            );
         }
-        let ok = with(scaffold(), "shade-ui-kit", &["egui", "wgpu"]);
-        assert_eq!(check(&ok, LAYERS), Vec::<String>::new());
     }
 
     #[test]
@@ -570,39 +329,31 @@ mod tests {
             "objc2",
             "objc2-app-kit",
         ] {
-            let problems = check(&with(scaffold(), "shade-ui", &[dep]), LAYERS);
-            assert_eq!(problems.len(), 1, "{dep}: {problems:?}");
-            assert!(problems[0].contains("only platform-* crates"));
+            one_problem(&problems("shade-ui", &[dep]), &["only platform-* crates"]);
         }
         // The `platform` traits crate is not a backend.
-        let traits = check(&with(scaffold(), "shade-platform", &["zbus"]), LAYERS);
-        assert_eq!(traits.len(), 1, "{traits:?}");
-        let ok = with(
-            scaffold(),
-            "shade-platform-macos",
-            &["objc2", "objc2-app-kit"],
+        one_problem(
+            &problems("shade-platform", &["zbus"]),
+            &["only platform-* crates"],
         );
-        assert_eq!(check(&ok, LAYERS), Vec::<String>::new());
     }
 
     #[test]
     fn parses_cargo_metadata_output() {
-        let text = r#"{
+        let meta = serde_json::json!({
             "packages": [
                 {"name": "shade-core", "dependencies": []},
                 {"name": "shade", "id": "x", "dependencies": [
-                    {"name": "shade-core", "rename": null, "kind": null, "optional": false,
-                     "path": "/w/crates/core", "features": []},
+                    {"name": "shade-core", "rename": null, "kind": null, "optional": false},
                     {"name": "shade-engine", "rename": "eng", "kind": "dev", "req": "*"},
                     {"name": "shade-core", "kind": "build"}
-                ], "authors": ["A \"B\" \u00e9 \ud83d\ude00"], "n": -1.5e3, "t": true}
+                ]}
             ],
             "version": 1, "workspace_root": "/w"
-        }"#;
-        let packages = parse_metadata(text).unwrap();
+        });
         assert_eq!(
-            packages,
-            vec![
+            packages(&meta).unwrap(),
+            [
                 pkg("shade-core", &[]),
                 pkg("shade", &["shade-core", "shade-engine"]),
             ]
@@ -611,27 +362,28 @@ mod tests {
 
     #[test]
     fn bad_metadata_is_an_error_not_a_panic() {
-        for text in ["", "{", "[1,]", "{\"packages\": 3}", "\"\\q\"", "{} x"] {
-            assert!(parse_metadata(text).is_err(), "{text:?}");
+        for text in [
+            "{}",
+            r#"{"packages": 3}"#,
+            r#"{"packages": [{"dependencies": []}]}"#,
+            r#"{"packages": [{"name": "a", "dependencies": [{"kind": null}]}]}"#,
+        ] {
+            let meta: Value = serde_json::from_str(text).unwrap();
+            assert!(packages(&meta).is_err(), "{text}");
         }
     }
 
     #[test]
     fn foreign_workspace_is_skipped_but_a_new_shade_crate_is_not() {
-        assert!(!is_shade_workspace(&[pkg("fixture", &[])], LAYERS));
-        let mut packages = scaffold();
+        assert!(!is_shade_workspace(&[pkg("fixture", &[])]));
+        let mut packages = workspace(&[]);
         packages.push(pkg("fixture", &[]));
-        assert!(is_shade_workspace(&packages, LAYERS));
-        assert_eq!(check(&packages, LAYERS).len(), 1);
+        assert!(is_shade_workspace(&packages));
+        assert_eq!(check(&packages).len(), 1);
     }
 
     #[test]
     fn real_workspace_passes() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let ctx = Ctx {
-            quiet: true,
-            ..Ctx::new(root)
-        };
-        assert_eq!(run(&ctx), Ok(()));
+        assert_eq!(run(&quiet(crate::workspace_root())), Ok(()));
     }
 }

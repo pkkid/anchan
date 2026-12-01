@@ -78,6 +78,32 @@ impl Ctx {
             Err(err) => Err(format!("could not start `{label}`: {err}")),
         }
     }
+
+    /// Runs `cargo <args>`, labelled with the command line.
+    fn run_cargo(&self, args: &[&str]) -> StepResult {
+        let mut cmd = self.cargo();
+        cmd.args(args);
+        self.run_cmd(&format!("cargo {}", args.join(" ")), cmd)
+    }
+
+    /// The JSON from `cargo metadata --format-version 1` for the workspace. With `no_deps`
+    /// it lists only the workspace packages and their declared dependencies; without, it
+    /// also has the resolved graph (offline once `Cargo.lock` and the sources exist).
+    pub fn metadata(&self, no_deps: bool) -> Result<serde_json::Value, String> {
+        let mut cmd = self.cargo();
+        cmd.args(["metadata", "--format-version", "1"]);
+        if no_deps {
+            cmd.arg("--no-deps");
+        }
+        let out = cmd
+            .stdout(Stdio::piped())
+            .output()
+            .map_err(|e| format!("could not start `cargo metadata`: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("`cargo metadata` failed ({})", out.status));
+        }
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("bad `cargo metadata` output: {e}"))
+    }
 }
 
 /// One named step of the gate.
@@ -87,32 +113,20 @@ pub struct Step {
     pub run: fn(&Ctx) -> StepResult,
 }
 
+impl Step {
+    const fn new(name: &'static str, run: fn(&Ctx) -> StepResult) -> Step {
+        Step { name, run }
+    }
+}
+
 /// The full gate, in order.
 pub const STEPS: &[Step] = &[
-    Step {
-        name: "fmt",
-        run: fmt,
-    },
-    Step {
-        name: "clippy",
-        run: clippy,
-    },
-    Step {
-        name: "test",
-        run: test,
-    },
-    Step {
-        name: "layers",
-        run: crate::layers::run,
-    },
-    Step {
-        name: "deps",
-        run: crate::deps::run,
-    },
-    Step {
-        name: "test-layout",
-        run: crate::test_layout::run,
-    },
+    Step::new("fmt", fmt),
+    Step::new("clippy", clippy),
+    Step::new("test", test),
+    Step::new("layers", crate::layers::run),
+    Step::new("deps", crate::deps::run),
+    Step::new("test-layout", crate::test_layout::run),
 ];
 
 /// Looks up a step by name.
@@ -136,6 +150,7 @@ impl Report {
             .collect()
     }
 
+    /// True when no step failed.
     pub fn passed(&self) -> bool {
         self.failed().is_empty()
     }
@@ -170,22 +185,18 @@ pub fn run_steps(ctx: &Ctx, steps: &[Step]) -> Report {
 }
 
 fn fmt(ctx: &Ctx) -> StepResult {
-    let mut cmd = ctx.cargo();
-    cmd.args(["fmt", "--all", "--", "--check"]);
-    ctx.run_cmd("cargo fmt --all -- --check", cmd)
+    ctx.run_cargo(&["fmt", "--all", "--", "--check"])
 }
 
 fn clippy(ctx: &Ctx) -> StepResult {
-    let mut cmd = ctx.cargo();
-    cmd.args([
+    ctx.run_cargo(&[
         "clippy",
         "--workspace",
         "--all-targets",
         "--",
         "-D",
         "warnings",
-    ]);
-    ctx.run_cmd("cargo clippy --workspace --all-targets -- -D warnings", cmd)
+    ])
 }
 
 fn test(ctx: &Ctx) -> StepResult {
@@ -252,8 +263,7 @@ impl Sandbox {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
-        let dir =
-            std::env::temp_dir().join(format!("shade-gate-M2.20-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shade-gate-{}-{nanos}", std::process::id()));
         // `create_dir` fails on a leftover folder, so a stale one is never reused or removed.
         std::fs::create_dir(&dir)
             .map_err(|err| format!("could not make the test sandbox: {err}"))?;
@@ -389,7 +399,7 @@ fn test_command(ctx: &Ctx, runner: Runner) -> (String, Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use crate::testing::{Scratch, quiet};
 
     fn pass(_: &Ctx) -> StepResult {
         Ok(())
@@ -399,11 +409,17 @@ mod tests {
         Err("broken".into())
     }
 
-    fn quiet_ctx(root: PathBuf) -> Ctx {
-        Ctx {
-            quiet: true,
-            ..Ctx::new(root)
-        }
+    /// How `cmd` sets `key`: `None` if untouched, `Some(None)` if removed.
+    fn env_of(cmd: &Command, key: &str) -> Option<Option<OsString>> {
+        cmd.get_envs()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.map(OsString::from))
+    }
+
+    fn args_of(cmd: &Command) -> Vec<String> {
+        cmd.get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
     }
 
     #[test]
@@ -418,20 +434,11 @@ mod tests {
     #[test]
     fn every_step_runs_and_failures_are_named() {
         let steps = [
-            Step {
-                name: "a",
-                run: pass,
-            },
-            Step {
-                name: "b",
-                run: fail,
-            },
-            Step {
-                name: "c",
-                run: pass,
-            },
+            Step::new("a", pass),
+            Step::new("b", fail),
+            Step::new("c", pass),
         ];
-        let report = run_steps(&quiet_ctx(PathBuf::from(".")), &steps);
+        let report = run_steps(&quiet(".".into()), &steps);
         assert_eq!(report.results.len(), 3);
         assert_eq!(report.failed(), ["b"]);
         assert!(!report.passed());
@@ -441,65 +448,47 @@ mod tests {
         assert!(summary.contains("result: FAILED (b)"));
     }
 
-    fn env_of(cmd: &Command, key: &str) -> Option<Option<OsString>> {
-        cmd.get_envs()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.map(OsString::from))
-    }
-
-    fn args_of(cmd: &Command) -> Vec<String> {
-        cmd.get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
-    }
-
     #[test]
     fn each_mode_sets_the_case_count_and_heavy_tests_for_both_runners() {
         let one = Some(Some(OsString::from("1")));
         for runner in [Runner::Nextest, Runner::CargoTest] {
-            for (mode, full, deep) in [
+            // The cargo test fallback skips doc-tests too.
+            let (start, heavy): (&[&str], &[&str]) = match runner {
+                Runner::Nextest => (
+                    &["nextest", "run", "--workspace"],
+                    &["--run-ignored", "all"],
+                ),
+                Runner::CargoTest => (
+                    &["test", "--workspace", "--lib", "--bins", "--tests"],
+                    &["--", "--include-ignored"],
+                ),
+            };
+            for (mode, full, deep, prefix) in [
                 // Quick runs leave the case count to the caller's environment.
-                (Mode::Quick, None, None),
-                (Mode::Full, one.clone(), None),
-                (Mode::Deep, one.clone(), one.clone()),
+                (Mode::Quick, None, None, ""),
+                (Mode::Full, one.clone(), None, "SHADE_FULL_TESTS=1 "),
+                (
+                    Mode::Deep,
+                    one.clone(),
+                    one.clone(),
+                    "SHADE_FULL_TESTS=1 SHADE_DEEP_TESTS=1 ",
+                ),
             ] {
                 let ctx = Ctx {
                     mode,
-                    ..quiet_ctx(PathBuf::from("."))
+                    ..quiet(".".into())
                 };
                 let (label, cmd) = test_command(&ctx, runner);
                 assert_eq!(env_of(&cmd, "SHADE_FULL_TESTS"), full, "{label}");
                 assert_eq!(env_of(&cmd, "SHADE_DEEP_TESTS"), deep, "{label}");
                 let args = args_of(&cmd);
-                assert!(label.ends_with(&args.join(" ")), "{label}");
-                let heavy = match runner {
-                    Runner::Nextest => ["--run-ignored", "all"].as_slice(),
-                    Runner::CargoTest => ["--", "--include-ignored"].as_slice(),
-                };
+                assert_eq!(label, format!("{prefix}cargo {}", args.join(" ")));
+                assert_eq!(args[..start.len()], *start, "{label}");
                 let runs_heavy = args.windows(2).any(|w| w == heavy);
                 assert_eq!(runs_heavy, mode != Mode::Quick, "{label}");
                 assert!(args.iter().any(|a| a == "--no-fail-fast"), "{label}");
             }
         }
-        let (label, _) = test_command(&quiet_ctx(PathBuf::from(".")), Runner::Nextest);
-        assert!(
-            label.starts_with("SHADE_FULL_TESTS=1 cargo nextest run --workspace"),
-            "{label}"
-        );
-        let deep = Ctx {
-            mode: Mode::Deep,
-            ..quiet_ctx(PathBuf::from("."))
-        };
-        let (label, cmd) = test_command(&deep, Runner::CargoTest);
-        assert!(
-            label.starts_with("SHADE_FULL_TESTS=1 SHADE_DEEP_TESTS=1 cargo test"),
-            "{label}"
-        );
-        // No doc-tests in the fallback either.
-        assert_eq!(
-            args_of(&cmd)[..5],
-            ["test", "--workspace", "--lib", "--bins", "--tests"]
-        );
     }
 
     /// A live session's environment, as the gate would see it from a GNOME terminal.
@@ -526,6 +515,7 @@ mod tests {
         Some(value.into())
     }
 
+    /// How a [`sandbox_env`] result sets `key`: `None` if untouched, `Some(None)` if removed.
     fn lookup<'a>(
         env: &'a [(&'static str, Option<OsString>)],
         key: &str,
@@ -533,28 +523,25 @@ mod tests {
         env.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
 
+    const SANDBOX: &str = "/tmp/shade-gate-sandbox";
+
     #[test]
     fn no_live_session_variable_passes_through_the_sandbox() {
-        let dir = Path::new("/tmp/shade-gate-sandbox");
-        let env = sandbox_env(dir, live_env);
+        let env = sandbox_env(Path::new(SANDBOX), live_env);
         for key in LIVE_VARS {
             assert_eq!(lookup(&env, key), Some(&None), "{key} must be removed");
         }
-        // Everything the live env sets is either removed or replaced by a value in `dir`.
-        let all = [
-            LIVE_VARS,
-            &[
-                "HOME",
-                "DBUS_SESSION_BUS_ADDRESS",
-                "XDG_RUNTIME_DIR",
-                "XDG_CONFIG_HOME",
-                "XDG_DATA_HOME",
-                "XDG_CACHE_HOME",
-                "XDG_STATE_HOME",
-            ],
-        ]
-        .concat();
-        for key in all {
+        // Everything the live env sets is either removed or replaced by a value in the sandbox.
+        let moved = [
+            "HOME",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_CACHE_HOME",
+            "XDG_STATE_HOME",
+        ];
+        for key in LIVE_VARS.iter().chain(&moved) {
             let live = live_env(key);
             assert!(live.is_some(), "{key} missing from the live fixture");
             match lookup(&env, key) {
@@ -562,14 +549,14 @@ mod tests {
                 Some(Some(value)) => {
                     assert_ne!(Some(value), live.as_ref(), "{key} passed through");
                     let text = value.to_string_lossy();
-                    assert!(text.contains("/tmp/shade-gate-sandbox"), "{key}={text}");
+                    assert!(text.contains(SANDBOX), "{key}={text}");
                 }
                 None => panic!("{key} is left as the live session has it"),
             }
         }
         assert_eq!(
             lookup(&env, "DBUS_SESSION_BUS_ADDRESS"),
-            Some(&Some("unix:path=/tmp/shade-gate-sandbox/no-bus".into()))
+            Some(&Some(format!("unix:path={SANDBOX}/no-bus").into()))
         );
         assert_eq!(
             lookup(&env, "GSETTINGS_BACKEND"),
@@ -579,7 +566,7 @@ mod tests {
 
     #[test]
     fn cargo_and_rustup_keep_their_folders_when_home_moves() {
-        let dir = Path::new("/tmp/shade-gate-sandbox");
+        let dir = Path::new(SANDBOX);
         let env = sandbox_env(dir, live_env);
         assert_eq!(
             lookup(&env, "CARGO_HOME"),
@@ -604,20 +591,13 @@ mod tests {
     #[test]
     fn the_test_step_runs_in_a_private_sandbox() {
         let sandbox = Sandbox::new().unwrap();
-        let (_, mut cmd) = test_command(&quiet_ctx(PathBuf::from(".")), Runner::Nextest);
+        let (_, mut cmd) = test_command(&quiet(".".into()), Runner::Nextest);
         sandbox.apply(&mut cmd);
-        let envs: Vec<_> = cmd.get_envs().collect();
         for key in LIVE_VARS {
-            let found = envs.iter().find(|(k, _)| *k == *key);
-            assert_eq!(found.map(|(_, v)| *v), Some(None), "{key} must be removed");
+            assert_eq!(env_of(&cmd, key), Some(None), "{key} must be removed");
         }
-        let get = |key: &str| {
-            envs.iter()
-                .find(|(k, _)| *k == key)
-                .and_then(|(_, v)| *v)
-                .map(PathBuf::from)
-        };
-        let run = get("XDG_RUNTIME_DIR").unwrap();
+        let get = |key: &str| PathBuf::from(env_of(&cmd, key).flatten().unwrap());
+        let run = get("XDG_RUNTIME_DIR");
         assert!(run.starts_with(&sandbox.dir) && run.is_dir());
         #[cfg(unix)]
         {
@@ -625,52 +605,40 @@ mod tests {
             let mode = std::fs::metadata(&run).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o700);
         }
-        assert!(get("HOME").unwrap().starts_with(&sandbox.dir));
+        assert!(get("HOME").starts_with(&sandbox.dir));
         let dir = sandbox.dir.clone();
         drop(sandbox);
         assert!(!dir.exists(), "the sandbox is removed after the run");
     }
 
     /// A one-crate workspace in a scratch folder. `lib` is the crate's `src/lib.rs`.
-    struct Fixture {
-        dir: PathBuf,
-    }
-
-    impl Fixture {
-        fn new(name: &str, lib: &str) -> Fixture {
-            let dir = std::env::temp_dir()
-                .join(format!("shade-m0.2-xtask-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(dir.join("src")).unwrap();
-            fs::write(
-                dir.join("Cargo.toml"),
+    fn workspace(name: &str, lib: &str) -> Scratch {
+        let scratch = Scratch::new(name);
+        scratch
+            .write(
+                "Cargo.toml",
                 "[package]\nname = \"fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n",
             )
-            .unwrap();
-            fs::write(dir.join("src/lib.rs"), lib).unwrap();
-            Fixture { dir }
-        }
-
-        fn gate(&self) -> Report {
-            let ctx = Ctx {
-                target_dir: Some(self.dir.join("target")),
-                ..quiet_ctx(self.dir.clone())
-            };
-            run_steps(&ctx, STEPS)
-        }
+            .write("src/lib.rs", lib);
+        scratch
     }
 
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
+    /// Runs the whole gate on `scratch` in `mode`, building into its own target dir.
+    fn gate(scratch: &Scratch, mode: Mode) -> Report {
+        let ctx = Ctx {
+            mode,
+            target_dir: Some(scratch.root.join("target")),
+            ..scratch.ctx()
+        };
+        run_steps(&ctx, STEPS)
     }
 
-    const CLEAN: &str = "pub fn one() -> u8 {\n    1\n}\n\n#[test]\nfn one_is_one() {\n    assert_eq!(one(), 1);\n}\n";
-
-    fn assert_only_failure(report: &Report, step: &str) {
-        assert_eq!(report.failed(), [step], "{}", report.summary());
-        assert!(report.summary().contains(&format!("FAIL  {step}: ")));
+    /// Asserts that exactly `steps` failed, each with a reason in the summary.
+    fn assert_failed(report: &Report, steps: &[&str]) {
+        assert_eq!(report.failed(), steps, "{}", report.summary());
+        for step in steps {
+            assert!(report.summary().contains(&format!("FAIL  {step}: ")));
+        }
     }
 
     /// A workspace with a formatting error, a clippy warning and a failing test: each fails
@@ -681,16 +649,8 @@ mod tests {
         let lib = "pub fn empty(v: &[u8]) -> bool {\n    v.len() == 0\n}\n\n\
                    #[test]\nfn broken() {\n    assert_eq!(1 + 1, 3);\n}\n\n\
                    pub fn one()->u8{1}\n";
-        let report = Fixture::new("broken", lib).gate();
-        assert_eq!(
-            report.failed(),
-            ["fmt", "clippy", "test"],
-            "{}",
-            report.summary()
-        );
-        for step in ["fmt", "clippy", "test"] {
-            assert!(report.summary().contains(&format!("FAIL  {step}: ")));
-        }
+        let report = gate(&workspace("gate-broken", lib), Mode::Full);
+        assert_failed(&report, &["fmt", "clippy", "test"]);
     }
 
     /// A clean workspace with one failing heavy test: the quick gate passes every step, and
@@ -698,17 +658,12 @@ mod tests {
     #[test]
     #[ignore = "heavy: builds a scratch workspace"]
     fn quick_passes_a_clean_workspace_and_skips_heavy_tests() {
-        let lib = format!(
-            "{CLEAN}\n#[test]\n#[ignore = \"heavy\"]\nfn heavy() {{\n    assert_eq!(1 + 1, 3);\n}}\n"
-        );
-        let fixture = Fixture::new("quick", &lib);
-        let ctx = Ctx {
-            mode: Mode::Quick,
-            target_dir: Some(fixture.dir.join("target")),
-            ..quiet_ctx(fixture.dir.clone())
-        };
-        let report = run_steps(&ctx, STEPS);
-        assert!(report.passed(), "{}", report.summary());
-        assert_only_failure(&fixture.gate(), "test");
+        let lib = "pub fn one() -> u8 {\n    1\n}\n\n#[test]\nfn one_is_one() {\n    \
+                   assert_eq!(one(), 1);\n}\n\n#[test]\n#[ignore = \"heavy\"]\nfn heavy() {\n    \
+                   assert_eq!(1 + 1, 3);\n}\n";
+        let scratch = workspace("gate-quick", lib);
+        let quick = gate(&scratch, Mode::Quick);
+        assert!(quick.passed(), "{}", quick.summary());
+        assert_failed(&gate(&scratch, Mode::Full), &["test"]);
     }
 }

@@ -33,10 +33,6 @@ reason = "Permissive, common in graphics and compression crates."
 id = "Unicode-3.0"
 reason = "Unicode data tables (unicode-ident and friends). Permissive."
 
-[[licence]]
-id = "Unicode-DFS-2016"
-reason = "Older name of the Unicode data licence. Permissive."
-
 # Extra licences for one named crate, after review. MPL-2.0 goes here, never in [[licence]]:
 # it is file-level copyleft, fine to depend on unmodified, but each use is reviewed.
 #

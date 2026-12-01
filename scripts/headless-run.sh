@@ -6,9 +6,9 @@
 #
 # Starts a private D-Bus session bus, a private PipeWire and WirePlumber, and
 # `mutter --headless` with one virtual monitor, all under a fresh XDG_RUNTIME_DIR. COMMAND runs
-# against that compositor with the live WAYLAND_DISPLAY, DISPLAY and DBUS_SESSION_BUS_ADDRESS
-# replaced. After SECS seconds (default 3) it saves a screenshot of the virtual monitor to FILE
-# when --shot is given, then stops COMMAND and everything it started.
+# against that compositor with the live session's display, bus, audio and accessibility
+# addresses removed or replaced. After SECS seconds (default 3) it saves a screenshot of the
+# virtual monitor to FILE when --shot is given, then stops COMMAND and everything it started.
 set -euo pipefail
 
 size=1280x800
@@ -35,8 +35,10 @@ if [[ "${HEADLESS_RUN_INNER:-}" != 1 ]]; then
     trap 'rm -rf "$root" 2>/dev/null || { sleep 1; rm -rf "$root"; }' EXIT
     mkdir -m 700 "$root/run" "$root/home"
     # setsid puts the whole private session in one process group, stopped as a unit below.
+    # The same live-session variables as LIVE_VARS in xtask/src/ci.rs, plus the bus address.
     setsid env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u XAUTHORITY \
         -u DBUS_SESSION_BUS_ADDRESS -u XDG_SESSION_TYPE -u PIPEWIRE_RUNTIME_DIR -u PIPEWIRE_REMOTE \
+        -u PULSE_SERVER -u AT_SPI_BUS_ADDRESS \
         XDG_RUNTIME_DIR="$root/run" \
         XDG_CONFIG_HOME="$root/home/config" XDG_DATA_HOME="$root/home/data" \
         XDG_STATE_HOME="$root/home/state" XDG_CACHE_HOME="$root/home/cache" \

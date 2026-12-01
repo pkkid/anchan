@@ -189,9 +189,10 @@ It needs `dbus-run-session`, `mutter`, `pipewire`, `wireplumber`, `gst-launch-1.
 PipeWire plugin) and `python3-gobject`, all part of a Fedora GNOME install. Under a fresh
 temporary `XDG_RUNTIME_DIR` it:
 
-1. starts a private session bus with `dbus-run-session`, after removing `WAYLAND_DISPLAY`,
-   `WAYLAND_SOCKET`, `DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and the PipeWire overrides, and points the XDG config, data, state and cache
-   dirs at the same temporary folder (GSettings use the memory backend);
+1. starts a private session bus with `dbus-run-session`, after removing the same live-session
+   variables as the gate's test sandbox (below) plus `DBUS_SESSION_BUS_ADDRESS`, and points
+   the XDG config, data, state and cache dirs at the same temporary folder (GSettings use the
+   memory backend, and GVfs is off);
 2. starts a private `pipewire` and `wireplumber`, then
    `mutter --headless --wayland --no-x11 --virtual-monitor WxH --wayland-display shade-headless-<pid>`;
 3. runs the command in its own process group with `WAYLAND_DISPLAY` set to that compositor;
@@ -215,6 +216,18 @@ mutter or the screen cast fails to start. To do the same by hand, run the steps 
 shell under `dbus-run-session`, and give the Wayland display a name of your own (never
 `wayland-0`) so it cannot collide with the desktop or with another agent's run.
 
+`scripts/headless-windows.sh` builds on it to check which windows the app maps (see
+architecture.md). It runs a list of steps in one headless session: `shade` invocations (the
+first one logged with `WAYLAND_DEBUG=client`), `@sleep`, `@key`, `@close`, `@backdrop` and
+`@expect A,B` (exactly the windows titled A and B have a buffer). Then it prints every
+toplevel with its titles and when it was mapped and destroyed, and exits 1 when an `@expect`
+failed. Build the app first; the script header lists the steps and options:
+
+```sh
+cargo build -p shade
+scripts/headless-windows.sh --shot /tmp/shade-windows.png -- "pick --mini" "@sleep 2" "@expect Pick"
+```
+
 ### The local gate
 
 `cargo xtask ci` is the gate. Run it on this machine before every push (see architecture.md
@@ -233,7 +246,7 @@ The steps run in this order:
 |---|---|
 | `fmt` | `cargo fmt --all -- --check` |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
-| `test` | `SHADE_FULL_TESTS=1 cargo nextest run --workspace --no-fail-fast --run-ignored all` (see below for `--quick`, `--deep` and the fallback) |
+| `test` | `SHADE_FULL_TESTS=1 cargo nextest run --workspace --no-fail-fast --status-level fail --final-status-level slow --run-ignored all` (see below for `--quick`, `--deep` and the fallback) |
 | `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
 | `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
 | `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
@@ -264,6 +277,9 @@ starts inherit it:
 - `XDG_RUNTIME_DIR` (mode 700), `HOME` and the XDG config, data, cache and state dirs are fresh
   folders in the sandbox, with `CARGO_HOME` and `RUSTUP_HOME` pinned to their real folders;
 - GLib keeps settings in memory and uses no GVfs (as `scripts/headless-run.sh` does).
+
+The removed variables are `LIVE_VARS` in `xtask/src/ci.rs`; `scripts/headless-run.sh` removes
+the same ones.
 
 So a test that forgets to cut itself off finds no display, bus or portal. Tests that need a
 bus or a compositor still start a private one. A plain `cargo test` outside the gate gets no
@@ -335,13 +351,18 @@ sources are fetched. It fails when:
   metadata`, unified over every target.
 - a third-party crate's SPDX licence cannot be met from `[[licence]]` (MIT, Apache-2.0,
   BSD-2/3, ISC, Zlib, Unicode) or a per-crate `[[crate-licence]]` entry (MPL-2.0 goes there,
-  after review; so does BSL-1.0 for `clipboard-win` and `error-code`). One allowed side of an `OR` is enough. GPL, LGPL and AGPL can never be listed.
+  after review; so does BSL-1.0 for `clipboard-win` and `error-code`, and IJG for
+  `jpeg-encoder`). One allowed side of an `OR` is enough; both sides of an `AND` must be
+  allowed. GPL, LGPL and AGPL can never be listed.
 
 Every entry in `xtask/deps-allow.toml` needs a `reason`. Adding one is a reviewed change. A
-workspace without the file allows nothing (the gate's own scratch workspaces rely on this).
+`[[native]]` entry that matches nothing in the tree prints a note, so stale entries show up.
+A workspace without the file allows nothing (the gate's own scratch workspaces rely on this).
 
 A new check is a module in `xtask/src/` with `pub fn run(ctx: &Ctx) -> StepResult`, listed in
-`STEPS` in `xtask/src/ci.rs` and in the help text in `xtask/src/main.rs`.
+`STEPS` in `xtask/src/ci.rs` and in the help text in `xtask/src/main.rs`. `Ctx` runs cargo
+for it (`ctx.cargo()`, `ctx.metadata(..)`), and its tests share the scratch folders in
+`xtask/src/testing.rs`.
 
 ### GitHub Actions
 

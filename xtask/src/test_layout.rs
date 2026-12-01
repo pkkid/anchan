@@ -509,43 +509,34 @@ fn relative(base: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{Scratch, quiet};
 
     /// A scratch workspace with one crate, `crates/demo` (package `shade-demo`).
-    struct Fixture {
-        root: PathBuf,
-    }
+    struct Fixture(Scratch);
 
     impl Fixture {
         fn new(name: &str) -> Fixture {
-            let root = std::env::temp_dir().join(format!(
-                "shade-M0.5-test-layout-{name}-{}",
-                std::process::id()
-            ));
-            let _ = fs::remove_dir_all(&root);
-            let fixture = Fixture { root };
-            fixture.write(
-                "Cargo.toml",
-                "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n",
-            );
-            fixture.write(
-                "crates/demo/Cargo.toml",
-                "[package]\nname = \"shade-demo\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
-            );
-            fixture.write("crates/demo/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n");
-            fixture
+            let scratch = Scratch::new(&format!("test-layout-{name}"));
+            scratch
+                .write(
+                    "Cargo.toml",
+                    "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n",
+                )
+                .write(
+                    "crates/demo/Cargo.toml",
+                    "[package]\nname = \"shade-demo\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+                )
+                .write("crates/demo/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n");
+            Fixture(scratch)
         }
 
         fn write(&self, rel: &str, text: &str) -> &Fixture {
-            let path = self.root.join(rel);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).unwrap();
-            }
-            fs::write(path, text).unwrap();
+            self.0.write(rel, text);
             self
         }
 
         fn problems(&self) -> Vec<String> {
-            check(&self.root).unwrap()
+            check(&self.0.root).unwrap()
         }
 
         fn passes(&self) {
@@ -560,19 +551,6 @@ mod tests {
         }
     }
 
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.root);
-        }
-    }
-
-    fn quiet(root: PathBuf) -> Ctx {
-        Ctx {
-            quiet: true,
-            ..Ctx::new(root)
-        }
-    }
-
     /// A test file using proptest with the given case count expression.
     fn prop_file(cases: &str) -> String {
         format!(
@@ -584,10 +562,7 @@ mod tests {
 
     #[test]
     fn the_real_workspace_passes() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .to_path_buf();
+        let root = crate::workspace_root();
         assert_eq!(check(&root).unwrap(), Vec::<String>::new());
         assert_eq!(run(&quiet(root)), Ok(()));
     }
@@ -603,8 +578,8 @@ mod tests {
         .passes();
         // The package name works as well as the folder name.
         fs::rename(
-            f.root.join("crates/demo/tests/demo.rs"),
-            f.root.join("crates/demo/tests/shade_demo.rs"),
+            f.0.root.join("crates/demo/tests/demo.rs"),
+            f.0.root.join("crates/demo/tests/shade_demo.rs"),
         )
         .unwrap();
         f.passes();
@@ -616,10 +591,7 @@ mod tests {
         f.write("crates/demo/tests/demo.rs", "")
             .write("crates/demo/tests/extra.rs", "")
             .fails_with("2 integration test binaries");
-        assert_eq!(
-            run(&quiet(f.root.clone())),
-            Err("1 test layout problem".into())
-        );
+        assert_eq!(run(&f.0.ctx()), Err("1 test layout problem".into()));
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! The `deps` check: third-party licences and the pure Rust rule (no C/C++ build deps, no
 //! GPL/LGPL). See AGENTS.md rule 9 and docs/architecture.md §2.
 //!
-//! A workspace without the allow file allows nothing. It reads the resolved tree from `cargo metadata` (all targets and platforms, so Windows and
-//! macOS deps are checked on Linux too) and the allow-lists in `xtask/deps-allow.toml`.
+//! It reads the resolved tree from `cargo metadata` (all targets and platforms, so Windows and
+//! macOS deps are checked on Linux too) and the allow-lists in [`ALLOW_FILE`]. A workspace
+//! without that file allows nothing.
 //!
 //! - **Native code.** A package is native when it has a `links` key, its name ends in `-sys`,
 //!   or it has a build dependency on a C build tool ([`C_BUILD_TOOLS`]). A native package fails
@@ -10,13 +11,12 @@
 //!   it in matches the entry's `under` patterns. An entry can also pin features: each of its
 //!   `with-features` must be on and none of its `without-features` may be, so the feature that
 //!   keeps a crate from compiling C (wayland-sys `dlopen`) cannot be dropped unnoticed.
-//! - **Licences.** Each third-party package's SPDX `license` expression must be satisfiable with allowed
-//!   licences: `[[licence]]` entries for everyone, `[[crate-licence]]` entries for one crate
-//!   (MPL-2.0 goes there, after review). For `A OR B` one allowed side is enough; for `A AND B`
-//!   both must be allowed. GPL, LGPL and AGPL can never be allowed.
+//! - **Licences.** Each third-party package's SPDX `license` expression must be satisfiable
+//!   with allowed licences: `[[licence]]` entries for everyone, `[[crate-licence]]` entries for
+//!   one crate (MPL-2.0 goes there, after review). For `A OR B` one allowed side is enough; for
+//!   `A AND B` both must be allowed. GPL, LGPL and AGPL can never be allowed.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use serde_json::Value;
 
@@ -49,8 +49,7 @@ pub fn run(ctx: &Ctx) -> StepResult {
         }
         Err(e) => return Err(format!("cannot read {}: {e}", allow_path.display())),
     };
-    let metadata = cargo_metadata(ctx, &ctx.root)?;
-    let tree = Tree::from_metadata(&metadata)?;
+    let tree = Tree::from_metadata(&ctx.metadata(false)?)?;
     let report = check(&tree, &allow);
     for note in &report.notes {
         ctx.say(&format!("deps: note: {note}"));
@@ -69,22 +68,16 @@ pub fn run(ctx: &Ctx) -> StepResult {
     }
 }
 
-/// `cargo metadata` for the workspace, as JSON. Offline once `Cargo.lock` and the sources exist.
-fn cargo_metadata(ctx: &Ctx, root: &Path) -> Result<Value, String> {
-    let mut cmd = ctx.cargo();
-    cmd.current_dir(root)
-        .args(["metadata", "--format-version", "1"])
-        .stdout(std::process::Stdio::piped());
-    let out = cmd
-        .output()
-        .map_err(|e| format!("could not start `cargo metadata`: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("`cargo metadata` failed ({})", out.status));
-    }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("bad `cargo metadata` output: {e}"))
-}
+/// The keys a `[[native]]` entry may have.
+const NATIVE_KEYS: &[&str] = &[
+    "crate",
+    "under",
+    "reason",
+    "with-features",
+    "without-features",
+];
 
-/// The allow-lists from `deps-allow.toml`.
+/// The allow-lists from [`ALLOW_FILE`].
 #[derive(Debug, Default)]
 pub struct Allow {
     /// SPDX ids any crate may use.
@@ -166,16 +159,9 @@ impl Allow {
                                     }),
                             }
                         };
-                        if let Some(extra) = entry.keys().find(|k| {
-                            ![
-                                "crate",
-                                "under",
-                                "reason",
-                                "with-features",
-                                "without-features",
-                            ]
-                            .contains(&k.as_str())
-                        }) {
+                        if let Some(extra) =
+                            entry.keys().find(|k| !NATIVE_KEYS.contains(&k.as_str()))
+                        {
                             return Err(format!("{ALLOW_FILE}: unknown [[native]] key `{extra}`"));
                         }
                         allow.native.push(NativeRule {
@@ -193,6 +179,7 @@ impl Allow {
     }
 }
 
+/// Refuses an allow entry for a GPL-family licence.
 fn check_not_copyleft(id: &str) -> Result<(), String> {
     if is_copyleft(&normalise(id)) {
         Err(format!(
@@ -334,11 +321,6 @@ pub fn check(tree: &Tree, allow: &Allow) -> Report {
         {
             report.problems.push(format!("licence: {label}: {why}"));
         }
-        let native = native_reason(p);
-        let from: Vec<&str> = owners
-            .get(id.as_str())
-            .map(|s| s.iter().copied().collect())
-            .unwrap_or_default();
         let rules: Vec<(usize, &NativeRule)> = allow
             .native
             .iter()
@@ -347,19 +329,20 @@ pub fn check(tree: &Tree, allow: &Allow) -> Report {
             .collect();
         // A matching entry scopes its crates even when they look pure Rust (most of the
         // objc2 family has no `links` key), so the platform-only rule always holds.
-        let why = match (&native, rules.is_empty()) {
-            (None, true) => continue,
-            (Some(why), true) => {
+        let native = native_reason(p);
+        if rules.is_empty() {
+            if let Some(why) = native {
                 report.problems.push(format!(
                     "native: {label} ({why}) is not on the [[native]] allow-list"
                 ));
-                continue;
             }
-            (Some(why), false) => why.clone(),
-            (None, false) => "on the [[native]] list".to_string(),
-        };
-        let outside: Vec<&str> = from
-            .iter()
+            continue;
+        }
+        let why = native.unwrap_or_else(|| "on the [[native]] list".into());
+        let outside: Vec<&str> = owners
+            .get(id.as_str())
+            .into_iter()
+            .flatten()
             .copied()
             .filter(|w| {
                 !rules
@@ -434,6 +417,7 @@ fn matches(pattern: &str, name: &str) -> bool {
     }
 }
 
+/// Whether `p`'s licence expression can be met from the allow-lists, and why not.
 fn licence_ok(p: &Package, allow: &Allow) -> Result<(), String> {
     let Some(expr) = p.license.as_deref() else {
         return Err("no SPDX `license` field".into());
@@ -444,7 +428,8 @@ fn licence_ok(p: &Package, allow: &Allow) -> Result<(), String> {
             && (allow.licences.contains(id)
                 || allow
                     .crate_licences
-                    .contains(&(p.name.clone(), id.to_string())))
+                    .iter()
+                    .any(|(krate, licence)| *krate == p.name && licence == id))
     };
     if parsed.eval(&ok) {
         Ok(())
@@ -463,6 +448,7 @@ fn normalise(id: &str) -> String {
     id.to_string()
 }
 
+/// True for GPL, LGPL and AGPL ids, in any case and version.
 fn is_copyleft(id: &str) -> bool {
     let up = id.to_ascii_uppercase();
     ["GPL", "LGPL", "AGPL"].iter().any(|f| {
@@ -540,6 +526,7 @@ impl Expr {
         Ok(expr)
     }
 
+    /// Whether the expression holds when the ids for which `ok` is true are allowed.
     fn eval(&self, ok: &dyn Fn(&str) -> bool) -> bool {
         match self {
             Expr::Id(id) => ok(id),
@@ -552,13 +539,12 @@ impl Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{Scratch, quiet};
     use serde_json::json;
 
     /// The real allow file, so tests prove the checked-in policy and not a test copy.
     fn real_allow() -> Allow {
-        let text =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("deps-allow.toml"))
-                .unwrap();
+        let text = std::fs::read_to_string(crate::workspace_root().join(ALLOW_FILE)).unwrap();
         Allow::parse(&text).unwrap()
     }
 
@@ -896,61 +882,50 @@ mod tests {
         }
     }
 
-    /// Writes a crate at `dir` with the given extra manifest lines.
-    fn write_crate(dir: &Path, name: &str, extra: &str) {
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(
-            dir.join("Cargo.toml"),
-            format!(
-                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{extra}"
-            ),
-        )
-        .unwrap();
-        std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    /// Writes a crate at `dir` (relative to `scratch`) with the given extra manifest lines.
+    fn write_crate(scratch: &Scratch, dir: &str, name: &str, extra: &str) {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{extra}"
+        );
+        scratch
+            .write(&format!("{dir}Cargo.toml"), &manifest)
+            .write(&format!("{dir}src/lib.rs"), "");
     }
 
     #[test]
     #[ignore = "heavy: runs cargo metadata on a scratch workspace"]
     fn real_metadata_rejects_sys_cc_and_lgpl() {
-        let dir = std::env::temp_dir().join(format!("shade-m0.4-deps-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let vendor = dir.join("vendor");
-        write_crate(&vendor.join("cc"), "cc", "license = \"MIT\"\n");
-        write_crate(&vendor.join("foo-sys"), "foo-sys", "license = \"MIT\"\n");
+        let scratch = Scratch::new("deps");
+        let mit = "license = \"MIT\"\n";
+        write_crate(&scratch, "vendor/cc/", "cc", mit);
+        write_crate(&scratch, "vendor/foo-sys/", "foo-sys", mit);
         write_crate(
-            &vendor.join("blur"),
+            &scratch,
+            "vendor/blur/",
             "blur",
             "license = \"MIT\"\n[build-dependencies]\ncc = { path = \"../cc\" }\n",
         );
         write_crate(
-            &vendor.join("lgpl"),
+            &scratch,
+            "vendor/lgpl/",
             "lgpl",
             "license = \"LGPL-2.1-or-later\"\n",
         );
         write_crate(
-            &dir,
+            &scratch,
+            "",
             "shade-fixture",
             "license = \"MIT\"\n[dependencies]\nfoo-sys = { path = \"vendor/foo-sys\" }\n\
              blur = { path = \"vendor/blur\" }\nlgpl = { path = \"vendor/lgpl\" }\n\
              [workspace]\nexclude = [\"vendor\"]\n",
         );
-        std::fs::create_dir_all(dir.join("xtask")).unwrap();
-        std::fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("deps-allow.toml"),
-            dir.join(ALLOW_FILE),
-        )
-        .unwrap();
-        let ctx = Ctx {
-            quiet: true,
-            ..Ctx::new(dir.clone())
-        };
-        let meta = cargo_metadata(&ctx, &dir).unwrap();
-        let tree = Tree::from_metadata(&meta).unwrap();
+        let allow = std::fs::read_to_string(crate::workspace_root().join(ALLOW_FILE)).unwrap();
+        scratch.write(ALLOW_FILE, &allow);
+        let ctx = scratch.ctx();
+        let tree = Tree::from_metadata(&ctx.metadata(false).unwrap()).unwrap();
         let mut found = check(&tree, &real_allow()).problems;
         found.sort();
-        let failed = run(&ctx);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(failed, Err("3 problem(s) in the dependency tree".into()));
+        assert_eq!(run(&ctx), Err("3 problem(s) in the dependency tree".into()));
         assert_eq!(found.len(), 3, "{found:?}");
         assert!(found[0].starts_with("licence: lgpl 0.1.0"), "{found:?}");
         assert!(
@@ -965,10 +940,6 @@ mod tests {
 
     #[test]
     fn workspace_passes() {
-        let ctx = Ctx {
-            quiet: true,
-            ..Ctx::new(Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
-        };
-        assert_eq!(run(&ctx), Ok(()));
+        assert_eq!(run(&quiet(crate::workspace_root())), Ok(()));
     }
 }
