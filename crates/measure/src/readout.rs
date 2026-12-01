@@ -6,12 +6,13 @@
 //!
 //! The box holds `"<value> px"`. It sits [`GAP`] after the line ([`Side::After`]), and flips
 //! before it ([`Side::Before`]) when it would cross the far end. On a ruler too short for
-//! either it goes on the roomier side and hangs past that end, never over the line. Across the thickness it is centered.
+//! either it goes on the roomier side and hangs past that end, never over the line. Across the
+//! thickness it is centered.
 
 use shade_core::{PixelRect, Rect, ValueError};
 
 use crate::ticks::text_box;
-use crate::{MAX_FONT_SIZE, MIN_FONT_SIZE, Orientation, Ruler, bounded};
+use crate::{MAX_FONT_SIZE, MIN_FONT_SIZE, Ruler, bounded, to_u32};
 
 /// The gap between the line and the box, in logical pixels.
 pub const GAP: f64 = 6.0;
@@ -60,7 +61,7 @@ pub fn readout(ruler: &Ruler, x: f64, y: f64, font_size: f64) -> Result<Readout,
     let scale = ruler.scale().get();
     let max = ruler.max_value();
     let along = ruler.along(x, y).floor().clamp(0.0, f64::from(max));
-    let value = crate::to_u32(along).min(max);
+    let value = to_u32(along).min(max);
 
     let at = ruler.snap(f64::from(value));
     let width = ruler.line_width();
@@ -71,10 +72,7 @@ pub fn readout(ruler: &Ruler, x: f64, y: f64, font_size: f64) -> Result<Readout,
     let (text_w, _) = text_box(ruler, &text, font_size);
     let box_w = text_w + 2.0 * PADDING * font_size * scale;
     let box_h = BOX_HEIGHT * font_size * scale;
-    let (along_len, across_len) = match ruler.orientation() {
-        Orientation::Horizontal => (box_w, box_h),
-        Orientation::Vertical => (box_h, box_w),
-    };
+    let (along_len, across_len) = ruler.swap(box_w, box_h);
     let length = f64::from(ruler.physical_length());
     let gap = GAP * scale;
     let after = f64::from(at + width) + gap;

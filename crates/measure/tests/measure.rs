@@ -3,6 +3,9 @@
 // Test helpers build known-good fixtures; a failure there is a test bug, so they may unwrap.
 #![allow(clippy::unwrap_used)]
 
+#[path = "measure/support.rs"]
+mod support;
+
 #[path = "measure/readout.rs"]
 mod readout;
 #[path = "measure/ticks.rs"]

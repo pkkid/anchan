@@ -13,7 +13,7 @@
 
 use shade_core::{PixelRect, Rect, ValueError};
 
-use crate::{MAX_FONT_SIZE, MIN_FONT_SIZE, Orientation, Ruler, bounded, to_u32};
+use crate::{MAX_FONT_SIZE, MIN_FONT_SIZE, Ruler, bounded, to_u32};
 
 /// Spacing of every tick, in logical pixels.
 pub const SHORT_EVERY: u32 = 2;
@@ -140,33 +140,26 @@ pub fn layout(ruler: &Ruler, font_size: f64) -> Result<TickLayout, ValueError> {
         };
         let along = ruler.snap(f64::from(value));
         let depth = to_u32((f64::from(thickness) * kind.depth()).round()).clamp(1, thickness);
-        let rect = ruler.pixel_rect(along, 0, width, depth);
-        ticks.push(Tick {
-            value,
-            kind,
-            edge: Edge::Start,
-            rect,
-        });
-        let rect = ruler.pixel_rect(along, thickness - depth, width, depth);
-        ticks.push(Tick {
-            value,
-            kind,
-            edge: Edge::End,
-            rect,
-        });
+        for (edge, across) in [(Edge::Start, 0), (Edge::End, thickness - depth)] {
+            let rect = ruler.pixel_rect(along, across, width, depth);
+            ticks.push(Tick {
+                value,
+                kind,
+                edge,
+                rect,
+            });
+        }
     }
 
     let length = f64::from(ruler.physical_length());
     let across_len = f64::from(thickness);
+    let label_font_size = font_size * ruler.scale().get();
     let mut labels = Vec::new();
     for value in (LABEL_EVERY..=max).step_by(LABEL_EVERY as usize) {
         let text = value.to_string();
         let (w, h) = text_box(ruler, &text, font_size);
         let center = f64::from(ruler.snap(f64::from(value))) + f64::from(width) / 2.0;
-        let (along_len, across) = match ruler.orientation() {
-            Orientation::Horizontal => (w, h),
-            Orientation::Vertical => (h, w),
-        };
+        let (along_len, across) = ruler.swap(w, h);
         let start = center - along_len / 2.0;
         if start < 0.0 || start + along_len > length {
             continue;
@@ -178,7 +171,7 @@ pub fn layout(ruler: &Ruler, font_size: f64) -> Result<TickLayout, ValueError> {
             value,
             text,
             rect,
-            font_size: font_size * ruler.scale().get(),
+            font_size: label_font_size,
         });
     }
 

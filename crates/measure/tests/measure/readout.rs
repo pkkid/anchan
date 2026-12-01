@@ -1,19 +1,11 @@
 //! The cursor readout.
 
+use crate::support::{close, ruler};
 use proptest::prelude::*;
 use shade_core::testing::proptest_cases;
 use shade_core::{PixelRect, ScaleFactor, ValueError};
 use shade_measure::readout::GAP;
 use shade_measure::{Orientation, Ruler, Side, readout};
-
-fn ruler(orientation: Orientation, length: f64, scale: f64) -> Ruler {
-    let scale = ScaleFactor::new(scale).unwrap();
-    Ruler::new(orientation, length, 40.0, scale).unwrap()
-}
-
-fn close(a: f64, b: f64) -> bool {
-    (a - b).abs() < 1e-9
-}
 
 #[test]
 fn value_is_the_pointer_rounded_down() {

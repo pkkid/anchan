@@ -31,8 +31,6 @@ pub const MAX_LENGTH: f64 = 16_384.0;
 pub const MIN_THICKNESS: f64 = 16.0;
 /// Thickest ruler accepted, in logical pixels.
 pub const MAX_THICKNESS: f64 = 200.0;
-/// The default thickness, in logical pixels (docs/product.md §4).
-pub const DEFAULT_THICKNESS: f64 = 40.0;
 /// Smallest label font size accepted, in logical pixels.
 pub const MIN_FONT_SIZE: f64 = 6.0;
 /// Largest label font size accepted, in logical pixels.
@@ -133,20 +131,17 @@ impl Ruler {
 
     /// The length in physical pixels, rounded to the nearest pixel (at least 1).
     pub fn physical_length(&self) -> u32 {
-        to_u32((self.length * self.scale.get()).round()).max(1)
+        self.physical(self.length)
     }
 
     /// The thickness in physical pixels, rounded to the nearest pixel (at least 1).
     pub fn physical_thickness(&self) -> u32 {
-        to_u32((self.thickness * self.scale.get()).round()).max(1)
+        self.physical(self.thickness)
     }
 
     /// The ruler's size in physical pixels as `(width, height)`.
     pub fn physical_size(&self) -> (u32, u32) {
-        match self.orientation {
-            Orientation::Horizontal => (self.physical_length(), self.physical_thickness()),
-            Orientation::Vertical => (self.physical_thickness(), self.physical_length()),
-        }
+        self.swap(self.physical_length(), self.physical_thickness())
     }
 
     /// The width of a one logical pixel line in physical pixels: the scale rounded down, at
@@ -156,7 +151,7 @@ impl Ruler {
     }
 
     /// A logical size in physical pixels, rounded to the nearest pixel (at least 1).
-    pub fn physical_size_of(&self, logical: f64) -> u32 {
+    fn physical(&self, logical: f64) -> u32 {
         to_u32((logical * self.scale.get()).round()).max(1)
     }
 
@@ -166,10 +161,10 @@ impl Ruler {
     /// line of [`Self::line_width`] still fits at the far end. The small epsilon keeps exact
     /// products such as `100 * 1.1` from rounding down a pixel.
     pub fn snap(&self, value: f64) -> u32 {
-        let last = self.physical_length().saturating_sub(self.line_width());
         if !value.is_finite() {
             return 0;
         }
+        let last = self.physical_length().saturating_sub(self.line_width());
         let px = (value * self.scale.get() + 1e-6).floor();
         to_u32(px).min(last)
     }
@@ -177,13 +172,26 @@ impl Ruler {
     /// The pointer position along the length, in logical pixels, from a ruler-local logical
     /// point.
     pub fn along(&self, x: f64, y: f64) -> f64 {
+        self.swap(x, y).0
+    }
+
+    /// An along/across pair turned to x/y for this orientation. Turning twice gives the
+    /// pair back, so this also turns x/y into along/across.
+    pub(crate) fn swap<T>(&self, along: T, across: T) -> (T, T) {
         match self.orientation {
-            Orientation::Horizontal => x,
-            Orientation::Vertical => y,
+            Orientation::Horizontal => (along, across),
+            Orientation::Vertical => (across, along),
         }
     }
 
-    /// A rectangle given in along/across physical pixels, turned to x/y for this orientation.
+    /// An along/across box, turned to `(x, y, width, height)` for this orientation.
+    pub(crate) fn turn<T>(&self, along: T, across: T, along_len: T, across_len: T) -> (T, T, T, T) {
+        let (x, y) = self.swap(along, across);
+        let (width, height) = self.swap(along_len, across_len);
+        (x, y, width, height)
+    }
+
+    /// An along/across box in whole physical pixels, as a [`PixelRect`].
     pub(crate) fn pixel_rect(
         &self,
         along: u32,
@@ -191,30 +199,13 @@ impl Ruler {
         along_len: u32,
         across_len: u32,
     ) -> PixelRect {
-        let (x, y, width, height) = match self.orientation {
-            Orientation::Horizontal => (along, across, along_len, across_len),
-            Orientation::Vertical => (across, along, across_len, along_len),
-        };
+        let (x, y, width, height) = self.turn(along, across, along_len, across_len);
         // Every coordinate is below 2^18 (MAX_LENGTH or MAX_THICKNESS times ScaleFactor::MAX).
         PixelRect {
             x: i32::try_from(x).unwrap_or(i32::MAX),
             y: i32::try_from(y).unwrap_or(i32::MAX),
             width,
             height,
-        }
-    }
-
-    /// An along/across box in f64 physical pixels, turned to `(x, y, width, height)`.
-    pub(crate) fn turn(
-        &self,
-        along: f64,
-        across: f64,
-        along_len: f64,
-        across_len: f64,
-    ) -> (f64, f64, f64, f64) {
-        match self.orientation {
-            Orientation::Horizontal => (along, across, along_len, across_len),
-            Orientation::Vertical => (across, along, across_len, along_len),
         }
     }
 }

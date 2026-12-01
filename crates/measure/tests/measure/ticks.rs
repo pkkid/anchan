@@ -1,5 +1,6 @@
 //! The ruler geometry, tick layout and labels.
 
+use crate::support::{close, ruler};
 use proptest::prelude::*;
 use shade_core::testing::proptest_cases;
 use shade_core::{PixelRect, ScaleFactor, ValueError};
@@ -17,11 +18,6 @@ const HOSTILE: [f64; 9] = [
     1e9,
 ];
 
-fn ruler(orientation: Orientation, length: f64, scale: f64) -> Ruler {
-    let scale = ScaleFactor::new(scale).unwrap();
-    Ruler::new(orientation, length, 40.0, scale).unwrap()
-}
-
 fn count(layout: &TickLayout, edge: Edge, kind: TickKind) -> usize {
     layout.on(edge).filter(|t| t.kind == kind).count()
 }
@@ -33,10 +29,6 @@ fn tick(layout: &TickLayout, value: u32, edge: Edge) -> PixelRect {
         .find(|t| t.value == value && t.edge == edge)
         .unwrap()
         .rect
-}
-
-fn close(a: f64, b: f64) -> bool {
-    (a - b).abs() < 1e-9
 }
 
 #[test]
@@ -214,24 +206,9 @@ fn hostile_lengths_and_thicknesses_are_refused() {
     assert_eq!(nan, Err(ValueError::NotFinite));
     let long = Ruler::new(Orientation::Horizontal, 1e9, 40.0, one);
     assert_eq!(long, Err(ValueError::OutOfRange));
-    assert!(
-        Ruler::new(
-            Orientation::Horizontal,
-            shade_measure::MAX_LENGTH,
-            40.0,
-            one
-        )
-        .is_ok()
-    );
-    assert!(
-        Ruler::new(
-            Orientation::Horizontal,
-            shade_measure::MIN_LENGTH,
-            40.0,
-            one
-        )
-        .is_ok()
-    );
+    for length in [shade_measure::MIN_LENGTH, shade_measure::MAX_LENGTH] {
+        assert!(Ruler::new(Orientation::Horizontal, length, 40.0, one).is_ok());
+    }
 }
 
 #[test]
