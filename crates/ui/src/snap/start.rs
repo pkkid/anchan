@@ -5,8 +5,8 @@
 //! and the `snap.after_capture.*` switches). A card runs `snap.capture`, and the Look and the
 //! switches run `settings.set`.
 //!
-//! Shade's main window hides before `snap.capture` runs and comes back once it finished, so it
-//! is never in the shot. The capture is queued by the dispatcher (it can block on the desktop),
+//! Shade's main window hides before `snap.capture` runs and comes back once it finished (for an
+//! area or screen capture, once Shade's selector closed), so it is never in the shot. The capture is queued by the dispatcher (it can block on the desktop),
 //! so the hide request goes out at least one frame before the capture starts.
 
 use egui::{
@@ -98,6 +98,8 @@ pub struct StartState {
     pub pointer: bool,
     /// The queued `snap.capture`, while Shade's window is hidden for it.
     capturing: Option<Ticket>,
+    /// The capture opened the selector, and the window stays hidden until it closes.
+    selecting: bool,
 }
 
 impl StartState {
@@ -111,9 +113,9 @@ impl StartState {
         })
     }
 
-    /// Whether a capture is in flight.
+    /// Whether a capture is in flight, its selector included.
     pub fn capturing(&self) -> bool {
-        self.capturing.is_some()
+        self.capturing.is_some() || self.selecting
     }
 
     /// Hides Shade's window and runs `snap.capture` for `mode`. A command that does not queue
@@ -134,15 +136,25 @@ impl StartState {
     /// Brings the window back once the capture finished, whatever its result (a failure is
     /// already a toast, and a cancel needs none). Call every frame.
     pub fn poll(&mut self, ui: &Ui, cx: &mut Cx) {
-        if let Some(ticket) = self.capturing {
-            if cx.finished(ticket).is_some() {
-                self.capturing = None;
+        if let Some(ticket) = self.capturing
+            && cx.finished(ticket).is_some()
+        {
+            self.capturing = None;
+            // An area or screen capture opened Shade's selector: stay hidden until it
+            // closes, so the window is never over it.
+            self.selecting = cx.session().selection().is_some();
+            if !self.selecting {
                 show_windows(ui.ctx());
-            } else {
-                // A hidden window still needs frames to run the capture and come back.
-                ui.ctx()
-                    .send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
             }
+        }
+        if self.selecting && cx.session().selection().is_none() {
+            self.selecting = false;
+            show_windows(ui.ctx());
+        }
+        if self.capturing() {
+            // A hidden window still needs frames to run the capture and come back.
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
         }
     }
 }

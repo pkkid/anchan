@@ -1,6 +1,6 @@
 //! The eyedropper loupe on a Fixture screen: the full flow through the app (open, nudge,
-//! commit, cancel, multi-pick), and snapshots at the center, at a corner (flipped) and during
-//! a multi-pick.
+//! commit, cancel, multi-pick), the 1:1 map onto one monitor of several, and snapshots at the
+//! center, at a corner (cut off, still on the pointer) and during a multi-pick.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -8,8 +8,9 @@ use std::rc::Rc;
 use egui::{Event, Key, Modifiers, Pos2, Vec2, pos2};
 use serde_json::{Value, json};
 use shade_core::{Color, RgbaImage};
-use shade_engine::{ClipboardData, Fixture, Platform, Session, Tool};
+use shade_engine::{ClipboardData, Fixture, Monitor, Platform, Session, Tool};
 use shade_ui::loupe::{self, LABEL};
+use shade_ui::monitor::{self, Found, Probe};
 use shade_ui::{Cx, Dispatcher, Run, ShadeApp, Window};
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
@@ -324,7 +325,11 @@ impl Alone {
             let mut cx = Cx::new(session, dispatch, tokens);
             // The whole window, as a real viewport's root `Ui` has (the harness adds margins).
             let rect = ui.ctx().content_rect();
-            loupe::show(ui, rect, &mut cx);
+            let area = cx.session().loupe().and_then(|l| {
+                let image = l.image();
+                monitor::area(l.monitors(), image.width(), image.height(), None)
+            });
+            loupe::show(ui, rect, &mut cx, area);
         })
         .unwrap()
     }
@@ -342,7 +347,7 @@ fn snapshot_at_the_center() {
 }
 
 #[test]
-fn snapshot_at_a_corner_flips_the_magnifier() {
+fn snapshot_at_a_corner_keeps_the_magnifier_on_the_pointer() {
     let alone = Alone::new();
     let mut ui = alone.ui();
     ui.harness().hover_at(pos2(12.0, 14.0));
@@ -387,5 +392,112 @@ fn pointer_moves_the_target_and_shift_makes_it_precise() {
     assert!(
         ui.has(&format!("{}  x 210  y 150", hex_at(210, 150))),
         "precision mode moves a quarter as far"
+    );
+}
+
+/// A 1920 x 600 desktop of two monitors at 2x, 480 x 300 points each; pixel (x, y) is
+/// `[x % 256, y % 256, x / 256 * 40, 255]`, so every pixel tells where it is.
+fn desktop() -> RgbaImage {
+    let (w, h) = (1920u32, 600u32);
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            px.extend_from_slice(&[(x % 256) as u8, (y % 256) as u8, (x / 256 * 40) as u8, 255]);
+        }
+    }
+    RgbaImage::new(w, h, px).unwrap()
+}
+
+fn monitors() -> Vec<Monitor> {
+    ["DP-1", "DP-2"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| Monitor {
+            name: name.into(),
+            x: 480 * i as i32,
+            y: 0,
+            width: 480,
+            height: 300,
+            scale: 2.0,
+        })
+        .collect()
+}
+
+fn desktop_hex(x: u32, y: u32) -> String {
+    let [r, g, b, _] = desktop().pixel(x, y).unwrap().to_rgba8();
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+#[test]
+fn on_the_right_monitor_points_map_one_to_one_onto_its_pixels() {
+    let fx = Fixture::with_screen(desktop());
+    fx.set_monitors(monitors());
+    let mut session = Session::new()
+        .unwrap()
+        .with_platform(Platform::fixture(&fx));
+    session.set_has_window(true);
+    session.execute("pick.loupe.open", json!({})).unwrap();
+    let shared = Rc::new(RefCell::new((session, Dispatcher::new())));
+    let inner = Rc::clone(&shared);
+    let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
+    let mut ui = TestUi::new(tokens, Vec2::new(480.0, 300.0), move |ui| {
+        let mut guard = inner.borrow_mut();
+        let (session, dispatch) = &mut *guard;
+        let mut cx = Cx::new(session, dispatch, tokens);
+        let rect = ui.ctx().content_rect();
+        let right = Some(Found {
+            index: 1,
+            force: None,
+        });
+        let area = cx.session().loupe().and_then(|l| {
+            let image = l.image();
+            monitor::area(l.monitors(), image.width(), image.height(), right)
+        });
+        loupe::show(ui, rect, &mut cx, area);
+    })
+    .unwrap();
+    // 10 x 5 points into the right monitor: 2 pixels per point, from its left edge at 960.
+    ui.harness().hover_at(pos2(10.0, 5.0));
+    ui.run().unwrap();
+    assert!(
+        ui.has(&format!("{}  x 980  y 10", desktop_hex(980, 10))),
+        "the right monitor's pixel under the pointer"
+    );
+    // Nudges stop at the monitor's edge, not at the desktop's.
+    press(&mut ui, Modifiers::SHIFT, Key::ArrowLeft, 5);
+    assert!(ui.has(&format!("{}  x 960  y 10", desktop_hex(960, 10))));
+    press(&mut ui, Modifiers::NONE, Key::Enter, 1);
+    assert!(
+        shared
+            .borrow()
+            .1
+            .sent()
+            .any(|(id, p)| id == "pick.loupe.commit" && *p == json!({ "x": 960, "y": 10 })),
+        "a pixel of the frozen desktop"
+    );
+}
+
+#[test]
+fn the_app_shows_the_loupe_on_the_monitor_the_window_system_names() {
+    let fx = Fixture::with_screen(desktop());
+    fx.set_monitors(monitors());
+    let session = Session::new()
+        .unwrap()
+        .with_platform(Platform::fixture(&fx));
+    let app: App = Rc::new(RefCell::new(ShadeApp::new(session, Tool::Pick).unwrap()));
+    app.borrow_mut().set_monitor_probe(Probe {
+        root: Some("DP-2".into()),
+        order: vec!["DP-1".into(), "DP-2".into()],
+    });
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    open(&app, &mut ui);
+    // No pointer over it yet: the target starts at the right monitor's center.
+    press(&mut ui, Modifiers::NONE, Key::Enter, 1);
+    assert!(
+        app.borrow()
+            .dispatcher()
+            .sent()
+            .any(|(id, p)| id == "pick.loupe.commit" && *p == json!({ "x": 1440, "y": 300 })),
+        "the middle of DP-2"
     );
 }

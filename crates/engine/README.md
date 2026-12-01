@@ -11,7 +11,8 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
 | `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
-| `loupe` | `Loupe`: the eyedropper's frozen screen (`Session::loupe`) and the colors a multi-pick has collected. |
+| `loupe` | `Loupe`: the eyedropper's frozen screen (`Session::loupe`) with its monitor layout, and the colors a multi-pick has collected. |
+| `select` | `Selection`: Snap's frozen desktop for its own area selector (`Session::selection`), with the monitor layout and the mode (`SelectMode::Area` or `Screen`), and the crop `snap.select.commit` takes. |
 | `snap` | `SnapState`: the Snap document (a `shade_doc::Document`), the file it came from, its format, dirty flag and annotation selection; `DocChange`, its step on the Doc stack (a whole-state swap, or one `shade_doc::Op` with its exact inverse); and the PNG, JPEG (zune-jpeg), WebP (image-webp) and `.shade` readers, capped before any pixels are allocated. |
 | `config` | `Config`, the one JSON config file (`shade.json`): sections, safe saves, backups. |
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
@@ -23,7 +24,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
 | `view` | `WindowRequest` (`OpenTool`, `CloseTool`, `ShowWindowMenu`, `Toast`) and `Tool`: the window outbox commands push onto and the UI drains each frame with `Session::take_window_requests`. Without a window, pushes are dropped (there is no UI to act). |
 | `keymap` | `Keymap`: resolves `(Context, accel)` to a `Binding { id, params }` from each spec's `keys` plus the `EXTRA` table (bindings with params or in another context), context first, then global. Building fails on two bindings for one accel in one context. docs/commands.md (Keys) lists every binding. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library), `cmd/ruler.rs`, `cmd/snap.rs` (the Snap engine core: capture, open, paste, new, inspect, undo, crop, rotate), `cmd/snap_annot.rs` (`snap.annot.*` and `snap.tool.*`: annotation edits as `shade_doc::Op`s, the selection, and the tool, its style as settings and `snap.tool.style.save`), `cmd/snap_frame.rs` (`snap.frame.*` and `snap.look.*`), and `cmd/snap_output.rs` (`snap.render`, `snap.export`, `snap.save`, `snap.copy`, `snap.upload`, `snap.open_with`). |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library), `cmd/ruler.rs`, `cmd/snap.rs` (the Snap engine core: capture, open, paste, new, inspect, undo, crop, rotate), `cmd/snap_select.rs` (`snap.select.*`, the area selector's commit and cancel), `cmd/snap_annot.rs` (`snap.annot.*` and `snap.tool.*`: annotation edits as `shade_doc::Op`s, the selection, and the tool, its style as settings and `snap.tool.style.save`), `cmd/snap_frame.rs` (`snap.frame.*` and `snap.look.*`), and `cmd/snap_output.rs` (`snap.render`, `snap.export`, `snap.save`, `snap.copy`, `snap.upload`, `snap.open_with`). |
 
 ## The execute contract
 

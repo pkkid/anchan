@@ -7,6 +7,13 @@
 //!   `app.open { tool: "snap" | "pick" }` shows it with that screen.
 //! - **Mini picker** (`pick-mini`), **ruler**: from `app.open`.
 //! - **Loupe**: full screen while the session has a loupe (`pick.loupe.open`).
+//! - **Select**: Snap's area selector, full screen while the session has a selection
+//!   (`snap.capture` in area or screen mode).
+//!
+//! The loupe and the selector show the frozen desktop's pixels of the monitor their window
+//! landed on ([`crate::monitor`]): the root viewport's native window names it (read in
+//! [`eframe::App::ui`] as a [`Probe`]), and a child viewport is matched by its monitor's size
+//! and scale.
 //!
 //! The root viewport is always one of these windows, never a hidden one: Wayland cannot hide
 //! a window, so a hidden root would still be mapped as a stray, empty toplevel. It hosts the
@@ -30,12 +37,13 @@ use shade_ui_kit::{Scheme, Tokens, apply};
 
 use crate::dispatch::{Cx, Dispatcher, Run};
 use crate::mini::{self, MiniState};
+use crate::monitor::{self, Probe};
 use crate::pick::PickScreen;
 use crate::ruler;
 use crate::screen::Screen;
 use crate::shell::{self, ShellState};
 use crate::snap::SnapScreen;
-use crate::{grab, keys, loupe};
+use crate::{grab, keys, loupe, select};
 
 /// The main window's starting size in points.
 pub const MAIN_SIZE: [f32; 2] = [1280.0, 800.0];
@@ -51,11 +59,19 @@ pub enum Window {
     Ruler,
     /// The eyedropper's loupe.
     Loupe,
+    /// Snap's area selector.
+    Select,
 }
 
 impl Window {
     /// Every window, in the order the root viewport prefers them when it takes one over.
-    pub const ALL: [Window; 4] = [Window::Main, Window::Mini, Window::Ruler, Window::Loupe];
+    pub const ALL: [Window; 5] = [
+        Window::Main,
+        Window::Mini,
+        Window::Ruler,
+        Window::Loupe,
+        Window::Select,
+    ];
 
     /// The window a tool opens in.
     pub fn of(tool: Tool) -> Window {
@@ -117,7 +133,17 @@ pub struct ShadeApp {
     /// followed `ruler.length` would be sent again by eframe with every saved length, fighting
     /// a resize drag.
     ruler_size: Option<Vec2>,
+    /// What the windowing system said about monitors, for the loupe and the selector.
+    probe: Probe,
+    /// The capture window already moved to a monitor (a tie in [`monitor::find`]).
+    forced: Option<Window>,
+    /// Frames a capture window has waited to learn its monitor.
+    waiting: u32,
 }
+
+/// How many frames a capture window waits to learn its monitor before it is moved to the
+/// first one, where the map is known.
+const MONITOR_PATIENCE: u32 = 60;
 
 impl ShadeApp {
     /// An app over `session` with `tool`'s window open. It attaches to the session as its
@@ -145,6 +171,9 @@ impl ShadeApp {
             embedded: false,
             reshape: None,
             ruler_size: None,
+            probe: Probe::default(),
+            forced: None,
+            waiting: 0,
         };
         app.open(tool);
         Ok(app)
@@ -153,6 +182,13 @@ impl ShadeApp {
     /// Sets the window button layout (GNOME's `button-layout`).
     pub fn set_button_layout(&mut self, layout: ButtonLayout) {
         self.layout = layout;
+    }
+
+    /// Sets what the windowing system says about monitors: the root window's monitor and the
+    /// monitors' order. [`eframe::App::ui`] reads it from winit while a capture window is
+    /// open; tests set it directly.
+    pub fn set_monitor_probe(&mut self, probe: Probe) {
+        self.probe = probe;
     }
 
     /// The session, read only.
@@ -213,6 +249,7 @@ impl ShadeApp {
             Window::Mini => self.mini,
             Window::Ruler => self.ruler,
             Window::Loupe => self.session.loupe().is_some(),
+            Window::Select => self.session.selection().is_some(),
         }
     }
 
@@ -221,8 +258,8 @@ impl ShadeApp {
         self.quitting
     }
 
-    /// Closes a window, as its close button does. Closing the loupe cancels the pick. When it
-    /// was the last window, the next frame quits.
+    /// Closes a window, as its close button does. Closing the loupe cancels the pick, and
+    /// closing the selector the capture. When it was the last window, the next frame quits.
     pub fn close(&mut self, window: Window) {
         match window {
             Window::Main => self.main = None,
@@ -230,6 +267,9 @@ impl ShadeApp {
             Window::Ruler => self.ruler = false,
             Window::Loupe => {
                 let _ = self.run("pick.loupe.cancel", json!({}));
+            }
+            Window::Select => {
+                let _ = self.run("snap.select.cancel", json!({}));
             }
         }
     }
@@ -361,6 +401,12 @@ impl ShadeApp {
             }
         }
 
+        if self.forced.is_some_and(|w| !self.is_open(w)) {
+            self.forced = None;
+        }
+        if !self.is_open(Window::Loupe) && !self.is_open(Window::Select) {
+            self.waiting = 0;
+        }
         self.ruler_size = match self.ruler_size {
             Some(size) if self.ruler => Some(size),
             _ if self.ruler => self.builder(Window::Ruler).inner_size,
@@ -500,15 +546,20 @@ impl ShadeApp {
                 }
                 builder
             }
+            // Transparent: only the magnifier and its pills are drawn over the live desktop.
             Window::Loupe => ViewportBuilder::default()
                 .with_title("Pick color")
                 .with_resizable(false)
-                .with_transparent(false),
+                .with_transparent(true),
+            Window::Select => ViewportBuilder::default()
+                .with_title("Select area")
+                .with_resizable(false)
+                .with_transparent(true),
         };
         let on_top = window == Window::Mini && self.mini_state.on_top;
         base.with_app_id(APP_ID)
             .with_decorations(false)
-            .with_fullscreen(window == Window::Loupe)
+            .with_fullscreen(matches!(window, Window::Loupe | Window::Select))
             .with_window_level(if on_top {
                 egui::WindowLevel::AlwaysOnTop
             } else {
@@ -564,9 +615,16 @@ impl ShadeApp {
                 ruler::show(ui, rect, &mut cx);
             }
             Window::Loupe => {
+                let area = self.capture_area(window, &ctx);
                 let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
                 keys::handle(&ctx, &self.keymap, Context::Loupe, &mut cx);
-                loupe::show(ui, rect, &mut cx);
+                loupe::show(ui, rect, &mut cx, area);
+            }
+            Window::Select => {
+                let area = self.capture_area(window, &ctx);
+                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
+                keys::handle(&ctx, &self.keymap, Context::Select, &mut cx);
+                select::show(ui, rect, &mut cx, area);
             }
         }
         if host == Some(window) {
@@ -632,7 +690,53 @@ impl ShadeApp {
             Window::Mini => "shade-pick-mini",
             Window::Ruler => "shade-ruler",
             Window::Loupe => "shade-loupe",
+            Window::Select => "shade-select",
         })
+    }
+
+    /// The frozen desktop's pixels a capture window (`ctx` is its viewport) shows: those of
+    /// the monitor it is on, found as [`monitor::find`] says, or `None` while that is not
+    /// known. A tie moves the window to the chosen monitor once, and a window that cannot
+    /// tell after [`MONITOR_PATIENCE`] frames is moved to the first monitor.
+    fn capture_area(
+        &mut self,
+        window: Window,
+        ctx: &egui::Context,
+    ) -> Option<shade_core::PixelRect> {
+        let (layout, width, height) = match window {
+            Window::Loupe => self
+                .session
+                .loupe()
+                .map(|l| (l.monitors().clone(), l.image().width(), l.image().height())),
+            Window::Select => self
+                .session
+                .selection()
+                .map(|s| (s.monitors().clone(), s.image().width(), s.image().height())),
+            _ => None,
+        }?;
+        let is_root = !self.embedded && self.in_root(window);
+        let seen = if self.embedded {
+            None
+        } else {
+            ctx.input(|i| {
+                let info = i.viewport();
+                info.monitor_size.zip(info.native_pixels_per_point)
+            })
+        };
+        let mut found = monitor::find(&layout, &self.probe, is_root, seen);
+        if found.is_none() && layout.len() > 1 {
+            self.waiting += 1;
+            if self.waiting > MONITOR_PATIENCE {
+                found = Some(monitor::forced(&layout, &self.probe, 0));
+            }
+        }
+        if let Some(index) = found.and_then(|f| f.force)
+            && self.forced != Some(window)
+        {
+            ctx.send_viewport_cmd(ViewportCommand::SetMonitor(index));
+            self.forced = Some(window);
+        }
+        monitor::area(&layout, width, height, found)
     }
 }
 
@@ -677,13 +781,25 @@ impl Reshape {
 }
 
 impl eframe::App for ShadeApp {
-    /// Transparent, for the ruler's translucent surface and the rounded corners of the main
-    /// window and the mini picker. The loupe paints its whole area.
+    /// Transparent, for the ruler's translucent surface, the rounded corners of the main
+    /// window and the mini picker, and the loupe, which draws only its magnifier over the
+    /// live desktop.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         ruler::CLEAR.to_normalized_gamma_f32()
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if (self.is_open(Window::Loupe) || self.is_open(Window::Select))
+            && let Some(window) = frame.winit_window()
+        {
+            self.probe = Probe {
+                root: window.current_monitor().and_then(|m| m.name()),
+                order: window
+                    .available_monitors()
+                    .map(|m| m.name().unwrap_or_default())
+                    .collect(),
+            };
+        }
         self.frame(ui);
         let ctx = ui.ctx().clone();
         self.sync_blur(&ctx, frame);

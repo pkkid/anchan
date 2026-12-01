@@ -45,8 +45,8 @@ pub struct Launch {
     pub params: Value,
     /// The window a new UI primary starts with, run right after it is made (`app.open`,
     /// `snap.open`). `None` when the command opens what it needs itself: it runs before the
-    /// UI starts, and the UI starts with the windows it asked for (the loupe, the Snap editor
-    /// after a capture), so nothing shows while a capture is being taken.
+    /// UI starts, and the UI starts with the windows it asked for (the loupe, the area selector,
+    /// the Snap editor after a capture), so nothing shows while a capture is being taken.
     pub opens: Option<Tool>,
 }
 
@@ -369,7 +369,7 @@ fn prepare_ui(
         let mut app =
             shade_ui::ShadeApp::new(session, main.unwrap_or(Tool::Pick)).map_err(start)?;
         if main.is_none() {
-            // Only what the command opened (the loupe), or nothing at all.
+            // Only what the command opened (the loupe, the area selector), or nothing at all.
             app.close(shade_ui::Window::Main);
         }
         if !app.has_open_window() {
@@ -678,7 +678,7 @@ mod tests {
         let mut session = fixture_session(2);
         let off = json!({"key": "snap.after_capture.open_editor", "value": false});
         assert!(session.execute_envelope("settings.set", off).is_ok());
-        let launch = Launch::command("snap.capture", json!({"mode": "area"}));
+        let launch = Launch::command("snap.capture", json!({"mode": "window"}));
         let mut out = Vec::new();
         assert!(matches!(
             prepare_ui(session, &launch, &mut out),
@@ -698,7 +698,7 @@ mod tests {
 
     #[test]
     fn a_new_ui_primary_runs_a_capture_once_and_starts_in_the_snap_editor() {
-        let launch = Launch::command("snap.capture", json!({"mode": "area"}));
+        let launch = Launch::command("snap.capture", json!({"mode": "window"}));
         let mut out = Vec::new();
         let (mut app, options) = ui_of(prepare_ui(fixture_session(2), &launch, &mut out));
         assert!(out.is_empty());
@@ -715,6 +715,26 @@ mod tests {
             shade_ui::Run::Done(_)
         ));
         assert_eq!(app.session().snap().to_json()["open"], false);
+    }
+
+    #[test]
+    fn a_new_ui_primary_for_an_area_or_screen_capture_starts_with_the_selector() {
+        for mode in ["area", "screen"] {
+            let launch = Launch::command("snap.capture", json!({ "mode": mode }));
+            let mut out = Vec::new();
+            let (app, options) = ui_of(prepare_ui(fixture_session(2), &launch, &mut out));
+            assert!(out.is_empty(), "{mode}");
+            assert!(app.is_open(shade_ui::Window::Select), "{mode}");
+            assert_eq!(
+                app.main_tool(),
+                None,
+                "the editor opens after the selection"
+            );
+            assert_eq!(app.root_window(), shade_ui::Window::Select);
+            assert_eq!(options.viewport.fullscreen, Some(true));
+            assert_eq!(options.viewport.title.as_deref(), Some("Select area"));
+            assert_eq!(app.session().snap().to_json()["open"], false);
+        }
     }
 
     #[test]

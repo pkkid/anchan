@@ -1,13 +1,16 @@
 //! The eyedropper loupe (docs/ux-guidelines.md §7 Pick, docs/product.md §3 Eyedropper): a
-//! full-screen window over the frozen screenshot, with the round magnifier, the value pill, the
-//! hint bar and, during a multi-pick, the bar of added colors.
+//! transparent full-screen window over the live desktop, drawing only the round magnifier,
+//! the value pill, the hint bar and, during a multi-pick, the bar of added colors. The
+//! magnifier shows the frozen screenshot's pixels under the pointer.
 //!
 //! The app shows it as its own viewport while `cx.session().loupe()` is `Some` (after
-//! `pick.loupe.open`) and calls [`show`] with the window's whole area. Escape resolves through
-//! the keymap (`loupe` context) to `pick.loupe.cancel`; closing the window cancels too.
+//! `pick.loupe.open`) and calls [`show`] with the window's whole area and the frozen
+//! desktop's pixels of the monitor the window is on ([`crate::monitor`]), mapped 1:1 onto
+//! the window. Escape resolves through the keymap (`loupe` context) to `pick.loupe.cancel`;
+//! closing the window cancels too.
 //!
 //! The target pixel, the zoom and the pointer are view state, kept in egui memory for as long
-//! as the loupe stays open (a loupe opened again starts fresh at the screen's center):
+//! as the loupe stays open (a loupe opened again starts fresh at the monitor's center):
 //!
 //! - Moving the pointer moves the target; while Shift is held it moves a quarter as far
 //!   (precision). Arrows nudge 1 px, Shift+arrows 10 px.
@@ -15,22 +18,23 @@
 //! - A click (or Enter) runs `pick.loupe.commit { x, y }`; Ctrl+click adds `add: true`. Enter
 //!   during a multi-pick runs `pick.loupe.finish` instead.
 //!
-//! The frozen screen is drawn fitted to the window, so `x` and `y` are always pixels of the
-//! frozen image (physical pixels) whatever the window's scale.
+//! The magnifier stays centered on the target, even at the monitor's edges, where it is cut
+//! off; the pointer is hidden under it. `x` and `y` are pixels of the frozen desktop (physical
+//! pixels), whatever the window's scale.
 
-use egui::epaint::{Mesh, Vertex};
 use egui::{
-    Align, Color32, ColorImage, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers, Pos2,
-    Rect, Role, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder,
-    Vec2, WidgetInfo, pos2, vec2,
+    Align, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers, Pos2, Rect, Role, Sense,
+    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::{Value, json};
-use shade_core::Color;
+use shade_core::{Color, PixelRect};
 use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::checker::{cached_texture, color32, ink, paper};
+use shade_ui_kit::widgets::checker::{color32, ink, paper};
 use shade_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 
 use crate::dispatch::Cx;
+use crate::magnifier::{self, Lens, RING};
+use crate::monitor::Mapping;
 
 /// Diameter of the magnifier in points.
 pub const DIAMETER: f32 = 210.0;
@@ -46,14 +50,12 @@ pub const PRECISION: f32 = 0.25;
 /// The accessible name of the loupe surface (it takes the clicks).
 pub const LABEL: &str = "Loupe";
 
-/// Ring around the magnifier.
-const RING: f32 = 4.0;
-/// Gap between the magnifier and the pointer when it flips aside, and between it and the pill.
+/// Gap between the magnifier and the value pill.
 const GAP: f32 = 12.0;
-/// Margin of the hint bar and the multi-pick bar from the window's edges.
+/// Margin of the hint bar, the multi-pick bar and the value pill from the window's edges.
 const EDGE: f32 = 24.0;
-/// Segments of the magnifier's circle.
-const SEGMENTS: usize = 96;
+/// The value pill's widest text, in points, for keeping it on screen.
+const PILL_WIDTH: f32 = 220.0;
 
 /// The loupe's view state.
 #[derive(Clone)]
@@ -66,8 +68,6 @@ struct State {
     pointer: Option<Pos2>,
     /// Index into [`ZOOMS`].
     zoom: usize,
-    /// The frozen screen as a texture, with the key of the image it was made from.
-    backdrop: Option<(ImageKey, TextureHandle)>,
 }
 
 impl Default for State {
@@ -77,45 +77,32 @@ impl Default for State {
             target: None,
             pointer: None,
             zoom: DEFAULT_ZOOM,
-            backdrop: None,
         }
     }
 }
-
-/// Identifies a frozen image cheaply: its buffer and size.
-type ImageKey = (usize, u32, u32);
 
 /// What one frame needs from the open loupe, copied out so commands can run after.
 struct Frozen {
-    width: u32,
-    height: u32,
-    key: ImageKey,
     picks: Vec<Color>,
 }
 
-/// Draws the loupe over `rect` and handles its input.
-pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
+/// Draws the loupe over `rect` and handles its input. `area` is the frozen desktop's pixels
+/// of the monitor the window is on ([`crate::monitor::area`]); while it is `None` (the
+/// compositor has not placed the window yet) nothing is drawn.
+pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     let ctx = ui.ctx().clone();
     let id = Id::unique("shade-loupe");
     let frozen = match cx.session().loupe() {
-        Some(l) => {
-            let image = l.image();
-            Frozen {
-                width: image.width(),
-                height: image.height(),
-                key: (
-                    image.pixels().as_ptr() as usize,
-                    image.width(),
-                    image.height(),
-                ),
-                picks: l.picks().to_vec(),
-            }
-        }
+        Some(l) => Frozen {
+            picks: l.picks().to_vec(),
+        },
         None => return,
     };
-    if frozen.width == 0 || frozen.height == 0 {
+    let Some(area) = area.filter(|a| a.width > 0 && a.height > 0) else {
+        // Look again soon: the compositor places the window in a frame or two.
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
         return;
-    }
+    };
 
     let pass = ctx.cumulative_pass_nr();
     let mut state: State = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
@@ -125,7 +112,10 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
     }
     state.pass = pass;
 
-    let view = View::new(rect, frozen.width, frozen.height);
+    let view = Mapping {
+        window: rect,
+        pixels: area,
+    };
     let response = ui.interact(rect, id.with("surface"), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, LABEL));
 
@@ -141,39 +131,24 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx) {
     }
 
     let t = cx.tokens;
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, ink(&t));
-    let texture = backdrop(&ctx, cx, &mut state, frozen.key);
-    if let Some(texture) = &texture {
-        painter.image(
-            texture.id(),
-            view.image,
-            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    }
-    ctx.data_mut(|d| d.insert_temp(id, state.clone()));
-
     let target = view.clamp(state.target.unwrap_or_else(|| view.center()));
     let (px, py) = view.pixel(target);
-    let point = view.screen_point(px, py);
+    let point = view.point_of(vec2(px as f32 + 0.5, py as f32 + 0.5));
     let color = cx.session().loupe().and_then(|l| l.image().pixel(px, py));
 
     let cells = ZOOMS.get(state.zoom).copied().unwrap_or(15);
-    let placement = place(rect, point, view.cell());
-    if placement.flipped {
-        target_square(
-            &painter,
-            &t,
-            Rect::from_center_size(point, Vec2::splat(view.cell().max(6.0))),
-        );
+    let placement = place(rect, point);
+    if let Some(loupe) = cx.session().loupe() {
+        let lens = Lens {
+            image: loupe.image(),
+            clip: area,
+            pixel: (px, py),
+            cells,
+            diameter: DIAMETER,
+        };
+        magnifier::paint(ui, &t, id, placement.center, lens);
     }
-    magnifier(ui, cx, placement.center, (px, py), cells, id);
-    ctx.set_cursor_icon(if placement.flipped {
-        CursorIcon::Crosshair
-    } else {
-        CursorIcon::None
-    });
+    ctx.set_cursor_icon(CursorIcon::None);
 
     value_pill(ui, &t, rect, &placement, color, (px, py));
     hint_bar(ui, &t, rect, !frozen.picks.is_empty());
@@ -206,7 +181,7 @@ fn run(cx: &mut Cx, action: Action) {
 fn handle_input(
     ctx: &egui::Context,
     response: &egui::Response,
-    view: &View,
+    view: &Mapping,
     state: &mut State,
     frozen: &Frozen,
 ) -> Option<Action> {
@@ -238,10 +213,10 @@ fn handle_input(
                 .sum::<f32>(),
         )
     });
-    if let Some(pos) = hover.filter(|p| view.screen.contains(*p)) {
+    if let Some(pos) = hover.filter(|p| view.window.contains(*p)) {
         if state.pointer != Some(pos) {
             target = match state.pointer {
-                Some(last) if shift => target + (pos - last) / view.scale * PRECISION,
+                Some(last) if shift => target + (pos - last) * view.per_point() * PRECISION,
                 _ => view.pixel_at(pos),
             };
         }
@@ -315,237 +290,33 @@ fn zoom_index(current: usize, steps: i32) -> usize {
     usize::try_from(next).unwrap_or(DEFAULT_ZOOM)
 }
 
-/// How the frozen screen sits in the window.
-#[derive(Debug, Clone, Copy)]
-struct View {
-    /// The window area.
-    screen: Rect,
-    /// Where the image is drawn: fitted and centered.
-    image: Rect,
-    /// Points per image pixel.
-    scale: f32,
-    width: u32,
-    height: u32,
-}
-
-impl View {
-    fn new(screen: Rect, width: u32, height: u32) -> View {
-        let size = vec2(width as f32, height as f32);
-        let scale = (screen.width() / size.x).min(screen.height() / size.y);
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
-        let image = Rect::from_center_size(screen.center(), size * scale);
-        View {
-            screen,
-            image,
-            scale,
-            width,
-            height,
-        }
-    }
-
-    /// The size of one image pixel on screen.
-    fn cell(&self) -> f32 {
-        self.scale
-    }
-
-    /// The middle pixel.
-    fn center(&self) -> Vec2 {
-        vec2((self.width / 2) as f32, (self.height / 2) as f32)
-    }
-
-    /// `target` kept inside the image.
-    fn clamp(&self, target: Vec2) -> Vec2 {
-        vec2(
-            target.x.clamp(0.0, self.width.saturating_sub(1) as f32),
-            target.y.clamp(0.0, self.height.saturating_sub(1) as f32),
-        )
-    }
-
-    /// The image pixel under a screen point.
-    fn pixel_at(&self, pos: Pos2) -> Vec2 {
-        self.clamp((pos - self.image.min) / self.scale)
-    }
-
-    /// The whole pixel `target` lies in.
-    fn pixel(&self, target: Vec2) -> (u32, u32) {
-        let t = self.clamp(target);
-        (t.x.floor() as u32, t.y.floor() as u32)
-    }
-
-    /// The screen center of a pixel.
-    fn screen_point(&self, x: u32, y: u32) -> Pos2 {
-        self.image.min + vec2(x as f32 + 0.5, y as f32 + 0.5) * self.scale
-    }
-}
-
-/// Where the magnifier goes for a pointer at `point`.
+/// Where the magnifier goes for a target at `point`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Placement {
-    /// The magnifier's center.
+    /// The magnifier's center: always the target's point, even at the window's edges.
     center: Pos2,
-    /// Whether it moved off the pointer to stay on screen.
-    flipped: bool,
-    /// Whether the value pill goes above the magnifier.
+    /// Whether the value pill goes above the magnifier (no room below).
     pill_above: bool,
+    /// Where the pill is centered across, kept on screen.
+    pill_x: f32,
 }
 
-/// Centers the magnifier on the pointer, or, when that would leave the screen, puts it beside
-/// the pointer on the side away from the near edges. The value pill goes below, or above when
-/// there is no room below.
-fn place(screen: Rect, point: Pos2, cell: f32) -> Placement {
+/// Centers the magnifier on `point`. The value pill goes below it, or above when there is no
+/// room below, and slides across to stay on screen.
+fn place(screen: Rect, point: Pos2) -> Placement {
     let r = DIAMETER / 2.0 + RING;
-    let fits = |c: Pos2| {
-        screen
-            .shrink(1.0)
-            .contains_rect(Rect::from_center_size(c, Vec2::splat(2.0 * r)))
-    };
-    let (center, flipped) = if fits(point) {
-        (point, false)
+    let pill_bottom = point.y + r + GAP + PILL_HEIGHT + EDGE;
+    let half = PILL_WIDTH / 2.0 + EDGE;
+    let pill_x = if screen.width() > 2.0 * half {
+        point.x.clamp(screen.left() + half, screen.right() - half)
     } else {
-        let away = r + GAP + cell / 2.0;
-        let inner = screen.shrink(1.0);
-        let dx = if point.x - inner.left() < r {
-            away
-        } else if inner.right() - point.x < r {
-            -away
-        } else {
-            0.0
-        };
-        let dy = if point.y - inner.top() < r {
-            away
-        } else if inner.bottom() - point.y < r {
-            -away
-        } else {
-            0.0
-        };
-        (point + vec2(dx, dy), true)
+        screen.center().x
     };
-    let pill_bottom = center.y + r + GAP + PILL_HEIGHT;
     Placement {
-        center,
-        flipped,
+        center: point,
         pill_above: pill_bottom > screen.bottom(),
+        pill_x,
     }
-}
-
-/// The frozen screen as a texture, made once per frozen image.
-fn backdrop(
-    ctx: &egui::Context,
-    cx: &Cx,
-    state: &mut State,
-    key: ImageKey,
-) -> Option<TextureHandle> {
-    if let Some((k, tex)) = &state.backdrop
-        && *k == key
-    {
-        return Some(tex.clone());
-    }
-    let loupe = cx.session().loupe()?;
-    let image = loupe.image();
-    let size = [
-        usize::try_from(image.width()).ok()?,
-        usize::try_from(image.height()).ok()?,
-    ];
-    let pixels = ColorImage::from_rgba_unmultiplied(size, image.pixels());
-    let tex = ctx.load_texture("shade-loupe-frozen", pixels, TextureOptions::LINEAR);
-    state.backdrop = Some((key, tex.clone()));
-    Some(tex)
-}
-
-/// The round magnifier at `center`: `cells` × `cells` pixels around `pixel`, a grid and the
-/// two-tone target on the middle pixel.
-fn magnifier(ui: &Ui, cx: &Cx, center: Pos2, pixel: (u32, u32), cells: usize, id: Id) {
-    let t = cx.tokens;
-    let Some(loupe) = cx.session().loupe() else {
-        return;
-    };
-    let image = loupe.image();
-    let half = i64::try_from(cells / 2).unwrap_or(7);
-    let (px, py) = (i64::from(pixel.0), i64::from(pixel.1));
-    let mut colors = Vec::with_capacity(cells * cells);
-    for dy in -half..=half {
-        for dx in -half..=half {
-            let at = |v: i64| u32::try_from(v).ok();
-            let c = at(px + dx)
-                .zip(at(py + dy))
-                .and_then(|(x, y)| image.pixel(x, y))
-                .map_or(Color32::TRANSPARENT, color32);
-            colors.push(c);
-        }
-    }
-    let crop = ColorImage::new([cells, cells], colors);
-    let texture = cached_texture(
-        ui.ctx(),
-        id.with("magnifier"),
-        crop,
-        TextureOptions::NEAREST,
-    );
-
-    let painter = ui.painter();
-    let r = DIAMETER / 2.0;
-    let ring = Rect::from_center_size(center, Vec2::splat(DIAMETER + 2.0 * RING));
-    painter.add(t.shadows.large.as_shape(ring, CornerRadius::same(u8::MAX)));
-    painter.circle_filled(center, r, ink(&t));
-
-    // A fan of triangles textured with the crop: the circle inscribed in the grid square.
-    let mut mesh = Mesh::with_texture(texture.id());
-    mesh.vertices.push(Vertex {
-        pos: center,
-        uv: pos2(0.5, 0.5),
-        color: Color32::WHITE,
-    });
-    for i in 0..=SEGMENTS {
-        let a = i as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
-        let d = vec2(a.cos(), a.sin());
-        mesh.vertices.push(Vertex {
-            pos: center + d * r,
-            uv: pos2(0.5 + d.x / 2.0, 0.5 + d.y / 2.0),
-            color: Color32::WHITE,
-        });
-    }
-    for i in 1..=SEGMENTS as u32 {
-        mesh.indices.extend_from_slice(&[0, i, i + 1]);
-    }
-    painter.add(Shape::mesh(mesh));
-
-    // The pixel grid, as chords of the circle.
-    let cell = DIAMETER / cells as f32;
-    let line = Stroke::new(1.0, ink(&t).gamma_multiply(0.35));
-    for i in 1..cells {
-        let off = -r + i as f32 * cell;
-        let half_chord = (r * r - off * off).max(0.0).sqrt();
-        painter.line_segment(
-            [
-                center + vec2(off, -half_chord),
-                center + vec2(off, half_chord),
-            ],
-            line,
-        );
-        painter.line_segment(
-            [
-                center + vec2(-half_chord, off),
-                center + vec2(half_chord, off),
-            ],
-            line,
-        );
-    }
-
-    target_square(
-        painter,
-        &t,
-        Rect::from_center_size(center, Vec2::splat(cell)),
-    );
-    painter.circle_stroke(center, r + RING / 2.0, Stroke::new(RING, paper(&t)));
-}
-
-/// The two-tone target: a paper square outside an ink one, visible on any color.
-fn target_square(painter: &egui::Painter, t: &Tokens, rect: Rect) {
-    painter.rect_stroke(rect, 0.0, Stroke::new(2.0, paper(t)), StrokeKind::Outside);
-    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, ink(t)), StrokeKind::Inside);
 }
 
 /// The hex and coordinates under the magnifier (above it when there is no room below).
@@ -561,26 +332,29 @@ fn value_pill(
     let text = format!("{hex}  x {}  y {}", pixel.0, pixel.1);
     let r = DIAMETER / 2.0 + RING;
     let c = placement.center;
+    // Kept on screen even when the magnifier is cut off at the top or bottom edge.
     let (rect, layout) = if placement.pill_above {
+        let bottom = (c.y - r - GAP).clamp(screen.top() + EDGE + PILL_HEIGHT, screen.bottom());
         (
             Rect::from_min_max(
                 pos2(screen.left(), screen.top()),
-                pos2(screen.right(), c.y - r - GAP),
+                pos2(screen.right(), bottom),
             ),
             Layout::bottom_up(Align::Center),
         )
     } else {
+        let top = (c.y + r + GAP).clamp(screen.top(), screen.bottom() - EDGE - PILL_HEIGHT);
         (
             Rect::from_min_max(
-                pos2(screen.left(), c.y + r + GAP),
+                pos2(screen.left(), top),
                 pos2(screen.right(), screen.bottom()),
             ),
             Layout::top_down(Align::Center),
         )
     };
     let rect = Rect::from_center_size(
-        pos2(c.x, rect.center().y),
-        vec2(DIAMETER * 2.0, rect.height()),
+        pos2(placement.pill_x, rect.center().y),
+        vec2(PILL_WIDTH * 2.0, rect.height()),
     );
     let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
     ValuePill::new(t, text).color(color).show(&mut child);
@@ -720,33 +494,22 @@ mod tests {
     }
 
     #[test]
-    fn view_maps_pixels_both_ways_and_clamps() {
-        let v = View::new(
-            Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0)),
-            800,
-            400,
-        );
-        assert_eq!(v.scale, 0.5);
-        assert_eq!(v.pixel(v.center()), (400, 200));
-        assert_eq!(v.pixel(v.pixel_at(pos2(100.0, 50.0))), (200, 100));
-        assert_eq!(v.pixel(vec2(-5.0, 9999.0)), (0, 399));
-        assert_eq!(v.screen_point(0, 0), pos2(0.25, 0.25));
-    }
-
-    #[test]
-    fn the_magnifier_flips_away_from_edges() {
+    fn the_magnifier_stays_on_the_pointer_and_the_pill_on_screen() {
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0));
-        let mid = place(screen, screen.center(), 1.0);
-        assert!(!mid.flipped && !mid.pill_above);
+        let mid = place(screen, screen.center());
         assert_eq!(mid.center, screen.center());
+        assert!(!mid.pill_above);
+        assert_eq!(mid.pill_x, screen.center().x);
 
-        let corner = place(screen, pos2(10.0, 10.0), 1.0);
-        assert!(corner.flipped);
-        assert!(corner.center.x > 10.0 && corner.center.y > 10.0);
+        let corner = place(screen, pos2(10.0, 10.0));
+        assert_eq!(corner.center, pos2(10.0, 10.0), "never flips aside");
+        assert!(!corner.pill_above);
+        assert!(corner.pill_x - PILL_WIDTH / 2.0 >= EDGE);
 
-        let bottom_right = place(screen, pos2(995.0, 695.0), 1.0);
-        assert!(bottom_right.flipped && bottom_right.pill_above);
-        assert!(bottom_right.center.x < 995.0 && bottom_right.center.y < 695.0);
+        let bottom_right = place(screen, pos2(995.0, 695.0));
+        assert_eq!(bottom_right.center, pos2(995.0, 695.0));
+        assert!(bottom_right.pill_above);
+        assert!(bottom_right.pill_x + PILL_WIDTH / 2.0 <= 1000.0 - EDGE);
     }
 
     #[test]

@@ -6,7 +6,8 @@
 //! - [`grab`]: moving and resizing a window through the compositor.
 //! - [`screen`] and [`shell`]: the [`Screen`] trait and the shared shell that lays it out.
 //! - The slots: [`pick`] (screen, stage, adjust, formats, library), [`palette_tray`], [`mini`],
-//!   [`loupe`], and the [`snap`] and [`ruler`] placeholders.
+//!   [`loupe`] and [`select`] (full-screen over a frozen desktop, sharing [`magnifier`] and
+//!   [`monitor`]), and the [`snap`] and [`ruler`] placeholders.
 //!
 //! The UI is thin: nothing here touches the platform, files or color math. It reads the
 //! session and runs commands.
@@ -17,11 +18,14 @@ pub mod dispatch;
 pub mod grab;
 pub mod keys;
 pub mod loupe;
+pub mod magnifier;
 pub mod mini;
+pub mod monitor;
 pub mod palette_tray;
 pub mod pick;
 pub mod ruler;
 pub mod screen;
+pub mod select;
 pub mod shell;
 pub mod snap;
 

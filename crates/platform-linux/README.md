@@ -11,6 +11,7 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 | `settings` | `PortalAppearance` (`Appearance` on the Settings portal), cached and kept current by the change signal over a `SettingsBackend` seam, with `DesktopSettings`, the real one. |
 | `file_chooser` | `PortalFileChooser` (`FileChooser` on the FileChooser portal) over a `FileChooserBackend` seam, with `DesktopFileChooser`, the real one. |
 | `launcher` | `LinuxLauncher` (`Launcher`): `run`, the upload command through `/bin/sh` with a timeout and output cap, and "Open with..." over the `Opener` seam, with `DesktopOpener` (the OpenURI portal) the real one. |
+| `monitors` | `WaylandMonitors` (`Monitors`, Linux only): the monitor layout from `xdg-output`, on a short connection of its own to `WAYLAND_DISPLAY` (never `WAYLAND_SOCKET`, which is winit's). Logical position and size come from `xdg_output`, the physical size from the output's current mode, so the scale is exact under fractional scaling. `layout_of` turns what was heard into a `MonitorLayout` and is the tested part; off Wayland or without `xdg-output` it is `unsupported`. |
 | `effects` | `WaylandEffects` (`WindowEffects`, Linux only): the ruler's blur through `ext-background-effect-v1`, bound on the window's own `wl_display` (winit's) with a separate event queue, the surface taken from the window's borrowed Wayland handle. An effect whose surface is gone is only destroyed, since a blur region on a destroyed surface is a protocol error. The crate is `deny(unsafe_code)` for its two scoped `allow`s here. |
 | `instance` | `DbusInstance` (`Instance` on the session bus name `io.github.pkkid.Shade`) and the checks the primary runs on every forwarded call. |
 
@@ -41,9 +42,12 @@ answer are tested with a fake portal and no bus (`tests/platform-linux/screensho
 
 ### Screenshot
 
-- `Screen` asks for a non-interactive capture of every monitor. `Area` and `Window` ask for an
-  interactive one: GNOME shows its own screenshot UI and the user picks the area or window
-  there; Shade cannot preselect which.
+- `Screen` asks for a non-interactive capture of every monitor (one image of the whole
+  desktop; `WaylandMonitors` says which pixels are which monitor). `Area` and `Window` ask for
+  an interactive one: GNOME shows its own screenshot UI and the user picks the area or window
+  there; Shade cannot preselect which. With a window, Shade's area capture uses its own
+  selector over a `Screen` capture instead, so `Area` is only asked without one (`shade run`,
+  MCP).
 - `pointer` is carried in `ScreenshotCall`, but the portal has no option for it, so
   `DesktopPortal` drops it. GNOME's interactive UI has its own pointer toggle.
 - The portal answers a `file://` URI. Shade decodes `%XX` escapes, refuses any other URI with

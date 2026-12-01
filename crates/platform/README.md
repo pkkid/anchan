@@ -1,13 +1,14 @@
 # shade-platform
 
-Platform traits (screen, color sampler, clipboard, shortcuts, tray, notifier, appearance, file
+Platform traits (screen, monitors, color sampler, clipboard, shortcuts, tray, notifier, appearance, file
 chooser, single instance, launcher, window effects) and the Fixture backend. The engine reaches the desktop only through this crate; real backends live in the
 `platform-*` crates. This crate calls no OS desktop API.
 
 | Module | What it holds |
 |---|---|
-| `traits` | `ScreenSource`, `ColorSampler`, `Clipboard`, `Shortcuts`, `Tray`, `Notifier`, `Appearance`, `FileChooser`, `Instance`, `Launcher` (with the `RUN_TIMEOUT` and `MAX_RUN_OUTPUT` defaults), `WindowEffects` and `NativeWindow`, and the data they pass (`RegionRect`, `CaptureRequest`, `Screenshot`, `ClipboardData`, `Shortcut`, `TrayMenu`, `Notification`, `ColorScheme`, `FileRequest`, `FileFilter`, `Role`, `InstanceRequest`, `Incoming`). |
-| `platform` | `Platform`, the handle a `Session` holds: one boxed service per trait, built from `Services` (plus `with_launcher` and `with_effects`) or from a `Fixture`. |
+| `traits` | `ScreenSource`, `Monitors`, `ColorSampler`, `Clipboard`, `Shortcuts`, `Tray`, `Notifier`, `Appearance`, `FileChooser`, `Instance`, `Launcher` (with the `RUN_TIMEOUT` and `MAX_RUN_OUTPUT` defaults), `WindowEffects` and `NativeWindow`, and the data they pass (`RegionRect`, `CaptureRequest`, `Screenshot`, `ClipboardData`, `Shortcut`, `TrayMenu`, `Notification`, `ColorScheme`, `FileRequest`, `FileFilter`, `Role`, `InstanceRequest`, `Incoming`). |
+| `monitor` | `Monitor` and `MonitorLayout`: where each monitor sits in the desktop's logical coordinates and its scale, and `MonitorLayout::pixel_rect`, the pixels of one monitor in a whole-desktop screenshot (the union of the logical rectangles scaled to the image, so it holds for side-by-side, mixed and fractional scales and negative origins). |
+| `platform` | `Platform`, the handle a `Session` holds: one boxed service per trait, built from `Services` (plus `with_launcher`, `with_effects` and `with_monitors`) or from a `Fixture`. |
 | `fixture` | `Fixture`, every trait from files and memory, and `Service`, to script failures. |
 | `image` | A re-export of `shade_core::image` (`RgbaImage`, `MAX_PIXELS`), which moved to `shade-core` in M3.1 so the Snap document and the renderer share it. Platform paths such as `shade_platform::RgbaImage` still work. |
 
@@ -36,6 +37,11 @@ chooser, single instance, launcher, window effects) and the Fixture backend. The
   as `eframe::Frame`); the crate re-exports `raw_window_handle`. `unsupported` where the window
   system or compositor cannot blur. `Platform::new` starts with a Fixture (no blur); a backend
   sets its own with `Platform::with_effects`.
+- **`Monitors`**: `layout()` is every monitor with its logical rectangle and scale, so a
+  whole-desktop screenshot can be split per monitor. An empty layout (or `unsupported`) means
+  the platform cannot tell; callers then take the screenshot to be one monitor.
+  `Platform::new` starts with a Fixture (empty); a backend sets its own with
+  `Platform::with_monitors`.
 
 ## Errors
 
@@ -70,6 +76,9 @@ check what happened, and hands `Platform::fixture(&fx)` to the session.
   (with none set it answers `unsupported`); `commands()` lists each `(cmdline, file)` run and
   `opened()` each file handed to `open_with`, which always succeeds. Script a failed command, a
   timeout or a dismissed chooser with `fail_next(Service::Launcher, code)`.
+- **Monitors**: `set_monitors(vec![...])` scripts the layout, and the screen image is then
+  the whole desktop as `MonitorLayout::pixel_rect` maps it; empty (unknown) by default.
+  `fail_next(Service::Monitors, code)` fails the next `layout()`.
 - **Window effects**: record every blur request (`blur_requests()`) and answer `unsupported`
   until `set_blur_supported(true)`; `fail_next(Service::Effects, code)` fails the next one.
 - **Scripted failures**: `fail_next(Service::Screen, ErrorCode::Cancelled)` makes the next call

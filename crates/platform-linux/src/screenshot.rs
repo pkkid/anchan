@@ -1,8 +1,10 @@
 //! [`PortalScreen`]: [`ScreenSource`] on the Screenshot portal.
 //!
-//! `Screen` asks for a non-interactive capture of the whole screen. `Area` and `Window` ask
-//! for an interactive one: GNOME shows its own screenshot UI, where the user picks the area or
-//! window. The portal saves a PNG and answers its `file://` URI; that file is read through
+//! `Screen` asks for a non-interactive capture of the whole screen: on GNOME, one image of
+//! every monitor (`WaylandMonitors` says which pixels are which). `Area` and `Window`
+//! ask for an interactive one: GNOME shows its own screenshot UI, where the user picks the
+//! area or window. (With a window, Shade's area capture uses its own selector over a `Screen`
+//! capture instead.) The portal saves a PNG and answers its `file://` URI; that file is read through
 //! `shade-fs` with a size cap, then decoded.
 //!
 //! The portal does not say which scale the screen runs at, so the scale comes from

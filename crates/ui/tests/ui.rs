@@ -64,3 +64,6 @@ mod window_chrome;
 mod snap_perf;
 #[path = "ui/window_grab.rs"]
 mod window_grab;
+
+#[path = "ui/select.rs"]
+mod select;
