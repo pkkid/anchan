@@ -182,13 +182,13 @@ def fake_browser(par, x, y, w, h):
     return b
 
 def pick_loupe(px, py):
-    d = desktop("Pick / Eyedropper loupe (live desktop)", px, py)
+    d = desktop("Pick / Eyedropper loupe (frozen desktop)", px, py)
     fake_browser(d, 160, 90, 1000, 640)
     # loupe at the edge of the "Get started" button (approx)
     cx, cy = 260 + 120, 90 + 222 + 10
     img = loupe_image()
-    L = 210
-    lo = ell(d, cx - L / 2, cy - L / 2, L, L, name="Loupe", fill="#000000", stroke="#ffffff", sw=4, fx=SHADOW, align="outside")
+    L = 165
+    lo = rect(d, cx - L / 2, cy - L / 2, L, L, name="Loupe", fill="#000000", stroke="#ffffff", sw=4, fx=SHADOW, align="outside", r=20)
     fill_image(lo, img, mode="fill")
     z = L / 15
     rect(d, cx - z / 2, cy - z / 2, z, z, fill="none", stroke="#ffffff", sw=2, name="Target outer", align="outside")
@@ -306,7 +306,6 @@ def mini_header(win, tab):
     button(hd, 8, 8, 32, 32, ic="expand")  # swap to the full window
     segmented(hd, 46, 8, ["sliders", "palette"], tab, h=32, w=80, icons=True)
     text(hd, 0, 16, ["Pick", "Palettes"][tab], 13, FG, "Bold", w=MW, align="center")
-    button(hd, MW - 112, 8, 32, 32, ic="pin", style="active")
     button(hd, MW - 76, 8, 32, 32, ic="menu")
     win_close(hd, MW - 36, 12)
     sep(hd, 0, 47, MW, "#00000066")
@@ -326,7 +325,7 @@ def pick_mini(px, py):
     text(was, 26, 5, "Was", 11, FG, "Bold")
     cy = 226
     entry(win, 16, cy, MW - 32 - 44 - 86, 36, "#3584E4", mono=True, size=14)
-    button(win, MW - 16 - 86 - 40, cy, 36, 36, ic="copy", style="accent")
+    button(win, MW - 16 - 86 - 40, cy, 36, 36, ic="copy", style="flat")
     button(win, MW - 16 - 80, cy, 80, 36, "RGB", style="raised", drop=True)
     cy += 62
     cy = sliders_block(win, 16, cy, MW - 32, "RGB", alpha=0.9, value_w=56)
@@ -337,13 +336,14 @@ def pick_mini(px, py):
     for i, (nm, c) in enumerate(PALETTE[:9]):
         swatch(win, 16 + i * 32, cy + 40, 26, c, r=8, ring=True, sel=(i == 2))
     button(win, 16 + 9 * 32, cy + 40, 26, 26, ic="plus", style="raised", r=8)
-    pop = popover(None, px + 200, py + 300, 250, 236, name="Pick mini / Context menu")
-    menu_items(pop, [("Always on Top", None, "checked"), ("Show Opacity", None, "checked"), ("Color Format", None, "sub"), "sep",
-                     ("Full Window", None, None), ("Paste Color", "Ctrl+V", None), "sep", ("Preferences", "Ctrl+,", None)], w=238)
-    sub = popover(None, px + 452, py + 350, 250, 240, name="Pick mini / Color Format submenu (live values)")
-    menu_items(sub, [("#3584E4", None, "radioed"), ("rgb(53, 132, 228)", None, "radio"), ("rgb(21%, 52%, 89%)", None, "radio"),
+    # The window is too narrow for a submenu beside the menu: Color Format is a section.
+    pop = popover(None, px + 70, py + 44, 270, 448, name="Pick mini / Context menu (live values)")
+    menu_items(pop, [("Show Opacity", None, "checked"), "sep", ("Color Format", None, "header"),
+                     ("#3584E4", None, "radioed"), ("rgb(53, 132, 228)", None, "radio"), ("rgb(21%, 52%, 89%)", None, "radio"),
                      ("rgb(0.21, 0.52, 0.89)", None, "radio"), ("hsl(213, 76%, 55%)", None, "radio"), ("hsv(213, 77%, 89%)", None, "radio"),
-                     ("cmyk(77, 42, 0, 11)", None, "radio")], w=238)
+                     ("oklch(61% 0.16 255)", None, "radio"), ("cmyk(77, 42, 0, 11)", None, "radio"), "sep",
+                     ("Full Window", None, None), ("Open Snap", None, None), ("Open Ruler", None, None), "sep",
+                     ("Preferences", "Ctrl+,", None)], w=258, ih=28)
     return win
 
 MINI_PALS = [("Shade Brand", [c for _, c in PALETTE]), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24", "#9141ac", "#986a44", "#deddda", "#5e5c64", "#241f31"]),

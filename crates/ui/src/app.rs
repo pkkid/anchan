@@ -20,8 +20,10 @@
 //! The root viewport is always one of these windows, never a hidden one: Wayland cannot hide
 //! a window, so a hidden root would still be mapped as a stray, empty toplevel. It hosts the
 //! window the process starts with, and the others get their own immediate viewports. The root
-//! moves to another window ([`next_root`]) when the main window opens (it hosts the main
-//! window whenever that is open) and when the window it hosts closes while others stay open:
+//! moves to another window ([`next_root`]) when a window that covers it opens (the loupe and
+//! the selector cover everything, the main window covers the ruler: a covered root gets no
+//! frames and would freeze every window) and when the window it hosts closes while others stay
+//! open:
 //! it is reshaped into that window, whose own viewport goes away, and the window it hosted
 //! gets a viewport of its own if it is still open.
 //!
@@ -80,17 +82,20 @@ impl Window {
     }
 }
 
-/// The window the root viewport hosts next: the main window whenever it is open, else
-/// `current` while it is open, else the first open window of [`Window::ALL`]. `None` when no
-/// window is open (the app is about to quit).
+/// The window the root viewport hosts next: a full-screen capture window (the loupe, the area
+/// selector) while one is open, else the main window whenever it is open, else `current`
+/// while it is open, else the first open window of [`Window::ALL`]. `None` when no window is
+/// open (the app is about to quit).
 ///
-/// The main window comes first because the other windows are immediate viewports drawn from
+/// The order follows what covers what. The other windows are immediate viewports drawn from
 /// the root's frame, and a Wayland compositor stops giving frames to a window that is fully
-/// covered. The main window is the one that covers the others, so it must not be a child of
-/// one of them.
+/// covered, so the root must be the window on top: a capture window covers the whole monitor,
+/// and the main window covers the ruler. A covered root freezes every window with it.
 pub fn next_root(current: Window, open: impl Fn(Window) -> bool) -> Option<Window> {
-    if open(Window::Main) {
-        return Some(Window::Main);
+    for window in [Window::Loupe, Window::Select, Window::Main] {
+        if open(window) {
+            return Some(window);
+        }
     }
     if open(current) {
         return Some(current);
@@ -581,7 +586,8 @@ impl ShadeApp {
         let on_top = window == Window::Main
             && self.main == Some(Tool::Pick)
             && self.main_mode() == Some(Mode::Mini)
-            && self.mini_state.on_top;
+            && self.mini_state.on_top
+            && !self.mini_state.level_ignored;
         base.with_app_id(APP_ID)
             .with_decorations(false)
             .with_fullscreen(matches!(window, Window::Loupe | Window::Select))
@@ -601,6 +607,11 @@ impl ShadeApp {
         if self.in_root(window) {
             let rect = ui.ctx().content_rect();
             self.draw(window, ui, rect);
+            return;
+        }
+        if !self.embedded && matches!(self.root, Window::Loupe | Window::Select) {
+            // A full-screen capture window hosts the root: the others step aside until it
+            // closes. A window of their own would map above it and cover the screen it shows.
             return;
         }
         let builder = self.builder(window);
@@ -776,7 +787,19 @@ fn take_over(
         .input(|i| i.raw.viewports.get(&from).cloned())
         .unwrap_or_default();
     let maximized = info.maximized.unwrap_or(false);
-    let mut commands = vec![ViewportCommand::Maximized(maximized)];
+    // Only a change: an unmaximize the root does not need makes GNOME forget where the window
+    // was, so a window back from full screen lands in the corner.
+    let root_maximized = ctx.input(|i| {
+        i.raw
+            .viewports
+            .get(&ViewportId::ROOT)
+            .and_then(|v| v.maximized)
+            .unwrap_or(false)
+    });
+    let mut commands = Vec::new();
+    if maximized != root_maximized {
+        commands.push(ViewportCommand::Maximized(maximized));
+    }
     let mut size = None;
     if builder.fullscreen != Some(true) && !maximized {
         size = info.inner_rect.map(|r| r.size()).or(builder.inner_size);
@@ -810,6 +833,7 @@ impl eframe::App for ShadeApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        self.mini_state.level_ignored = is_wayland(frame);
         if (self.is_open(Window::Loupe) || self.is_open(Window::Select))
             && let Some(window) = frame.winit_window()
         {
@@ -827,6 +851,15 @@ impl eframe::App for ShadeApp {
     }
 }
 
+/// Whether the root window is a Wayland surface, where the compositor decides the window level
+/// itself (GNOME ignores Always on Top from a client).
+fn is_wayland(frame: &eframe::Frame) -> bool {
+    use shade_engine::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    frame
+        .window_handle()
+        .is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Wayland(_)))
+}
+
 /// The main window's screen for `tool`.
 fn screen_of<'a>(
     tool: Tool,
@@ -842,7 +875,7 @@ fn screen_of<'a>(
 /// Toasts over `ui`'s window, and a busy pill when `busy_pill` (the shell's header, which
 /// shows the busy state itself, is not in this window).
 fn overlays(dispatch: &mut Dispatcher, tokens: &Tokens, busy_pill: bool, ui: &mut Ui) {
-    if busy_pill && let Some(label) = dispatch.busy() {
+    if busy_pill && let Some(label) = dispatch.busy_shown() {
         // Drawn in place, not in an Area: a new Area stays invisible for its first frame, and
         // the busy state may only last one.
         let text = format!("{label}…");
@@ -917,7 +950,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn taking_over_a_window_sizes_unmaximizes_and_focuses_the_root() {
+    fn taking_over_unmaximizes_the_root_only_when_it_is_maximized() {
+        // A needless unmaximize makes GNOME forget where the window was.
+        let ctx = egui::Context::default();
+        let from = ViewportId::from_hash_of("shade-test");
+        let mini = ViewportBuilder::default().with_inner_size(mini::SIZE);
+        let mut raw = egui::RawInput::default();
+        let maximized = egui::ViewportInfo {
+            maximized: Some(true),
+            ..Default::default()
+        };
+        raw.viewports.insert(ViewportId::ROOT, maximized);
+        ctx.begin_pass(raw);
+        let (commands, _) = take_over(&ctx, from, &mini);
+        ctx.end_pass().textures_delta.clear();
+        assert_eq!(
+            commands,
+            vec![ViewportCommand::Maximized(false), ViewportCommand::Focus]
+        );
+    }
+
+    #[test]
+    fn taking_over_a_window_sizes_and_focuses_the_root() {
         let ctx = egui::Context::default();
         let from = ViewportId::from_hash_of("shade-test");
         let mini = ViewportBuilder::default().with_inner_size(mini::SIZE);
@@ -925,19 +979,13 @@ mod tests {
         // builder size, and no place.
         assert_eq!(
             take_over(&ctx, from, &mini),
-            (
-                vec![ViewportCommand::Maximized(false), ViewportCommand::Focus],
-                Some(mini::SIZE)
-            )
+            (vec![ViewportCommand::Focus], Some(mini::SIZE))
         );
         // A full-screen window (the loupe) gets no size.
         let loupe = ViewportBuilder::default().with_fullscreen(true);
         assert_eq!(
             take_over(&ctx, from, &loupe),
-            (
-                vec![ViewportCommand::Maximized(false), ViewportCommand::Focus],
-                None
-            )
+            (vec![ViewportCommand::Focus], None)
         );
     }
 

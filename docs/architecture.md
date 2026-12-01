@@ -238,11 +238,14 @@ Alt+Tab).
   (`snap.mode`, `pick.mode`, set by `app.mode`) picks the size: the main window's viewport
   builder follows it, so a swap goes out as a resize (and the resizable flag) of the same
   toplevel, and the full size the person left is kept for the way back.
-- The root hosts the main window whenever it is open. The other windows are immediate
-  viewports drawn from the root's frame, and a compositor stops giving frames to a fully
-  covered window, so the window that covers the others must not be a child of one of them.
+- The root hosts the window on top: the loupe or the area selector while one is open (they
+  cover the whole monitor), else the main window whenever it is open (it covers the ruler).
+  The other windows are immediate viewports drawn from the root's frame, and a compositor
+  stops giving frames to a fully covered window, so a covered root would freeze every window.
+  While a capture window hosts the root, the other windows are not drawn at all (a new
+  toplevel would map above it); they come back when it closes.
 - When the root's window closes and others stay open, the root takes one of them over (main,
-  ruler, loupe order). The root is reshaped into that window (title, flags, then its size
+  ruler order). The root is reshaped into that window (title, flags, then its size
   once the compositor has the root out of the maximized or full screen state) and that
   window's own viewport closes. The window that moved gets a new toplevel, so on Wayland
   the compositor places it again.
@@ -300,7 +303,7 @@ menu is open.
 |---|---|---|---|
 | Capture | Non-interactive Screenshot portal capture of the whole desktop, cut to the current monitor (screen) or chosen in Shade's own area selector (area); the portal's interactive UI for window, and for area without a window | Graphics Capture | ScreenCaptureKit |
 | Monitor layout | `xdg-output` on a short Wayland connection | Later | Later |
-| Eyedropper source | Non-interactive portal screenshot, frozen, shown in the magnifier of Shade's transparent loupe overlay; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
+| Eyedropper source | Non-interactive portal screenshot, frozen, shown under and in the magnifier of Shade's full-screen loupe; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
 | Clipboard | X11 `CLIPBOARD` selection over Xwayland, bridged to Wayland by Mutter (text, image and files) | Win32 | NSPasteboard |
 | Global keys | User-bound GNOME shortcuts calling the CLI; GlobalShortcuts portal optional | RegisterHotKey | Carbon or event tap |
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |

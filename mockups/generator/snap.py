@@ -414,7 +414,7 @@ def snap_area_select(px, py):
     # The magnifier below and right of the pointer (at the dragged corner).
     L = 120
     cx, cy = sx + sw_ + 24 + L / 2 + 4, sy + sh + 24 + L / 2 + 4
-    lo = ell(d, cx - L / 2, cy - L / 2, L, L, name="Magnifier", fill="#000000", stroke="#ffffff", sw=4, fx=SHADOW, align="outside")
+    lo = rect(d, cx - L / 2, cy - L / 2, L, L, name="Magnifier", fill="#000000", stroke="#ffffff", sw=4, fx=SHADOW, align="outside", r=20)
     fill_image(lo, loupe_image(), mode="fill")
     z = L / 15
     rect(d, cx - z / 2, cy - z / 2, z, z, fill="none", stroke="#ffffff", sw=2, name="Target outer", align="outside")

@@ -1,15 +1,16 @@
 //! The mini picker's menus.
 //!
 //! - [`context`]: right-click anywhere on the window, or the header's menu button. Always on
-//!   Top and Show Opacity are view state; Color Format picks the format of the value entry and
-//!   lists every format with the current color written in it (`pick.format.list`); Full Window
-//!   runs `app.mode { tool: pick, mode: full }`, as the header's expand button does; Paste
-//!   Color runs `pick.paste`. Preferences waits for its window and is shown disabled.
+//!   Top (left out on Wayland, where the desktop ignores it) and Show Opacity are view state;
+//!   the Color Format section picks the format of the value entry and lists every format with
+//!   the current color written in it (`pick.format.list`). It is a section, not a submenu: the
+//!   window is too narrow for a submenu beside the menu. Full Window runs
+//!   `app.mode { tool: pick, mode: full }`, as the header's expand button does; Open Snap and
+//!   Open Ruler run `app.open`. Preferences waits for its window and is shown disabled.
 //! - [`swatch`]: right-click on a palette color: Use Color (`pick.set`), Rename… (in place, then
 //!   `palette.color.rename`), Move to Palette (`palette.color.move`), Set as Active Palette
 //!   (`palette.activate`, on a palette that is not active) and Remove (`palette.color.remove`).
 
-use egui::RichText;
 use serde_json::json;
 use shade_ui_kit::widgets::Menu;
 
@@ -23,11 +24,9 @@ pub const ALWAYS_ON_TOP: &str = "Always on Top";
 pub const SHOW_OPACITY: &str = "Show Opacity";
 pub const COLOR_FORMAT: &str = "Color Format";
 pub const FULL_WINDOW: &str = "Full Window";
-pub const PASTE: &str = "Paste Color";
+pub const OPEN_SNAP: &str = "Open Snap";
+pub const OPEN_RULER: &str = "Open Ruler";
 pub const PREFERENCES: &str = "Preferences";
-
-/// The note under Always on Top where the desktop decides the window level itself.
-pub const ON_TOP_NOTE: &str = "On GNOME: Alt+Space, then Always on Top";
 
 /// The swatch menu's labels.
 pub const USE_COLOR: &str = "Use Color";
@@ -38,49 +37,31 @@ pub const REMOVE: &str = "Remove";
 
 /// The context menu.
 pub fn context(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState) {
-    let t = cx.tokens;
-    let mut on_top = state.on_top;
-    if m.check(ALWAYS_ON_TOP, &mut on_top, None).clicked() {
-        let ui = m.ui();
-        set_on_top(ui, state, on_top);
-    }
-    if cfg!(target_os = "linux") {
-        // GNOME on Wayland ignores the window level a client asks for: the window menu is the
-        // way, and egui cannot open it, so the menu names the shortcut that does.
-        let pad = 6.0 * t.spacing.grid;
-        m.ui().horizontal(|ui| {
-            ui.add_space(pad);
-            ui.label(
-                RichText::new(ON_TOP_NOTE)
-                    .size(t.type_scale.caption)
-                    .color(t.colors.fg_dim),
-            );
-        });
+    if !state.level_ignored {
+        let mut on_top = state.on_top;
+        if m.check(ALWAYS_ON_TOP, &mut on_top, None).clicked() {
+            let ui = m.ui();
+            set_on_top(ui, state, on_top);
+        }
     }
     let _ = m.check(SHOW_OPACITY, &mut state.show_opacity, None);
-    let all = formats::formats(cx);
-    let chosen = m
-        .submenu(COLOR_FORMAT, |m| {
-            let mut chosen = None;
-            for f in &all {
-                if m.radio(&f.text, f.id == state.format, None).clicked() {
-                    chosen = Some(f.id.clone());
-                }
-            }
-            chosen
-        })
-        .flatten();
-    if let Some(id) = chosen {
-        state.format = id;
-        state.draft = None;
-        m.ui().close();
+    m.separator();
+    m.section(COLOR_FORMAT);
+    for f in formats::formats(cx) {
+        if m.radio(&f.text, f.id == state.format, None).clicked() {
+            state.format = f.id;
+            state.draft = None;
+        }
     }
     m.separator();
     if m.item(FULL_WINDOW, None).clicked() {
         let _ = cx.run("app.mode", json!({ "tool": "pick", "mode": "full" }));
     }
-    if m.item(PASTE, None).clicked() {
-        let _ = cx.run("pick.paste", json!({}));
+    if m.item(OPEN_SNAP, None).clicked() {
+        let _ = cx.run("app.open", json!({ "tool": "snap" }));
+    }
+    if m.item(OPEN_RULER, None).clicked() {
+        let _ = cx.run("app.open", json!({ "tool": "ruler" }));
     }
     m.separator();
     // The Preferences window is its own story; until then the entry shows where it will be.

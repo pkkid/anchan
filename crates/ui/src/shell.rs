@@ -265,7 +265,7 @@ fn header(
             {
                 state.inspector_open = !state.inspector_open;
             }
-            if let Some(label) = cx.busy().map(str::to_owned) {
+            if let Some(label) = cx.busy_shown().map(str::to_owned) {
                 ui.add(egui::Spinner::new());
                 ui.label(format!("{label}…"));
             }

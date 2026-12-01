@@ -164,11 +164,13 @@ pub fn copy_as(ui: &mut Ui, cx: &mut Cx) {
     rows(ui, cx, &quick, &stars, None);
 }
 
-/// The copy button: an accent icon button that opens the "Copy as" menu, one entry per format
-/// written in it, the default (first starred) marked and the starred ones with their keys.
-pub fn copy_button(ui: &mut Ui, cx: &mut Cx) {
+/// The copy button: an icon button (accent when `accent`) that opens the "Copy as" menu, one
+/// entry per format written in it, the default (first starred) marked and the starred ones
+/// with their keys.
+pub fn copy_button(ui: &mut Ui, cx: &mut Cx, accent: bool) {
     let t = cx.tokens;
-    let button = ui.add(Button::icon(&t, Icon::Copy, COPY_NAME).accent());
+    let button = Button::icon(&t, Icon::Copy, COPY_NAME);
+    let button = ui.add(if accent { button.accent() } else { button });
     let all = formats(cx);
     let (stars, _) = starred(cx);
     // `pick.copy {}` uses the first starred format, or hex when none is starred.

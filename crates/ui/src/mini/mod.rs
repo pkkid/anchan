@@ -1,5 +1,5 @@
 //! The mini picker (docs/ux-guidelines.md §3): Pick's mini window, 360 × 556, with its own
-//! header (the full-window button, Adjust and Palettes tabs, title, pin, menu and close).
+//! header (the full-window button, Adjust and Palettes tabs, title, menu and close).
 //!
 //! The app draws it in the main window, in place of the shell, while `pick.mode` is mini, and
 //! calls [`show`] each frame with the window's whole area. Its keys resolve in the `pick`
@@ -13,17 +13,16 @@
 //!
 //! Everything the window shows comes from queries and every change goes through `cx.run`. The
 //! tab, the shown model and format, Always on Top and Show Opacity are view state, kept in
-//! [`MiniState`].
+//! [`MiniState`]. Always on Top is a window level request, which GNOME on Wayland ignores, so
+//! the menu offers it only off Wayland ([`MiniState::level_ignored`]).
 
 pub mod adjust;
 pub mod menu;
 pub mod palettes;
 
 use egui::{
-    Align, CornerRadius, Layout, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, UiBuilder,
-    Vec2, ViewportCommand, WidgetInfo, WindowLevel,
+    Align, Layout, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, ViewportCommand, WindowLevel,
 };
-use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{
     Button, ButtonLayout, HeaderBar, Icon, Segmented, headerbar, menu as kit_menu, window,
 };
@@ -42,8 +41,6 @@ pub const TABS: &[&str] = &["Adjust", "Palettes"];
 /// The tabs' icons, in [`TABS`] order.
 pub const TAB_ICONS: &[Icon] = &[Icon::Adjust, Icon::Palettes];
 
-/// The accessible name of the header's pin button (Always on Top).
-pub const PIN_NAME: &str = "Pin window";
 /// The accessible name of the header's menu button.
 pub const MENU_NAME: &str = "Main menu";
 
@@ -72,8 +69,11 @@ pub struct Rename {
 pub struct MiniState {
     /// The open tab.
     pub tab: usize,
-    /// Always on Top is on (the pin).
+    /// Always on Top is on.
     pub on_top: bool,
+    /// The desktop ignores the window level a client asks for (Wayland), so the menu leaves
+    /// Always on Top out. The app sets it from the root window's handle.
+    pub level_ignored: bool,
     /// The alpha slider shows (Show Opacity).
     pub show_opacity: bool,
     /// The format the value entry writes the color in (Color Format), a `pick.format` id.
@@ -107,6 +107,7 @@ impl Default for MiniState {
         MiniState {
             tab: 0,
             on_top: false,
+            level_ignored: false,
             show_opacity: true,
             format: "hex".into(),
             model: None,
@@ -140,7 +141,7 @@ pub fn show(
         .last_pass
         .is_some_and(|last| last == pass || last + 1 == pass);
     state.last_pass = Some(pass);
-    if state.on_top && !drawn_before {
+    if state.on_top && !state.level_ignored && !drawn_before {
         set_on_top(ui, state, true);
     }
     let rounded = window::is_rounded(ui.ctx());
@@ -180,9 +181,6 @@ pub fn show(
             |ui| {
                 let button = ui.add(Button::icon(&t, Icon::Menu, MENU_NAME).flat());
                 let _ = kit_menu::popover(&t, &button, |m| menu::context(m, cx, state));
-                if pin(ui, &t, state.on_top).clicked() {
-                    set_on_top(ui, state, !state.on_top);
-                }
             },
         );
     if tab != shown {
@@ -213,8 +211,8 @@ pub fn show(
     }
 }
 
-/// Turns Always on Top on or off. The window level is a request to the compositor: GNOME on
-/// Wayland ignores it, so the context menu says how to do it there instead.
+/// Turns Always on Top on or off. The window level is a request to the compositor, which GNOME
+/// on Wayland ignores ([`MiniState::level_ignored`]).
 pub fn set_on_top(ui: &Ui, state: &mut MiniState, on: bool) {
     state.on_top = on;
     let level = if on {
@@ -224,55 +222,6 @@ pub fn set_on_top(ui: &Ui, state: &mut MiniState, on: bool) {
     };
     ui.ctx()
         .send_viewport_cmd(ViewportCommand::WindowLevel(level));
-}
-
-/// The header's pin button: flat, raised while Always on Top is on.
-fn pin(ui: &mut Ui, t: &Tokens, on: bool) -> Response {
-    let size = Vec2::splat(t.spacing.control);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let painter = ui.painter();
-    let radius = CornerRadius::same(t.radii.button);
-    if on {
-        painter.rect_filled(rect, radius, t.colors.fg.gamma_multiply(0.15));
-    } else if response.hovered() {
-        painter.rect_filled(rect, radius, t.colors.fg.gamma_multiply(0.08));
-    }
-    paint_pin(ui, rect.center(), t.colors.fg);
-    if response.has_focus() {
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(2.0, t.colors.accent_fg.gamma_multiply(0.5)),
-            egui::StrokeKind::Outside,
-        );
-    }
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, PIN_NAME));
-    response.on_hover_text("Always on Top")
-}
-
-/// A push pin: a head, a collar and a needle.
-fn paint_pin(ui: &Ui, c: Pos2, color: egui::Color32) {
-    let p = |x: f32, y: f32| c + Vec2::new(x, y);
-    let stroke = Stroke::new(1.5, color);
-    let painter = ui.painter();
-    painter.add(Shape::convex_polygon(
-        vec![p(-3.0, -7.0), p(3.0, -7.0), p(3.0, -1.0), p(-3.0, -1.0)],
-        color,
-        Stroke::NONE,
-    ));
-    painter.line_segment([p(-6.0, 0.5), p(6.0, 0.5)], stroke);
-    painter.line_segment([p(0.0, 0.5), p(0.0, 7.5)], stroke);
-}
-
-/// An eyedropper: a tilted barrel with a bulb at the top right.
-pub(crate) fn paint_eyedropper(ui: &Ui, c: Pos2, color: egui::Color32) {
-    let p = |x: f32, y: f32| c + Vec2::new(x, y);
-    let stroke = Stroke::new(1.6, color);
-    let painter = ui.painter();
-    painter.line_segment([p(-6.0, 6.0), p(2.0, -2.0)], stroke);
-    painter.line_segment([p(-6.0, 6.0), p(-7.0, 7.0)], stroke);
-    painter.line_segment([p(-1.0, -5.0), p(5.0, 1.0)], stroke);
-    painter.circle_filled(p(3.5, -3.5), 3.2, color);
 }
 
 /// A magnifier.

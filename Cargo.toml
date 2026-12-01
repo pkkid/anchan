@@ -95,3 +95,8 @@ opt-level = 2
 # per frame in it unoptimized, 5 ms at `opt-level = 2` (docs/development.md).
 [profile.dev.package.shade-render]
 opt-level = 2
+
+# The image code (PNG decode into `RgbaImage`, crops) runs on every eyedropper pick and capture:
+# a 3440x3360 desktop took about 0.45 s unoptimized, 0.04 s at `opt-level = 2`.
+[profile.dev.package.shade-core]
+opt-level = 2

@@ -51,7 +51,9 @@ to rebuild and step through, except `shade-ui-kit`: its snapshot rasterizer
 tests run about four times faster. A ui-kit edit rebuilds in about the same time either way
 (about 5 s for ui-kit and ui tests). `shade-render` is also at `opt-level = 2`: it draws every
 Snap preview frame, and unoptimized a drag on a 2560x1440 capture spent about 45 ms of each
-frame in it (5 ms optimized). The first dev build after a clean takes a little longer.
+frame in it (5 ms optimized). `shade-core` is too: its image code (PNG decode, crops) runs on
+every eyedropper pick and capture, and a 3440x3360 desktop took about 0.45 s unoptimized
+(0.04 s optimized). The first dev build after a clean takes a little longer.
 
 To time a Snap drag frame (an edit plus the stage's preview) on a 2560x1440 capture:
 
@@ -67,6 +69,10 @@ cargo test -p shade-ui --release --test ui snap_perf -- --nocapture
 ```
 
 A release run of either also checks it is under 16 ms.
+
+A crash prints the usual panic report on stderr and appends it, with a backtrace, to
+`crash.log` in the data dir (`~/.local/share/shade/crash.log` on Linux), so a crash in a launch
+from the desktop leaves something to read.
 
 ## Test
 
@@ -201,6 +207,18 @@ temporary `XDG_RUNTIME_DIR` it:
 5. stops the command's process group, mutter, WirePlumber and PipeWire (SIGTERM, then
    SIGKILL after two seconds), ends the bus and deletes the temporary folder. Stopping the
    script itself (Ctrl-C, `timeout`) tears the whole session down the same way.
+
+`--monitor WxH` adds another virtual monitor beside the first (repeat it for more); `--shot`
+records the first. The portal has no screenshot there, so to run the UI over a fixture screen
+instead, set `SHADE_UI_SCREEN` to a PNG, and `SHADE_UI_MONITORS` to its layout when it shows
+several monitors (`name,x,y,width,height` per monitor, separated by `;`, at scale 1). Mutter
+names its virtual monitors `Meta-0`, `Meta-1` and so on:
+
+```sh
+SHADE_UI_SCREEN=desk.png SHADE_UI_MONITORS="Meta-0,0,0,1280,800;Meta-1,1280,0,600,900" \
+  scripts/headless-run.sh --size 1280x800 --monitor 600x900 --wait 6 --shot /tmp/loupe.png \
+  -- bash -c 'target/debug/shade pick --mini & sleep 3; target/debug/shade pick; wait'
+```
 
 The exit status is the command's own when it exits before `--wait` is up, so a failed build
 or a missing binary is not reported as a pass. A command still running at that point is the

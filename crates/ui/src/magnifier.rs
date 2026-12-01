@@ -1,20 +1,22 @@
-//! The round magnifier of the eyedropper loupe and the area selector: a crop of the frozen
-//! desktop around one pixel, drawn large with a pixel grid and the two-tone target on the
-//! middle pixel (docs/ux-guidelines.md §7).
+//! The magnifier of the eyedropper loupe and the area selector: a rounded square crop of the
+//! frozen desktop around one pixel, drawn large with a pixel grid and the two-tone target on
+//! the middle pixel (docs/ux-guidelines.md §7). Its cells are whole screen pixels and its
+//! corner sits on a pixel boundary, so every cell is the same size and every grid line is one
+//! sharp pixel.
 
-use egui::epaint::{Mesh, Vertex};
+use egui::epaint::RectShape;
 use egui::{
-    Color32, ColorImage, CornerRadius, Id, Pos2, Rect, Shape, Stroke, StrokeKind, TextureOptions,
-    Ui, Vec2, pos2, vec2,
+    Color32, ColorImage, CornerRadius, Id, Pos2, Rect, Stroke, StrokeKind, TextureOptions, Ui,
+    Vec2, pos2,
 };
 use shade_core::{PixelRect, RgbaImage};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::checker::{cached_texture, color32, ink, paper};
 
-/// Width of the ring around the magnifier.
+/// Width of the frame around the magnifier.
 pub const RING: f32 = 4.0;
-/// Segments of the magnifier's circle.
-const SEGMENTS: usize = 96;
+/// Corner radius of the magnifier, inside its frame.
+pub const RADIUS: f32 = 20.0;
 
 /// What one magnifier shows.
 #[derive(Debug, Clone, Copy)]
@@ -27,8 +29,8 @@ pub struct Lens<'a> {
     pub pixel: (u32, u32),
     /// Pixels across; odd, so one sits in the middle.
     pub cells: usize,
-    /// The circle's diameter in points, without the ring.
-    pub diameter: f32,
+    /// The square's side in points, without the frame (rounded to whole cells).
+    pub size: f32,
 }
 
 /// Paints `lens` centered at `center`. `id` keys its texture, one per magnifier on screen.
@@ -38,7 +40,7 @@ pub fn paint(ui: &Ui, t: &Tokens, id: Id, center: Pos2, lens: Lens<'_>) {
         clip,
         pixel,
         cells,
-        diameter,
+        size,
     } = lens;
     let cells = cells.max(1);
     let half = i64::try_from(cells / 2).unwrap_or(7);
@@ -66,61 +68,77 @@ pub fn paint(ui: &Ui, t: &Tokens, id: Id, center: Pos2, lens: Lens<'_>) {
         TextureOptions::NEAREST,
     );
 
+    // Whole screen pixels per cell, and the grid's corner on a pixel boundary.
+    let ppp = ui.ctx().pixels_per_point();
+    let cell_px = (size * ppp / cells as f32).round().max(1.0);
+    let cell = cell_px / ppp;
+    let side = cell * cells as f32;
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let corner = pos2(snap(center.x - side / 2.0), snap(center.y - side / 2.0));
+    let rect = Rect::from_min_size(corner, Vec2::splat(side));
+    let px = 1.0 / ppp;
+    let radius = RADIUS.min(side / 2.0);
+    let round = |r: f32| CornerRadius::same(r.round().clamp(0.0, 255.0) as u8);
+
     let painter = ui.painter();
-    let r = diameter / 2.0;
-    let ring = Rect::from_center_size(center, Vec2::splat(diameter + 2.0 * RING));
-    painter.add(t.shadows.large.as_shape(ring, CornerRadius::same(u8::MAX)));
-    painter.circle_filled(center, r, ink(t));
+    painter.add(
+        t.shadows
+            .large
+            .as_shape(rect.expand(RING), round(radius + RING)),
+    );
+    // Under the crop, for pixels off the monitor; inset so no dark fringe shows at its edge.
+    painter.rect_filled(rect.shrink(px), round(radius), ink(t));
+    painter.add(
+        RectShape::filled(rect, round(radius), Color32::WHITE)
+            .with_texture(texture.id(), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0))),
+    );
 
-    // A fan of triangles textured with the crop: the circle inscribed in the grid square.
-    let mut mesh = Mesh::with_texture(texture.id());
-    mesh.vertices.push(Vertex {
-        pos: center,
-        uv: pos2(0.5, 0.5),
-        color: Color32::WHITE,
-    });
-    for i in 0..=SEGMENTS {
-        let a = i as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
-        let d = vec2(a.cos(), a.sin());
-        mesh.vertices.push(Vertex {
-            pos: center + d * r,
-            uv: pos2(0.5 + d.x / 2.0, 0.5 + d.y / 2.0),
-            color: Color32::WHITE,
-        });
-    }
-    for i in 1..=SEGMENTS as u32 {
-        mesh.indices.extend_from_slice(&[0, i, i + 1]);
-    }
-    painter.add(Shape::mesh(mesh));
-
-    // The pixel grid, as chords of the circle.
-    let cell = diameter / cells as f32;
-    let line = Stroke::new(1.0, ink(t).gamma_multiply(0.35));
+    // The pixel grid: one screen pixel wide, just inside each cell edge, stopping short of
+    // the rounded corners.
+    let line = ink(t).gamma_multiply(0.35);
+    // How far a line `d` from an edge starts inside the corner's curve.
+    let inset = |d: f32| {
+        let k = radius - d.min(side - d);
+        if k <= 0.0 {
+            0.0
+        } else {
+            snap(radius - (radius * radius - k * k).max(0.0).sqrt())
+        }
+    };
     for i in 1..cells {
-        let off = -r + i as f32 * cell;
-        let half_chord = (r * r - off * off).max(0.0).sqrt();
-        painter.line_segment(
-            [
-                center + vec2(off, -half_chord),
-                center + vec2(off, half_chord),
-            ],
+        let d = i as f32 * cell;
+        let skip = inset(d);
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(rect.min.x + d, rect.min.y + skip),
+                pos2(rect.min.x + d + px, rect.max.y - skip),
+            ),
+            0.0,
             line,
         );
-        painter.line_segment(
-            [
-                center + vec2(-half_chord, off),
-                center + vec2(half_chord, off),
-            ],
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(rect.min.x + skip, rect.min.y + d),
+                pos2(rect.max.x - skip, rect.min.y + d + px),
+            ),
+            0.0,
             line,
         );
     }
 
+    let half = (cells / 2) as f32;
     target_square(
         painter,
         t,
-        Rect::from_center_size(center, Vec2::splat(cell)),
+        Rect::from_min_size(corner + Vec2::splat(half * cell), Vec2::splat(cell)),
     );
-    painter.circle_stroke(center, r + RING / 2.0, Stroke::new(RING, paper(t)));
+    // The frame overlaps the crop by a pixel, so its edge never shows a seam.
+    painter.rect_stroke(
+        rect.shrink(px),
+        round(radius - px),
+        Stroke::new(RING + px, paper(t)),
+        StrokeKind::Outside,
+    );
 }
 
 /// The two-tone target: a paper square outside an ink one, visible on any color.

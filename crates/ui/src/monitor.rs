@@ -16,8 +16,8 @@
 //! [`area`] then picks that monitor's pixels out of the frozen desktop
 //! (`MonitorLayout::pixel_rect`), and [`Mapping`] maps the window onto them.
 
-use egui::{Pos2, Rect, Vec2, pos2, vec2};
-use shade_core::PixelRect;
+use egui::{Color32, ColorImage, Pos2, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
+use shade_core::{PixelRect, RgbaImage};
 use shade_engine::MonitorLayout;
 
 /// What the windowing system says about monitors, from the root viewport's native window.
@@ -210,6 +210,45 @@ impl Mapping {
             i64::from(p.x) + i64::from(p.width),
             i64::from(p.y) + i64::from(p.height),
         )
+    }
+}
+
+/// The frozen monitor as a texture, drawn 1:1 under a capture window's content so the window
+/// looks like the desktop it froze (the loupe and the selector). The texture is made once per
+/// image and area.
+#[derive(Clone, Default)]
+pub struct Backdrop {
+    /// The texture, with the image's buffer address and the area it was made for.
+    shown: Option<((usize, PixelRect), TextureHandle)>,
+}
+
+impl Backdrop {
+    /// Paints `map`'s pixels of `image` over `map`'s window.
+    pub fn paint(&mut self, ui: &Ui, image: &RgbaImage, map: &Mapping) {
+        let key = (image.pixels().as_ptr() as usize, map.pixels);
+        let texture = match &self.shown {
+            Some((k, tex)) if *k == key => Some(tex.clone()),
+            _ => image.crop(map.pixels).and_then(|crop| {
+                let size = [
+                    usize::try_from(crop.width()).ok()?,
+                    usize::try_from(crop.height()).ok()?,
+                ];
+                let pixels = ColorImage::from_rgba_unmultiplied(size, crop.pixels());
+                let tex =
+                    ui.ctx()
+                        .load_texture("shade-frozen-desktop", pixels, TextureOptions::NEAREST);
+                self.shown = Some((key, tex.clone()));
+                Some(tex)
+            }),
+        };
+        if let Some(texture) = texture {
+            ui.painter_at(map.window).image(
+                texture.id(),
+                map.window,
+                Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
     }
 }
 

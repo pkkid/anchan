@@ -23,6 +23,10 @@ use shade_engine::{CmdError, Effect, Needs, Session};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{Icon, Toast, ToastEvent, Toasts};
 
+/// Commands that take a screenshot: no busy indicator is drawn while they are queued, or the
+/// screenshot would show it.
+pub const CAPTURES: &[&str] = &["pick.loupe.open", "pick.sample", "snap.capture"];
+
 /// How many sent commands [`Dispatcher::sent`] keeps.
 const SENT_KEPT: usize = 64;
 
@@ -190,6 +194,15 @@ impl Dispatcher {
         self.queue.front().map(|j| j.label.as_str())
     }
 
+    /// The busy label to show, while one is queued: none for a command that takes a
+    /// screenshot ([`CAPTURES`]), which would catch the indicator in its own picture.
+    pub fn busy_shown(&self) -> Option<&str> {
+        self.queue
+            .front()
+            .filter(|j| !CAPTURES.contains(&j.id.as_str()))
+            .map(|j| j.label.as_str())
+    }
+
     /// The result of a queued command once it ran. Each result is handed out once.
     pub fn finished(&mut self, ticket: Ticket) -> Option<Result<Value, CmdError>> {
         let result = self.finished.remove(&ticket)?;
@@ -339,6 +352,11 @@ impl<'a> Cx<'a> {
     /// The label of the command being run, while one is queued.
     pub fn busy(&self) -> Option<&str> {
         self.dispatch.busy()
+    }
+
+    /// The busy label to show ([`Dispatcher::busy_shown`]).
+    pub fn busy_shown(&self) -> Option<&str> {
+        self.dispatch.busy_shown()
     }
 
     /// Shows a message as a toast.

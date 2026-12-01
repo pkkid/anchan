@@ -4,9 +4,11 @@
 use std::process::ExitCode;
 
 mod cli;
+mod crash;
 mod launch;
 
 fn main() -> ExitCode {
+    crash::install();
     let stdin = std::io::stdin();
     let mut stdin = stdin.lock();
     let mut stdout = std::io::stdout().lock();

@@ -4,8 +4,9 @@
 //!   (`pick.loupe.open`) and the "Was" chip (`pick.revert`, disabled while the color already is
 //!   "Was").
 //! - The value row: the entry writes the color in the Color Format (`pick.format`); Enter sends
-//!   the typed text to `pick.set`, Esc or leaving the field drops it. The copy button opens the
-//!   "Copy as" menu ([`formats::copy_button`]). The model dropdown picks the sliders' model.
+//!   the typed text to `pick.set`, Esc or leaving the field drops it. The copy button (plain,
+//!   not accent: the window has no main action) opens the "Copy as" menu
+//!   ([`formats::copy_button`]). The model dropdown picks the sliders' model.
 //! - The sliders: each sends `pick.adjust` (alpha: `pick.alpha.set`, hidden without Show
 //!   Opacity), one coalesce key per drag. Shift while dragging changes only the brightness.
 //! - The active palette strip: the dropdown sets the active palette (`palette.activate`), a
@@ -23,7 +24,7 @@ use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
 use shade_ui_kit::widgets::swatch::{RING_OUTSET, Swatch};
 use shade_ui_kit::widgets::{Button, Dropdown, Entry, Icon, menu as kit_menu};
 
-use super::{MiniState, SwatchTarget, menu, paint_eyedropper, paint_palette};
+use super::{MiniState, SwatchTarget, menu, paint_palette};
 use crate::dispatch::Cx;
 use crate::palette_tray::{self, PaletteColor};
 use crate::pick::adjust::{ENTRY_NAME, MODEL_NAME, MODELS, WAS_NAME, send};
@@ -44,6 +45,8 @@ const STRIP_SWATCH: f32 = 26.0;
 const SWATCH_RADIUS: u8 = 16;
 /// Diameter of the eyedropper button.
 const DROPPER: f32 = 36.0;
+/// Size of the eyedropper button's icon.
+const DROPPER_ICON: f32 = 20.0;
 
 /// Draws the Adjust tab.
 pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
@@ -131,7 +134,15 @@ fn swatch(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
     let fill = if response.hovered() { 70 } else { 45 };
     ui.painter()
         .circle_filled(center, DROPPER / 2.0, Color32::from_black_alpha(fill));
-    paint_eyedropper(ui, center, ink);
+    if let Some(symbol) = Icon::Eyedropper.symbol() {
+        ui.painter().text(
+            center,
+            Align2::CENTER_CENTER,
+            symbol,
+            FontId::new(DROPPER_ICON, egui::FontFamily::Name(fonts::ICONS.into())),
+            ink,
+        );
+    }
     focus_ring(ui, cx, &response, dropper, DROPPER as u8);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, EYEDROPPER_NAME));
     if response.on_hover_text(EYEDROPPER_NAME).clicked() {
@@ -241,7 +252,7 @@ fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut MiniState) -> u
             {
                 state.model = Some(model);
             }
-            formats::copy_button(ui, cx);
+            formats::copy_button(ui, cx, false);
             let width = ui.available_width();
             let mut text = state.draft.clone().unwrap_or_else(|| shown.clone());
             let response = ui

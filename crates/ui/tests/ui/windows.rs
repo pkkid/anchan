@@ -34,25 +34,35 @@ fn open(app: &App, tool: &str) {
 }
 
 #[test]
-fn next_root_prefers_the_main_window_then_keeps_the_current_one() {
+fn next_root_prefers_the_window_on_top_then_keeps_the_current_one() {
     let only = |open: &'static [Window]| move |w: Window| open.contains(&w);
-    // The current window stays while it is open, unless the main window is.
+    // A full-screen capture window covers everything, so it hosts the root while open: a
+    // covered root gets no frames on Wayland and freezes every window.
     assert_eq!(
-        next_root(Window::Ruler, only(&[Window::Ruler, Window::Loupe])),
-        Some(Window::Ruler)
+        next_root(Window::Main, only(&[Window::Main, Window::Loupe])),
+        Some(Window::Loupe)
     );
+    assert_eq!(
+        next_root(
+            Window::Main,
+            only(&[Window::Main, Window::Ruler, Window::Select])
+        ),
+        Some(Window::Select)
+    );
+    // Then the main window, which covers the ruler.
     assert_eq!(
         next_root(Window::Ruler, only(&[Window::Main, Window::Ruler])),
         Some(Window::Main)
     );
-    // When it closed, the first open window takes over, in Main, Ruler, Loupe order.
+    // Otherwise the current window stays while it is open.
     assert_eq!(
-        next_root(Window::Main, only(&[Window::Ruler, Window::Loupe])),
+        next_root(Window::Ruler, only(&[Window::Ruler])),
         Some(Window::Ruler)
     );
+    // When it closed, the first open window takes over.
     assert_eq!(
-        next_root(Window::Ruler, only(&[Window::Loupe])),
-        Some(Window::Loupe)
+        next_root(Window::Ruler, only(&[Window::Main])),
+        Some(Window::Main)
     );
     // Nothing open: the app quits.
     assert_eq!(next_root(Window::Main, only(&[])), None);
@@ -112,7 +122,7 @@ fn a_mode_swap_reshapes_the_main_window_in_place() {
     );
     let builder = app.borrow().root_viewport().cloned().unwrap();
     assert_eq!(builder.resizable, Some(false), "a mini window has one size");
-    assert!(ui.has(mini::PIN_NAME), "the mini picker is drawn");
+    assert!(ui.has(mini::MENU_NAME), "the mini picker is drawn");
     assert!(!ui.has("Snap"), "with no tool switcher");
 
     // Each tool keeps its own size: Snap opens full in the same window.

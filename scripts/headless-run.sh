@@ -2,21 +2,25 @@
 # Run a command inside a private headless GNOME session, so nothing reaches the live desktop.
 # See docs/development.md, "Headless runs".
 #
-#   scripts/headless-run.sh [--size WxH] [--wait SECS] [--shot FILE.png] -- COMMAND [ARGS...]
+#   scripts/headless-run.sh [--size WxH] [--monitor WxH]... [--wait SECS] [--shot FILE.png] \
+#       -- COMMAND [ARGS...]
 #
 # Starts a private D-Bus session bus, a private PipeWire and WirePlumber, and
-# `mutter --headless` with one virtual monitor, all under a fresh XDG_RUNTIME_DIR. COMMAND runs
+# `mutter --headless` with one virtual monitor (--size), plus one more per --monitor, all under
+# a fresh XDG_RUNTIME_DIR. COMMAND runs
 # against that compositor with the live session's display, bus, audio and accessibility
 # addresses removed or replaced. After SECS seconds (default 3) it saves a screenshot of the
-# virtual monitor to FILE when --shot is given, then stops COMMAND and everything it started.
+# first virtual monitor to FILE when --shot is given, then stops COMMAND and everything it started.
 set -euo pipefail
 
 size=1280x800
 wait_secs=3
 shot=""
+extra=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --size) size="$2"; shift 2 ;;
+        --monitor) extra+=(--monitor "$2"); shift 2 ;;
         --wait) wait_secs="$2"; shift 2 ;;
         --shot) shot="$(realpath -m "$2")"; shift 2 ;;
         --) shift; break ;;
@@ -24,7 +28,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 if [[ $# -eq 0 ]]; then
-    echo "usage: $0 [--size WxH] [--wait SECS] [--shot FILE.png] -- COMMAND [ARGS...]" >&2
+    echo "usage: $0 [--size WxH] [--monitor WxH]... [--wait SECS] [--shot FILE.png] -- COMMAND [ARGS...]" >&2
     exit 2
 fi
 
@@ -43,7 +47,7 @@ if [[ "${HEADLESS_RUN_INNER:-}" != 1 ]]; then
         XDG_CONFIG_HOME="$root/home/config" XDG_DATA_HOME="$root/home/data" \
         XDG_STATE_HOME="$root/home/state" XDG_CACHE_HOME="$root/home/cache" \
         GSETTINGS_BACKEND=memory GIO_USE_VFS=local GVFS_DISABLE_FUSE=1 HEADLESS_RUN_INNER=1 \
-        dbus-run-session -- "$0" --size "$size" --wait "$wait_secs" ${shot:+--shot "$shot"} -- "$@" &
+        dbus-run-session -- "$0" --size "$size" "${extra[@]}" --wait "$wait_secs" ${shot:+--shot "$shot"} -- "$@" &
     session=$!
     # Stop anything left in the session's group, such as a bus-activated helper.
     stop_session() {
@@ -80,7 +84,9 @@ trap 'exit 143' TERM INT HUP
 pipewire >>"$log" 2>&1 & pids+=($!)
 wireplumber >>"$log" 2>&1 & pids+=($!)
 display="shade-headless-$$"
-mutter --headless --wayland --no-x11 --virtual-monitor "$size" --wayland-display "$display" \
+virtual=(--virtual-monitor "$size")
+for ((i = 1; i < ${#extra[@]}; i += 2)); do virtual+=(--virtual-monitor "${extra[i]}"); done
+mutter --headless --wayland --no-x11 "${virtual[@]}" --wayland-display "$display" \
     >>"$log" 2>&1 & pids+=($!)
 for _ in $(seq 100); do [[ -S "$XDG_RUNTIME_DIR/$display" ]] && break; sleep 0.1; done
 if [[ ! -S "$XDG_RUNTIME_DIR/$display" ]]; then

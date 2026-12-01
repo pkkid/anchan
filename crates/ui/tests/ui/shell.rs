@@ -176,10 +176,10 @@ fn toasts_and_busy_show_in_the_mini_picker_when_it_is_alone() {
     let app = mini_app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     assert_eq!(app.borrow().main_mode(), Some(Mode::Mini));
-    let _ = app.borrow_mut().run("pick.sample", json!({}));
+    let _ = app.borrow_mut().run("app.choose_file", json!({}));
     ui.step();
     assert!(
-        ui.has("Pick color…"),
+        ui.has("Choose file…"),
         "the busy pill shows outside the shell"
     );
     ui.run().unwrap();
@@ -278,4 +278,24 @@ fn the_ui_never_calls_the_platform_files_or_color_math() {
         }
     }
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn a_command_that_takes_a_screenshot_shows_no_busy_indicator() {
+    // The screenshot would catch it.
+    for (id, label) in [
+        ("pick.loupe.open", "Open loupe…"),
+        ("pick.sample", "Pick color…"),
+    ] {
+        for app in [
+            mini_app(Scheme::Dark, Tool::Pick),
+            app(Scheme::Dark, Tool::Pick),
+        ] {
+            let mut ui = harness(&app, Scheme::Dark, WIDE);
+            let _ = app.borrow_mut().run(id, json!({}));
+            ui.step();
+            assert!(app.borrow().dispatcher().busy().is_some(), "{id} is queued");
+            assert!(!ui.has(label), "{id}");
+        }
+    }
 }

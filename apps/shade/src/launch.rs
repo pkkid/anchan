@@ -205,6 +205,9 @@ fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usa
         Some(path) => {
             let fixture = Fixture::from_screen_file(path)
                 .map_err(|e| Usage(format!("--screen: {}", e.message)))?;
+            if let Some(monitors) = dev_monitors() {
+                fixture.set_monitors(monitors);
+            }
             Platform::fixture(&fixture)
         }
         None => desktop_platform(),
@@ -218,6 +221,34 @@ fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usa
     Ok(match dirs.screenshots_dir() {
         Some(dir) => session.with_save_dir(dir),
         None => session,
+    })
+}
+
+/// Runs the UI over a Fixture whose screen is this PNG, as `--screen` does headless, for a dev
+/// run in `scripts/headless-run.sh` (which has no screenshot portal).
+const UI_SCREEN_ENV: &str = "SHADE_UI_SCREEN";
+/// The fixture's monitors for such a run: `name,x,y,width,height` per monitor, separated by
+/// `;`, in logical pixels at scale 1. Unset, the layout is unknown (one monitor).
+const UI_MONITORS_ENV: &str = "SHADE_UI_MONITORS";
+
+/// The monitors [`UI_MONITORS_ENV`] names, when set; a malformed entry is left out.
+fn dev_monitors() -> Option<Vec<shade_platform::Monitor>> {
+    let spec = std::env::var(UI_MONITORS_ENV).ok()?;
+    Some(spec.split(';').filter_map(parse_monitor).collect())
+}
+
+fn parse_monitor(entry: &str) -> Option<shade_platform::Monitor> {
+    let mut f = entry.split(',').map(str::trim);
+    let name = f.next()?.to_owned();
+    let mut num = || f.next()?.parse::<i64>().ok();
+    let (x, y, width, height) = (num()?, num()?, num()?, num()?);
+    Some(shade_platform::Monitor {
+        name,
+        x: i32::try_from(x).ok()?,
+        y: i32::try_from(y).ok()?,
+        width: u32::try_from(width).ok()?,
+        height: u32::try_from(height).ok()?,
+        scale: 1.0,
     })
 }
 
@@ -251,7 +282,9 @@ pub fn launch(launch: &Launch, screen: Option<&Path>, out: &mut dyn Write) -> Re
             )));
         }
     };
-    let session = primary_session(&dirs, screen)?;
+    // A dev run of the UI over a fixture screen (docs/development.md, "Headless runs").
+    let ui_screen = std::env::var_os(UI_SCREEN_ENV).map(std::path::PathBuf::from);
+    let session = primary_session(&dirs, screen.or(ui_screen.as_deref()))?;
     match screen {
         Some(_) => Ok(headless(session, instance, launch, out)),
         None => ui(session, instance, launch, out),
@@ -806,5 +839,23 @@ mod tests {
         answer(&mut session, Incoming::new(request, tx));
         let reply: Value = serde_json::from_str(&rx.recv().unwrap()).unwrap();
         assert_eq!(reply["result"]["name"], "Shade");
+    }
+
+    #[test]
+    fn dev_monitors_parse_and_skip_bad_entries() {
+        let m = parse_monitor("Meta-1, 1280, -10, 600, 900").unwrap();
+        assert_eq!(
+            (m.name.as_str(), m.x, m.y, m.width, m.height),
+            ("Meta-1", 1280, -10, 600, 900)
+        );
+        for bad in [
+            "",
+            "Meta-0",
+            "Meta-0,0,0,1280",
+            "Meta-0,0,0,-5,800",
+            "Meta-0,a,0,1,1",
+        ] {
+            assert!(parse_monitor(bad).is_none(), "{bad}");
+        }
     }
 }

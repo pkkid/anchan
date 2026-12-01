@@ -7,7 +7,7 @@ use std::rc::Rc;
 use egui::{Event, Modifiers, PointerButton, Pos2, ViewportCommand, pos2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_engine::{ClipboardData, Fixture, Mode, Platform, Session, Tool};
+use shade_engine::{Fixture, Mode, Platform, Session, Tool};
 use shade_ui::mini::{self, MiniState, adjust, menu, palettes};
 use shade_ui::pick::adjust::ENTRY_NAME as VALUE;
 use shade_ui::{Cx, Dispatcher, Run, ShadeApp, mode};
@@ -128,21 +128,6 @@ fn value_of(ui: &TestUi<'_>, label: &str) -> String {
 }
 
 #[test]
-fn paste_color_sets_the_color_from_the_clipboard() {
-    let (fx, app) = mini_app();
-    fx.set_clipboard(Some(ClipboardData::Text(
-        "brand red is #E01B24, really".into(),
-    )));
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
-    ui.click(mini::MENU_NAME).unwrap();
-    ui.click(menu::PASTE).unwrap();
-    settle(&mut ui);
-    assert!(sent(&app, "pick.paste", Some(json!({}))));
-    assert_eq!(pick_hex(&app), "#E01B24");
-    assert_eq!(value_of(&ui, VALUE), "#E01B24");
-}
-
-#[test]
 fn full_window_swaps_to_the_pick_editor_in_place() {
     for open in [
         |ui: &mut TestUi<'_>| ui.click(mode::TO_FULL).unwrap(),
@@ -167,19 +152,19 @@ fn full_window_swaps_to_the_pick_editor_in_place() {
 }
 
 #[test]
-fn the_color_format_submenu_shows_live_values_and_sets_the_entry() {
+fn the_color_format_section_shows_live_values_and_sets_the_entry() {
     let (_fx, app) = mini_app();
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     run(&app, "pick.set", json!({ "value": "#33D17A" }));
     ui.run().unwrap();
     ui.click(mini::MENU_NAME).unwrap();
-    ui.click(menu::COLOR_FORMAT).unwrap();
+    assert!(ui.has(menu::COLOR_FORMAT), "the section heading");
     let list = run(&app, "pick.format.list", json!({}));
     let formats = list["formats"].as_array().unwrap();
     assert_eq!(formats.len(), 8);
     for f in formats {
         let text = f["example"].as_str().unwrap();
-        assert!(ui.has(text), "the submenu shows {text}");
+        assert!(ui.has(text), "the menu shows {text}");
     }
     assert!(
         ui.has("rgb(51, 209, 122)"),
@@ -189,6 +174,31 @@ fn the_color_format_submenu_shows_live_values_and_sets_the_entry() {
     ui.click("rgb(51, 209, 122)").unwrap();
     assert!(!ui.has(menu::COLOR_FORMAT), "the menu closed");
     assert_eq!(value_of(&ui, VALUE), "rgb(51, 209, 122)");
+}
+
+#[test]
+fn the_menu_opens_snap_and_the_ruler() {
+    for (label, tool) in [(menu::OPEN_SNAP, "snap"), (menu::OPEN_RULER, "ruler")] {
+        let (_fx, app) = mini_app();
+        let mut ui = harness(&app, Scheme::Dark, WIDE);
+        ui.click(mini::MENU_NAME).unwrap();
+        ui.click(label).unwrap();
+        ui.run().unwrap();
+        assert!(
+            sent(&app, "app.open", Some(json!({ "tool": tool }))),
+            "{label}"
+        );
+    }
+    let (_fx, app) = mini_app();
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    ui.click(mini::MENU_NAME).unwrap();
+    ui.click(menu::OPEN_SNAP).unwrap();
+    ui.run().unwrap();
+    assert_eq!(
+        app.borrow().main_tool(),
+        Some(Tool::Snap),
+        "Snap takes the window"
+    );
 }
 
 #[test]
@@ -202,27 +212,20 @@ fn show_opacity_hides_the_alpha_slider() {
 }
 
 #[test]
-fn the_pin_toggles_always_on_top() {
-    let (_fx, app) = mini_app();
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
-    let toggled = |ui: &TestUi<'_>| {
-        ui.get(mini::PIN_NAME).unwrap().accesskit_node().toggled()
-            == Some(egui::accesskit::Toggled::True)
-    };
-    assert!(!toggled(&ui));
-    ui.click(mini::PIN_NAME).unwrap();
-    assert!(toggled(&ui));
+fn always_on_top_is_offered_only_where_the_desktop_honours_it() {
+    let alone = Alone::new(0);
+    let mut ui = alone.ui();
+    assert!(!ui.has("Pin window"), "no pin in the header");
     ui.click(mini::MENU_NAME).unwrap();
-    let item = ui
-        .get(menu::ALWAYS_ON_TOP)
-        .unwrap()
-        .accesskit_node()
-        .toggled();
-    assert_eq!(
-        item,
-        Some(egui::accesskit::Toggled::True),
-        "the menu agrees"
-    );
+    ui.click(menu::ALWAYS_ON_TOP).unwrap();
+    assert!(alone.shared.borrow().2.on_top);
+
+    let alone = Alone::new(0);
+    alone.shared.borrow_mut().2.level_ignored = true;
+    let mut ui = alone.ui();
+    ui.click(mini::MENU_NAME).unwrap();
+    assert!(ui.has(menu::SHOW_OPACITY), "the menu is open");
+    assert!(!ui.has(menu::ALWAYS_ON_TOP), "Wayland ignores it");
 }
 
 #[test]
@@ -452,7 +455,8 @@ fn palettes_tab_snapshot() {
 fn a_pinned_window_reopens_on_top() {
     let (_fx, app) = mini_app();
     let mut ui = harness(&app, Scheme::Dark, WIDE);
-    ui.click(mini::PIN_NAME).unwrap();
+    ui.click(mini::MENU_NAME).unwrap();
+    ui.click(menu::ALWAYS_ON_TOP).unwrap();
     run(&app, "app.mode", json!({ "tool": "pick", "mode": "full" }));
     ui.run().unwrap();
     run(&app, "app.mode", json!({ "tool": "pick", "mode": "mini" }));
@@ -472,7 +476,7 @@ fn right_click_on_the_header_opens_the_context_menu() {
     let alone = Alone::new(0);
     let mut ui = alone.ui();
     right_click(&mut ui, pos2(215.0, 40.0));
-    assert!(ui.has(menu::PASTE));
+    assert!(ui.has(menu::SHOW_OPACITY));
 }
 
 #[test]
@@ -481,6 +485,6 @@ fn context_menu_snapshot() {
     let mut ui = alone.ui();
     // Right-click on the swatch, which is part of the window background.
     right_click(&mut ui, pos2(60.0, 90.0));
-    assert!(ui.has(menu::PASTE), "the context menu is open");
+    assert!(ui.has(menu::SHOW_OPACITY), "the context menu is open");
     assert_snapshot!("mini-context-menu", &ui.render().unwrap());
 }

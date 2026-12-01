@@ -153,11 +153,12 @@ tool remembers the size it was left in, so captures keep opening mini once you c
 
 ### Eyedropper
 
-- On Wayland, a screenshot is taken through the portal and frozen, and Shade shows its own
-  loupe in a transparent full-screen window on the current monitor: the live desktop stays
-  visible and only the magnifier, showing the frozen pixels under the pointer, is drawn. The
-  same design is used on every platform.
-- **Loupe:** a round magnifier with a pixel grid, a two-tone center target that is visible on
+- On Wayland, a screenshot is taken through the portal and kept in memory, and Shade shows its
+  own loupe in a full-screen window on the current monitor. The window shows that screenshot
+  1:1, so it looks like the desktop, with the magnifier of the pixels under the pointer over
+  it. A click picks the color: it becomes the current color and joins "Picked today". The same
+  design is used on every platform.
+- **Loupe:** a rounded square magnifier with a pixel grid, a two-tone center target that is visible on
   any color, and a value pill showing the hex value and coordinates.
 - **Keys:**
 
@@ -207,8 +208,8 @@ sliders, keeping everything the earlier Colorpecker app had.
   - the active palette expanded as a grid
   - the other palettes shown as color strips
   - Import and Export
-- **Right-click menu:** Always on Top, Show Opacity, Color Format (with live values), Open Full
-  Window, Paste Color, Preferences.
+- **Right-click menu:** Always on Top (not on Wayland, which ignores it), Show Opacity, a Color
+  Format section (with live values), Full Window, Open Snap, Open Ruler, Preferences.
 
 ### Palettes
 
@@ -301,6 +302,8 @@ actions that run `shade snap --area`, `shade pick` and `shade ruler`.
 | 2026-11-29 | Background mode with a tray icon is optional; on-demand is the alternative |
 | 2026-11-29 | Capture uses GNOME's screenshot portal UI on Wayland |
 | 2026-12-01 | Area capture uses Shade's own selector over a frozen screenshot (GNOME's UI is hard to be precise with and cannot be restyled); window capture keeps GNOME's UI. Screen captures and the loupe cover only the current monitor, and the loupe draws only its magnifier over the live desktop |
+| 2026-12-01 | The loupe is a full-screen window drawing the frozen screenshot under its magnifier, not a transparent window over the live desktop: GNOME draws black behind a full-screen window even when it is transparent, and a transparent maximized window cannot cover the top bar (and Wayland does not tell Shade where it sits, so the pixels could be misaligned). Picking from the top bar is required |
+| 2026-12-01 | The mini picker drops its pin and Paste Color: GNOME on Wayland ignores Always on Top from an app, so the menu offers it only elsewhere |
 | 2026-11-29 | Global shortcuts are CLI lines bound by the user in GNOME Settings |
 | 2026-11-29 | Ship Flatpak and AppImage on Linux |
 | 2026-11-29 | Pick v1 includes the zoom loupe, the slider editor and everything Colorpecker had, plus palettes |

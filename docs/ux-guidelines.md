@@ -68,9 +68,10 @@ This file holds the rules behind them.
   "Inspector" button in the header, and the tray collapses to the active palette only.
 - **Switching tools:** Snap and Pick share the main window, so the switcher swaps the screen in
   place. Ruler opens its own window and the switcher stays on the current tool.
-- **Busy and errors:** while a command waits on a desktop dialog (eyedropper, file chooser,
-  capture), the header shows a spinner with the command's name. A command that fails shows its
-  message as a toast; a dismissed dialog shows nothing.
+- **Busy and errors:** while a command waits on a desktop dialog (the file chooser), the header
+  shows a spinner with the command's name. Commands that take a screenshot (the eyedropper,
+  GNOME's color picker, captures) show none, since the screenshot would catch it. A command
+  that fails shows its message as a toast; a dismissed dialog shows nothing.
 - **Window chrome:** Shade draws its own decorations (`ui-kit` `widgets::window`), so it also
   draws the window's shape and edges, as libadwaita does:
   - The window is transparent and painted as a rounded rectangle (the `toplevel` radius, 12)
@@ -106,23 +107,24 @@ mini window has no tool switcher; its header bar is the window's drag handle.
   - Closing with unsaved work asks "Keep this screenshot?" as the editor does.
 - **Mini picker** (360 × 556): a compact Pick for quick work.
   - **Header:** expand, a two-tab segmented control with icons (Adjust, Palettes; their names
-    are tooltips), the title, a pin (always on top where possible), a menu and close.
+    are tooltips), the title, a menu and close.
   - **Adjust tab:**
     - the swatch on top (150 px tall), with the color name, a round eyedropper button and a
       "Was" chip;
-    - the value row (entry, copy, model dropdown);
+    - the value row (entry, a plain copy button, model dropdown);
     - the slider block;
     - the active palette strip.
   - **Palettes tab:** search and new; the active palette expanded as a grid; the other palettes
     as cards with a color strip; Import and Export at the bottom.
   - Right-click anywhere, or the header's menu button, opens the context menu (Always on Top,
-    Show Opacity, Color Format, Full Window, Paste Color, Preferences). Right-click on
+    Show Opacity, Color Format, Full Window, Open Snap, Open Ruler, Preferences). Right-click on
     a palette color opens the swatch menu (Use Color, Rename…, Move to Palette, Set as Active
     Palette, Remove).
-  - Always on Top asks the compositor for the window level. GNOME on Wayland decides that
-    itself, so on Linux the menu says to press Alt+Space and choose Always on Top there.
-  - Color Format picks the format the value entry writes the color in; each entry shows the
-    current color in that format.
+  - Always on Top asks the compositor for the window level. GNOME on Wayland ignores that, so
+    the menu leaves it out there.
+  - Color Format is a section of radio items, not a submenu (the window is too narrow for a
+    submenu beside the menu). It picks the format the value entry writes the color in; each
+    item shows the current color in that format.
 - **Ruler:** an undecorated window. Its only chrome is its right-click menu and the settings
   dialog.
 
@@ -272,9 +274,10 @@ mockups:
   - The Formats tab lists every format with its value, a star and a copy button. At most three
     are starred; starring a fourth says why in a toast. Every copy shows a "Copied" toast.
 - **Loupe:**
-  - A transparent full-screen window on the current monitor: the live desktop shows through,
-    and only a 210 px round magnifier of the frozen screenshot's pixels is drawn, with a
-    15 × 15 pixel grid and a two-tone target square on the middle pixel. The pointer is hidden.
+  - A full-screen window on the current monitor showing the frozen screenshot 1:1, so it looks
+    like the desktop, with a 165 px rounded square magnifier (corner radius 20) of its pixels
+    over it: a 15 × 15 pixel grid and a two-tone target square on the middle pixel. Its cells
+    are whole screen pixels, so the grid stays sharp. The pointer is hidden.
   - A value pill sits below the loupe, a hint bar at the bottom, and a multi-pick bar at the
     top while Ctrl+clicking.
   - The magnifier always stays centered on the pointer; near an edge it is cut off by the

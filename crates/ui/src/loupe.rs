@@ -1,13 +1,17 @@
 //! The eyedropper loupe (docs/ux-guidelines.md §7 Pick, docs/product.md §3 Eyedropper): a
-//! transparent full-screen window over the live desktop, drawing only the round magnifier,
-//! the value pill, the hint bar and, during a multi-pick, the bar of added colors. The
-//! magnifier shows the frozen screenshot's pixels under the pointer.
+//! full-screen window showing the frozen screenshot of its monitor 1:1, so it looks like the
+//! desktop, with the magnifier, the value pill, the hint bar and, during a multi-pick,
+//! the bar of added colors over it. The magnifier shows the frozen pixels under the pointer.
+//! The screenshot is drawn rather than leaving the window see-through: a full-screen window's
+//! transparency is up to the compositor and the driver, and some show black.
 //!
-//! The app shows it as its own viewport while `cx.session().loupe()` is `Some` (after
-//! `pick.loupe.open`) and calls [`show`] with the window's whole area and the frozen
-//! desktop's pixels of the monitor the window is on ([`crate::monitor`]), mapped 1:1 onto
-//! the window. Escape resolves through the keymap (`loupe` context) to `pick.loupe.cancel`;
-//! closing the window cancels too.
+//! The app shows it while `cx.session().loupe()` is `Some` (after `pick.loupe.open`), in the
+//! root window (the root moves to it while it is open, see [`crate::app::next_root`]). [`draw`]
+//! gets the window's whole area, what is frozen
+//! ([`Frozen`]) and the frozen desktop's pixels of the monitor the window is on
+//! ([`crate::monitor`]), mapped 1:1 onto the window, and returns the command to run. Escape
+//! resolves through the keymap (`loupe` context) to `pick.loupe.cancel`; closing the window
+//! cancels too.
 //!
 //! The target pixel, the zoom and the pointer are view state, kept in egui memory for as long
 //! as the loupe stays open (a loupe opened again starts fresh at the monitor's center):
@@ -26,19 +30,19 @@ use egui::{
     Align, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers, Pos2, Rect, Role, Sense,
     Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use serde_json::json;
-use shade_core::{Color, PixelRect};
+use serde_json::{Value, json};
+use shade_core::{Color, PixelRect, RgbaImage};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::checker::{color32, ink, paper};
 use shade_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 
 use crate::dispatch::Cx;
 use crate::magnifier::{self, Lens, RING};
-use crate::monitor::Mapping;
+use crate::monitor::{Backdrop, Mapping};
 use crate::palette_tray;
 
-/// Diameter of the magnifier in points.
-pub const DIAMETER: f32 = 210.0;
+/// Side of the magnifier in points.
+pub const SIZE: f32 = 165.0;
 /// The pixels across the magnifier at each zoom, most zoomed out last. All odd, so one pixel
 /// sits in the middle.
 pub const ZOOMS: &[usize] = &[7, 9, 11, 15, 21, 31];
@@ -69,6 +73,8 @@ struct State {
     pointer: Option<Pos2>,
     /// Index into [`ZOOMS`].
     zoom: usize,
+    /// The frozen monitor as a texture.
+    backdrop: Backdrop,
 }
 
 impl Default for State {
@@ -78,24 +84,63 @@ impl Default for State {
             target: None,
             pointer: None,
             zoom: DEFAULT_ZOOM,
+            backdrop: Backdrop::default(),
         }
     }
 }
 
-/// Draws the loupe over `rect` and handles its input. `area` is the frozen desktop's pixels
-/// of the monitor the window is on ([`crate::monitor::area`]); while it is `None` (the
-/// compositor has not placed the window yet) nothing is drawn.
+/// What the loupe shows: the frozen desktop, the colors a multi-pick collected so far and the
+/// active palette they go to.
+#[derive(Debug, Clone, Copy)]
+pub struct Frozen<'a> {
+    pub image: &'a RgbaImage,
+    pub picks: &'a [Color],
+    pub palette: Option<&'a str>,
+}
+
+/// A command the loupe asks to run: `pick.loupe.commit` or `pick.loupe.finish`, with params.
+pub type Request = (&'static str, Value);
+
+/// Draws the loupe from the session over `rect` and runs the command it asks for. `area` is
+/// the frozen desktop's pixels of the monitor the window is on ([`crate::monitor::area`]).
 pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
-    let ctx = ui.ctx().clone();
-    let id = Id::unique("shade-loupe");
-    // Copied out, so commands can run after.
-    let Some(picks) = cx.session().loupe().map(|l| l.picks().to_vec()) else {
+    let t = cx.tokens;
+    let palette = palette_tray::active(cx).map(|p| p.name);
+    let Some(loupe) = cx.session().loupe() else {
         return;
     };
+    let frozen = Frozen {
+        image: loupe.image(),
+        picks: loupe.picks(),
+        palette: palette.as_deref(),
+    };
+    // Picks block on the desktop, so they run a frame later (`Dispatcher::pump`); a second
+    // press before then is dropped rather than picking twice.
+    let busy = cx.busy().is_some();
+    if let Some((id, params)) = draw(ui, rect, &t, frozen, area, busy) {
+        let _ = cx.run(id, params);
+    }
+}
+
+/// Draws the loupe over `rect`, handles its input and returns the command to run. `area` is
+/// the frozen desktop's pixels of the monitor the window is on; while it is `None` (the
+/// compositor has not placed the window yet) nothing is drawn. While `busy`, a pick is on its
+/// way and input asks for nothing more.
+pub fn draw(
+    ui: &mut Ui,
+    rect: Rect,
+    t: &Tokens,
+    frozen: Frozen<'_>,
+    area: Option<PixelRect>,
+    busy: bool,
+) -> Option<Request> {
+    let ctx = ui.ctx().clone();
+    let id = Id::unique("shade-loupe");
+    let picks = frozen.picks;
     let Some(area) = area.filter(|a| a.width > 0 && a.height > 0) else {
         // Look again soon: the compositor places the window in a frame or two.
         ctx.request_repaint_after(std::time::Duration::from_millis(30));
-        return;
+        return None;
     };
 
     let pass = ctx.cumulative_pass_nr();
@@ -114,42 +159,32 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, LABEL));
 
     let action = handle_input(&ctx, &response, &view, &mut state, !picks.is_empty());
+    state.backdrop.paint(ui, frozen.image, &view);
     ctx.data_mut(|d| d.insert_temp(id, state.clone()));
-    // Picks block on the desktop, so they run a frame later (`Dispatcher::pump`); a second
-    // press before then is dropped rather than picking twice.
-    if let Some(action) = action.filter(|_| cx.busy().is_none()) {
-        run(cx, action);
-        if cx.session().loupe().is_none() {
-            return;
-        }
-    }
 
-    let t = cx.tokens;
     let target = view.clamp(state.target.unwrap_or_else(|| view.center()));
     let (px, py) = view.pixel(target);
     let point = view.point_of(vec2(px as f32 + 0.5, py as f32 + 0.5));
-    let color = cx.session().loupe().and_then(|l| l.image().pixel(px, py));
+    let color = frozen.image.pixel(px, py);
 
     let cells = ZOOMS.get(state.zoom).copied().unwrap_or(15);
     let placement = place(rect, point);
-    if let Some(loupe) = cx.session().loupe() {
-        let lens = Lens {
-            image: loupe.image(),
-            clip: area,
-            pixel: (px, py),
-            cells,
-            diameter: DIAMETER,
-        };
-        magnifier::paint(ui, &t, id, placement.center, lens);
-    }
+    let lens = Lens {
+        image: frozen.image,
+        clip: area,
+        pixel: (px, py),
+        cells,
+        size: SIZE,
+    };
+    magnifier::paint(ui, t, id, placement.center, lens);
     ctx.set_cursor_icon(CursorIcon::None);
 
-    value_pill(ui, &t, rect, &placement, color, (px, py));
-    hint_bar(ui, &t, rect, !picks.is_empty());
+    value_pill(ui, t, rect, &placement, color, (px, py));
+    hint_bar(ui, t, rect, !picks.is_empty());
     if !picks.is_empty() {
-        let palette = palette_tray::active(cx).map(|p| p.name);
-        multi_bar(ui, &t, rect, palette.as_deref(), &picks);
+        multi_bar(ui, t, rect, frozen.palette, picks);
     }
+    action.filter(|_| !busy).map(request)
 }
 
 /// A command the loupe runs this frame.
@@ -159,16 +194,14 @@ enum Action {
     Finish,
 }
 
-fn run(cx: &mut Cx, action: Action) {
-    let _ = match action {
-        Action::Commit { x, y, add: false } => {
-            cx.run("pick.loupe.commit", json!({ "x": x, "y": y }))
-        }
+fn request(action: Action) -> Request {
+    match action {
+        Action::Commit { x, y, add: false } => ("pick.loupe.commit", json!({ "x": x, "y": y })),
         Action::Commit { x, y, add: true } => {
-            cx.run("pick.loupe.commit", json!({ "x": x, "y": y, "add": true }))
+            ("pick.loupe.commit", json!({ "x": x, "y": y, "add": true }))
         }
-        Action::Finish => cx.run("pick.loupe.finish", json!({})),
-    };
+        Action::Finish => ("pick.loupe.finish", json!({})),
+    }
 }
 
 /// Moves the target from the pointer, arrows and zoom keys, and returns the pick to run.
@@ -299,7 +332,7 @@ struct Placement {
 /// Centers the magnifier on `point`. The value pill goes below it, or above when there is no
 /// room below, and slides across to stay on screen.
 fn place(screen: Rect, point: Pos2) -> Placement {
-    let r = DIAMETER / 2.0 + RING;
+    let r = SIZE / 2.0 + RING;
     let pill_bottom = point.y + r + GAP + PILL_HEIGHT + EDGE;
     let half = PILL_WIDTH / 2.0 + EDGE;
     let pill_x = if screen.width() > 2.0 * half {
@@ -325,7 +358,7 @@ fn value_pill(
 ) {
     let hex = color.map_or_else(String::new, hex);
     let text = format!("{hex}  x {}  y {}", pixel.0, pixel.1);
-    let r = DIAMETER / 2.0 + RING;
+    let r = SIZE / 2.0 + RING;
     let c = placement.center;
     // Kept on screen even when the magnifier is cut off at the top or bottom edge.
     let (rect, layout) = if placement.pill_above {

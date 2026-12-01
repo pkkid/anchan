@@ -21,8 +21,8 @@
 //! The selection is in pixels of the frozen desktop, edges on pixel boundaries.
 
 use egui::{
-    Align, Color32, ColorImage, CursorIcon, Id, Key, Layout, Modifiers, Pos2, Rect, Role, Sense,
-    Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, CursorIcon, Id, Key, Layout, Modifiers, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::json;
 use shade_core::PixelRect;
@@ -33,7 +33,7 @@ use shade_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 
 use crate::dispatch::Cx;
 use crate::magnifier::{self, Lens, RING};
-use crate::monitor::Mapping;
+use crate::monitor::{Backdrop, Mapping};
 
 /// The accessible name of the selector surface (it takes the drags).
 pub const LABEL: &str = "Select area";
@@ -275,12 +275,9 @@ struct State {
     drag: Option<Drag>,
     /// A `screen` selection was committed already.
     committed: bool,
-    /// The frozen monitor as a texture, with the key it was made for.
-    backdrop: Option<(BackdropKey, TextureHandle)>,
+    /// The frozen monitor as a texture.
+    backdrop: Backdrop,
 }
-
-/// Identifies a frozen image and area cheaply: its buffer address and the area.
-type BackdropKey = (usize, PixelRect);
 
 /// Draws the selector over `rect` and handles its input. `area` is the frozen desktop's
 /// pixels of the monitor the window is on; while it is `None` nothing is drawn.
@@ -314,7 +311,9 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
         SelectMode::Area => handle_input(&ctx, &response, &map, &mut state),
     };
     let t = cx.tokens;
-    backdrop(ui, cx, &mut state, &map);
+    if let Some(selection) = cx.session().selection() {
+        state.backdrop.paint(ui, selection.image(), &map);
+    }
     // The capture runs a frame later (`Dispatcher::pump`); a second Enter before then is
     // dropped rather than capturing twice.
     if let Some(rect) = commit
@@ -378,7 +377,7 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
             clip: area,
             pixel: map.pixel(map.pixel_at(pos)),
             cells: LENS_CELLS,
-            diameter: LENS,
+            size: LENS,
         };
         magnifier::paint(ui, &t, id, lens_center(rect, pos), lens);
     }
@@ -497,38 +496,6 @@ fn handle_input(
         state.sel = Some(sel.moved(nudge.0, nudge.1, map.edges()));
     }
     if enter || double { state.sel } else { None }
-}
-
-/// The frozen monitor, drawn 1:1 over the window. Its texture is made once per selection.
-fn backdrop(ui: &Ui, cx: &Cx, state: &mut State, map: &Mapping) {
-    let Some(selection) = cx.session().selection() else {
-        return;
-    };
-    let image = selection.image();
-    let key = (image.pixels().as_ptr() as usize, map.pixels);
-    let texture = match &state.backdrop {
-        Some((k, tex)) if *k == key => Some(tex.clone()),
-        _ => image.crop(map.pixels).and_then(|crop| {
-            let size = [
-                usize::try_from(crop.width()).ok()?,
-                usize::try_from(crop.height()).ok()?,
-            ];
-            let pixels = ColorImage::from_rgba_unmultiplied(size, crop.pixels());
-            let tex = ui
-                .ctx()
-                .load_texture("shade-select-frozen", pixels, TextureOptions::NEAREST);
-            state.backdrop = Some((key, tex.clone()));
-            Some(tex)
-        }),
-    };
-    if let Some(texture) = texture {
-        ui.painter_at(map.window).image(
-            texture.id(),
-            map.window,
-            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    }
 }
 
 /// `W × H` in pixels, below the selection, or above it, or inside it when neither fits.
