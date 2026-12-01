@@ -7,9 +7,7 @@ use shade_color::{Palette, PaletteEntry, PaletteError, PaletteFormat};
 use shade_core::Color;
 use shade_core::testing::proptest_cases;
 
-fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
-    Color::from_rgba8(r, g, b, a)
-}
+use crate::support::rgba;
 
 fn sample() -> Palette {
     Palette::new(

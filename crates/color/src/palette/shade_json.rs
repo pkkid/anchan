@@ -18,7 +18,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{Palette, PaletteError, PaletteFormat};
+use super::{Palette, PaletteError, PaletteFormat, strip_bom};
 
 /// The version this build writes and the newest it reads.
 pub const VERSION: u64 = 1;
@@ -33,7 +33,7 @@ struct File<'a> {
 }
 
 pub(super) fn read(bytes: &[u8]) -> Result<Palette, PaletteError> {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let bytes = strip_bom(bytes);
     let invalid = |e: serde_json::Error| {
         PaletteError::invalid(
             FORMAT,

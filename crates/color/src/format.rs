@@ -108,7 +108,7 @@ impl Format {
                 func("rgb", &[r.to_string(), g.to_string(), b.to_string()], a)
             }
             Format::RgbPercent => {
-                let p = |v: f64| format!("{}%", num(v * 100.0, 1));
+                let p = |v: f64| pct(v, 1);
                 func("rgb", &[p(color.r()), p(color.g()), p(color.b())], a)
             }
             Format::RgbUnit => {

@@ -5,7 +5,7 @@
 //! `Channels: RGBA` (written by some pixel art tools) adds a fourth number for alpha. The
 //! writer always writes plain RGB, which every reader accepts, so alpha is dropped.
 
-use super::{MAX_COLORS, Palette, PaletteEntry, PaletteError, PaletteFormat, one_line};
+use super::{MAX_COLORS, Palette, PaletteEntry, PaletteError, PaletteFormat, one_line, strip_bom};
 use shade_core::Color;
 
 /// The first line of every `.gpl` file.
@@ -14,7 +14,7 @@ pub(super) const HEADER: &str = "GIMP Palette";
 const FORMAT: PaletteFormat = PaletteFormat::Gpl;
 
 pub(super) fn read(bytes: &[u8]) -> Result<Palette, PaletteError> {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let bytes = strip_bom(bytes);
     // Old palettes are often Latin-1; a lossy read keeps their colors and most of each name.
     let text = String::from_utf8_lossy(bytes);
     let mut lines = text.lines().enumerate().map(|(i, l)| (i + 1, l.trim()));

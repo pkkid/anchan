@@ -23,6 +23,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use shade_core::{Color, Error};
 
+use crate::parse::hex_digits;
+
 /// The largest input any reader accepts, in bytes (16 MiB).
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
@@ -180,7 +182,7 @@ impl PaletteFormat {
         if bytes.starts_with(ase::SIGNATURE) {
             return PaletteFormat::Ase;
         }
-        let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        let text = strip_bom(bytes);
         let start = text
             .iter()
             .position(|b| !b.is_ascii_whitespace())
@@ -319,6 +321,11 @@ fn one_line(name: &str) -> String {
     s
 }
 
+/// `bytes` without a leading UTF-8 byte order mark.
+fn strip_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)
+}
+
 /// Reads hex digits (3, 4, 6 or 8, with an optional `#` or `0x`) as a color.
 fn parse_hex(token: &str) -> Option<Color> {
     let t = token
@@ -326,22 +333,5 @@ fn parse_hex(token: &str) -> Option<Color> {
         .or_else(|| token.strip_prefix("0x"))
         .or_else(|| token.strip_prefix("0X"))
         .unwrap_or(token);
-    if !t.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let digit = |i: usize| t.get(i..=i).and_then(|d| u8::from_str_radix(d, 16).ok());
-    let pair = |i: usize| t.get(i..i + 2).and_then(|d| u8::from_str_radix(d, 16).ok());
-    let [r, g, b, a] = match t.len() {
-        3 | 4 => {
-            let short = |i: usize| digit(i).map(|d| d * 17);
-            let a = if t.len() == 4 { short(3)? } else { 255 };
-            [short(0)?, short(1)?, short(2)?, a]
-        }
-        6 | 8 => {
-            let a = if t.len() == 8 { pair(6)? } else { 255 };
-            [pair(0)?, pair(2)?, pair(4)?, a]
-        }
-        _ => return None,
-    };
-    Some(Color::from_rgba8(r, g, b, a))
+    hex_digits(t.as_bytes())
 }

@@ -6,11 +6,7 @@ use shade_color::{Format, Oklab, parse};
 use shade_core::Color;
 use shade_core::testing::proptest_cases;
 
-use crate::support::{color, distance};
-
-fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
-    Color::from_rgba8(r, g, b, a)
-}
+use crate::support::{color, distance, rgba};
 
 /// How far a written value may land from the color, per format, in sRGB (alpha included).
 /// The 8-bit formats are exact on 8-bit colors; the rest round to their shown decimals.

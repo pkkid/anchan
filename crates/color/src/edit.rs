@@ -14,10 +14,15 @@ use crate::gamut::map_oklch;
 pub enum Model {
     /// Gamma-encoded sRGB.
     Rgb,
+    /// Hue, saturation and lightness.
     Hsl,
+    /// Hue, saturation and value.
     Hsv,
+    /// Naive device CMYK.
     Cmyk,
+    /// OKLab: lightness and two opponent axes.
     Oklab,
+    /// OKLCH: lightness, chroma and hue.
     Oklch,
 }
 
@@ -91,11 +96,6 @@ impl Model {
             Model::Oklab => &OKLAB,
             Model::Oklch => &OKLCH,
         }
-    }
-
-    /// The index of the hue channel, if the model has one.
-    pub fn hue_index(self) -> Option<usize> {
-        self.channels().iter().position(|c| c.wraps)
     }
 }
 
@@ -289,9 +289,6 @@ mod tests {
             .map(|m| m.channels().iter().map(|c| c.name).collect())
             .collect();
         assert_eq!(names, ["rgb", "hsl", "hsv", "cmyk", "lab", "lch"]);
-        assert_eq!(Model::Hsl.hue_index(), Some(0));
-        assert_eq!(Model::Oklch.hue_index(), Some(2));
-        assert_eq!(Model::Cmyk.hue_index(), None);
     }
 
     #[test]

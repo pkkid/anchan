@@ -76,12 +76,13 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
         return Err(ParseError::Empty);
     }
     let s = lower.as_bytes();
-    function(s)
-        .or_else(|| labelled(s))
+    let toks = tokens(s);
+    function(&toks)
+        .or_else(|| labelled(&toks))
         .or_else(|| prefixed_hex(s))
-        .or_else(|| bare_numbers(s))
+        .or_else(|| bare_numbers(&toks))
         // A failed `rgb(123456)` must not come back as hex from its own arguments.
-        .or_else(|| (!has_call(s)).then(|| bare_hex(s)).flatten())
+        .or_else(|| (!has_call(&toks)).then(|| bare_hex(s)).flatten())
         .ok_or(ParseError::NotAColor)
 }
 
@@ -357,8 +358,7 @@ fn split(kind: Kind, toks: &[Tok<'_>]) -> Option<Parsed> {
 // Strategies -----------------------------------------------------------------------------
 
 /// `name(args)` anywhere in the text. A missing `)` is fine.
-fn function(s: &[u8]) -> Option<Parsed> {
-    let toks = tokens(s);
+fn function(toks: &[Tok<'_>]) -> Option<Parsed> {
     toks.iter().enumerate().find_map(|(i, t)| {
         let Tok::Word(name) = t else { return None };
         let kind = Kind::from_name(name)?;
@@ -375,8 +375,7 @@ fn function(s: &[u8]) -> Option<Parsed> {
 }
 
 /// True when the text holds a color function name followed by `(`.
-fn has_call(s: &[u8]) -> bool {
-    let toks = tokens(s);
+fn has_call(toks: &[Tok<'_>]) -> bool {
     toks.windows(2)
         .any(|w| matches!(w, [Tok::Word(name), Tok::Open] if Kind::from_name(name).is_some()))
 }
@@ -401,9 +400,19 @@ fn label(word: &[u8]) -> Option<u8> {
     })
 }
 
+/// The label sets [`labelled`] tries, in order; the first whose labels are all present wins.
+/// In `hsb`, `b` is brightness.
+const LABEL_SETS: [(&[u8], Kind); 6] = [
+    (b"cmyk", Kind::Cmyk),
+    (b"rgb", Kind::Rgb),
+    (b"hsl", Kind::Hsl),
+    (b"hsv", Kind::Hsv),
+    (b"hsb", Kind::Hsv),
+    (b"lch", Kind::Oklch),
+];
+
 /// `label value` pairs, such as `r: 255 g: 128 b: 0`. Each label counts once.
-fn labelled(s: &[u8]) -> Option<Parsed> {
-    let toks = tokens(s);
+fn labelled(toks: &[Tok<'_>]) -> Option<Parsed> {
     let mut found: Vec<(u8, Num)> = Vec::new();
     for pair in toks.windows(2) {
         if let [Tok::Word(w), Tok::Num(n)] = pair
@@ -414,29 +423,16 @@ fn labelled(s: &[u8]) -> Option<Parsed> {
         }
     }
     let get = |l: u8| found.iter().find(|(k, _)| *k == l).map(|(_, n)| *n);
-    let has = |ls: &[u8]| ls.iter().all(|l| get(*l).is_some());
-    let alpha = get(b'a');
     let pick = |ls: &[u8]| ls.iter().map(|l| get(*l)).collect::<Option<Vec<Num>>>();
-    let (kind, ch) = if has(b"cmyk") {
-        (Kind::Cmyk, pick(b"cmyk")?)
-    } else if has(b"rgb") {
-        (Kind::Rgb, pick(b"rgb")?)
-    } else if has(b"hsl") {
-        (Kind::Hsl, pick(b"hsl")?)
-    } else if has(b"hsv") {
-        (Kind::Hsv, pick(b"hsv")?)
-    } else if has(b"hsb") {
-        (Kind::Hsv, pick(b"hsb")?)
-    } else if has(b"lch") {
-        (Kind::Oklch, pick(b"lch")?)
-    } else {
-        return None;
-    };
-    build(kind, &ch, alpha)
+    let (kind, ch) = LABEL_SETS
+        .iter()
+        .find_map(|&(labels, kind)| Some((kind, pick(labels)?)))?;
+    build(kind, &ch, get(b'a'))
 }
 
-/// The color a run of 3, 4, 6 or 8 hex digits spells.
-fn hex(digits: &[u8]) -> Option<Parsed> {
+/// The color a run of 3, 4, 6 or 8 hex digits spells (no prefix). Anything else is `None`.
+/// The palette readers and the color-name table share it.
+pub(crate) fn hex_digits(digits: &[u8]) -> Option<Color> {
     let d = |i: usize| digits.get(i).and_then(|&b| char::from(b).to_digit(16));
     let byte = |i: usize| u8::try_from(d(i)? * 16 + d(i + 1)?).ok();
     let short = |i: usize| u8::try_from(d(i)? * 17).ok();
@@ -447,8 +443,13 @@ fn hex(digits: &[u8]) -> Option<Parsed> {
         8 => [byte(0)?, byte(2)?, byte(4)?, byte(6)?],
         _ => return None,
     };
+    Some(Color::from_rgba8(r, g, b, a))
+}
+
+/// [`hex_digits`] as a parse result.
+fn hex(digits: &[u8]) -> Option<Parsed> {
     Some(Parsed {
-        color: Color::from_rgba8(r, g, b, a),
+        color: hex_digits(digits)?,
         format: Format::Hex,
     })
 }
@@ -477,10 +478,9 @@ fn prefixed_hex(s: &[u8]) -> Option<Parsed> {
 }
 
 /// A bare list of numbers: 3 or 4 is RGB, unless the first is in degrees, then HSL.
-fn bare_numbers(s: &[u8]) -> Option<Parsed> {
-    let toks = tokens(s);
+fn bare_numbers(toks: &[Tok<'_>]) -> Option<Parsed> {
     let hsl = matches!(toks.first(), Some(Tok::Num(n)) if n.unit == Unit::Deg);
-    split(if hsl { Kind::Hsl } else { Kind::Rgb }, &toks)
+    split(if hsl { Kind::Hsl } else { Kind::Rgb }, toks)
 }
 
 /// 6 or 8 hex digits standing alone anywhere, or 3 or 4 as the whole text.

@@ -15,6 +15,7 @@
 //! - [`palette`]: the palette data model and the palette file formats (`.gpl`, `.ase`, Shade
 //!   JSON, CSS, SCSS and hex lists), on bytes in and out.
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 pub mod convert;
 pub mod edit;

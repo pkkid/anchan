@@ -6,13 +6,13 @@
 //! by its name. `#` alone is not a comment marker (it starts a color), but lines starting with
 //! `//` or `;` are comments, and blank lines are skipped.
 
-use super::{MAX_COLORS, Palette, PaletteEntry, PaletteError, PaletteFormat, parse_hex};
+use super::{MAX_COLORS, Palette, PaletteEntry, PaletteError, PaletteFormat, parse_hex, strip_bom};
 use crate::format::Format;
 
 const FORMAT: PaletteFormat = PaletteFormat::Hex;
 
 pub(super) fn read(bytes: &[u8]) -> Result<Palette, PaletteError> {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let bytes = strip_bom(bytes);
     let text = String::from_utf8_lossy(bytes);
     let mut palette = Palette::default();
     for (i, line) in text.lines().enumerate() {

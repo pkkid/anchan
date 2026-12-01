@@ -37,6 +37,11 @@ pub fn wrap_hue(h: f64) -> f64 {
     if h >= 360.0 { 0.0 } else { h + 0.0 }
 }
 
+/// A hue wrapped into `0.0..360.0`; an infinite hue has no angle and reads as `0`.
+fn finite_hue(h: f64) -> f64 {
+    if h.is_finite() { wrap_hue(h) } else { 0.0 }
+}
+
 /// Fails on NaN so a model value never turns silently into a clamped channel.
 fn check(values: &[f64]) -> Result<(), ValueError> {
     if values.iter().any(|v| v.is_nan()) {
@@ -86,8 +91,11 @@ pub fn linear_to_srgb(v: f64) -> f64 {
 /// Linear-light sRGB. Values outside `0.0..=1.0` are out of the sRGB gamut.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LinearRgb {
+    /// Red, linear light.
     pub r: f64,
+    /// Green, linear light.
     pub g: f64,
+    /// Blue, linear light.
     pub b: f64,
 }
 
@@ -148,8 +156,11 @@ fn hue_max_min(c: Color) -> (f64, f64, f64) {
 /// Hue, saturation and lightness.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hsl {
+    /// Hue in degrees, `0.0..360.0`.
     pub h: f64,
+    /// Saturation, `0.0..=1.0`.
     pub s: f64,
+    /// Lightness, `0.0..=1.0`.
     pub l: f64,
 }
 
@@ -172,11 +183,7 @@ impl Hsl {
     /// Converts to sRGB. Hue wraps; saturation and lightness clamp to `0.0..=1.0`.
     pub fn to_color(self, alpha: f64) -> Result<Color, ValueError> {
         check(&[self.h, self.s, self.l])?;
-        let h = if self.h.is_finite() {
-            wrap_hue(self.h)
-        } else {
-            0.0
-        };
+        let h = finite_hue(self.h);
         let s = self.s.clamp(0.0, 1.0);
         let l = self.l.clamp(0.0, 1.0);
         let a = s * l.min(1.0 - l);
@@ -191,8 +198,11 @@ impl Hsl {
 /// Hue, saturation and value (also called HSB).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hsv {
+    /// Hue in degrees, `0.0..360.0`.
     pub h: f64,
+    /// Saturation, `0.0..=1.0`.
     pub s: f64,
+    /// Value (brightness), `0.0..=1.0`.
     pub v: f64,
 }
 
@@ -208,11 +218,7 @@ impl Hsv {
     /// Converts to sRGB. Hue wraps; saturation and value clamp to `0.0..=1.0`.
     pub fn to_color(self, alpha: f64) -> Result<Color, ValueError> {
         check(&[self.h, self.s, self.v])?;
-        let h = if self.h.is_finite() {
-            wrap_hue(self.h)
-        } else {
-            0.0
-        };
+        let h = finite_hue(self.h);
         let s = self.s.clamp(0.0, 1.0);
         let v = self.v.clamp(0.0, 1.0);
         let f = |n: f64| {
@@ -230,9 +236,13 @@ impl Hsv {
 /// Naive device CMYK: the plain formula, no ICC profile or ink limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cmyk {
+    /// Cyan, `0.0..=1.0`.
     pub c: f64,
+    /// Magenta, `0.0..=1.0`.
     pub m: f64,
+    /// Yellow, `0.0..=1.0`.
     pub y: f64,
+    /// Black (key), `0.0..=1.0`.
     pub k: f64,
 }
 
@@ -323,8 +333,11 @@ fn apply(m: &Mat3, v: [f64; 3]) -> [f64; 3] {
 /// OKLab, a perceptual model: `l` is lightness, `a` green to red, `b` blue to yellow.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Oklab {
+    /// Lightness, `0.0..=1.0`.
     pub l: f64,
+    /// Green (negative) to red (positive).
     pub a: f64,
+    /// Blue (negative) to yellow (positive).
     pub b: f64,
 }
 
@@ -360,8 +373,11 @@ impl Oklab {
 /// OKLCH, the polar form of OKLab: lightness, chroma and hue in degrees.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Oklch {
+    /// Lightness, `0.0..=1.0`.
     pub l: f64,
+    /// Chroma, from `0.0`.
     pub c: f64,
+    /// Hue in degrees, `0.0..360.0`.
     pub h: f64,
 }
 
@@ -455,57 +471,34 @@ mod tests {
     #[test]
     fn nan_fails_and_infinity_clamps() {
         let nan = f64::NAN;
-        assert!(
-            Hsl {
-                h: nan,
-                s: 0.5,
-                l: 0.5
-            }
-            .to_color(1.0)
-            .is_err()
-        );
-        assert!(
+        let hsl = |h, s, l| Hsl { h, s, l };
+        let results = [
+            hsl(nan, 0.5, 0.5).to_color(1.0),
             Hsv {
                 h: 0.0,
                 s: nan,
-                v: 0.5
+                v: 0.5,
             }
-            .to_color(1.0)
-            .is_err()
-        );
-        assert!(
+            .to_color(1.0),
             Cmyk {
                 c: 0.0,
                 m: 0.0,
                 y: 0.0,
-                k: nan
+                k: nan,
             }
-            .to_color(1.0)
-            .is_err()
-        );
-        assert!(
+            .to_color(1.0),
             Oklch {
                 l: 0.5,
                 c: 0.1,
-                h: nan
+                h: nan,
             }
-            .to_color(1.0)
-            .is_err()
-        );
-        assert!(
-            Hsl {
-                h: 0.0,
-                s: 0.5,
-                l: 0.5
-            }
-            .to_color(nan)
-            .is_err()
-        );
-        let white = Hsl {
-            h: f64::INFINITY,
-            s: f64::INFINITY,
-            l: f64::INFINITY,
-        };
-        assert_eq!(white.to_color(1.0), Ok(Color::WHITE));
+            .to_color(1.0),
+            hsl(0.0, 0.5, 0.5).to_color(nan),
+        ];
+        for (i, result) in results.into_iter().enumerate() {
+            assert_eq!(result, Err(ValueError::NotFinite), "case {i}");
+        }
+        let inf = f64::INFINITY;
+        assert_eq!(hsl(inf, inf, inf).to_color(1.0), Ok(Color::WHITE));
     }
 }

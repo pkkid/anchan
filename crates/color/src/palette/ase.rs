@@ -159,16 +159,9 @@ fn color(r: &mut Reader<'_>) -> Result<Color, PaletteError> {
             Color::rgb(red, g, b).ok()
         }
         b"CMYK" => {
+            // Cmyk::to_color clamps every channel itself.
             let (c, m, y, k) = (r.f32()?, r.f32()?, r.f32()?, r.f32()?);
-            let clamp = |v: f64| v.clamp(0.0, 1.0);
-            Cmyk {
-                c: clamp(c),
-                m: clamp(m),
-                y: clamp(y),
-                k: clamp(k),
-            }
-            .to_color(1.0)
-            .ok()
+            Cmyk { c, m, y, k }.to_color(1.0).ok()
         }
         b"LAB " => {
             let (l, a, b) = (r.f32()?, r.f32()?, r.f32()?);

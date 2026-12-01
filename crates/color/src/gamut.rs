@@ -7,7 +7,7 @@
 
 use shade_core::{Color, ValueError};
 
-use crate::convert::{Oklab, Oklch};
+use crate::convert::{LinearRgb, Oklab, Oklch};
 
 /// How far outside `0.0..=1.0` a linear channel may sit and still count as in gamut. It only
 /// absorbs rounding, so a color converted from sRGB always reads as in gamut.
@@ -75,7 +75,7 @@ impl Ray {
         [lin.r, lin.g, lin.b]
     }
 
-    fn at(&self, c: f64) -> crate::convert::LinearRgb {
+    fn at(&self, c: f64) -> LinearRgb {
         Oklab::from(Oklch { c, ..self.0 }).to_linear()
     }
 
@@ -134,17 +134,13 @@ impl Ray {
 mod tests {
     use super::*;
 
+    fn lch(l: f64, c: f64, h: f64) -> Oklch {
+        Oklch { l, c, h }
+    }
+
     #[test]
     fn edges_of_lightness() {
-        let white = map_oklch(
-            Oklch {
-                l: 1.0,
-                c: 0.0,
-                h: 0.0,
-            },
-            1.0,
-        )
-        .unwrap();
+        let white = map_oklch(lch(1.0, 0.0, 0.0), 1.0).unwrap();
         assert_eq!(
             white,
             Mapped {
@@ -152,60 +148,25 @@ mod tests {
                 in_gamut: true
             }
         );
-        let over = map_oklch(
-            Oklch {
-                l: 1.5,
-                c: 0.0,
-                h: 0.0,
-            },
-            0.5,
-        )
-        .unwrap();
+        let over = map_oklch(lch(1.5, 0.0, 0.0), 0.5).unwrap();
         assert_eq!(over.color, Color::new(1.0, 1.0, 1.0, 0.5).unwrap());
         assert!(!over.in_gamut);
-        let black = map_oklch(
-            Oklch {
-                l: -1.0,
-                c: 0.2,
-                h: 30.0,
-            },
-            1.0,
-        )
-        .unwrap();
+        let black = map_oklch(lch(-1.0, 0.2, 30.0), 1.0).unwrap();
         assert_eq!(black.color, Color::BLACK);
         assert!(!black.in_gamut);
     }
 
     #[test]
     fn bad_values_fail() {
-        for lch in [
-            Oklch {
-                l: f64::NAN,
-                c: 0.1,
-                h: 0.0,
-            },
-            Oklch {
-                l: 0.5,
-                c: f64::NAN,
-                h: 0.0,
-            },
-            Oklch {
-                l: 0.5,
-                c: 0.1,
-                h: f64::INFINITY,
-            },
+        let nan = f64::NAN;
+        for bad in [
+            lch(nan, 0.1, 0.0),
+            lch(0.5, nan, 0.0),
+            lch(0.5, 0.1, f64::INFINITY),
         ] {
-            assert_eq!(map_oklch(lch, 1.0), Err(ValueError::NotFinite));
+            assert_eq!(map_oklch(bad, 1.0), Err(ValueError::NotFinite));
         }
-        let wild = map_oklch(
-            Oklch {
-                l: 0.5,
-                c: f64::INFINITY,
-                h: 90.0,
-            },
-            1.0,
-        )
-        .unwrap();
+        let wild = map_oklch(lch(0.5, f64::INFINITY, 90.0), 1.0).unwrap();
         assert!(!wild.in_gamut);
     }
 }

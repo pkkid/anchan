@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use shade_core::Color;
 
 use crate::convert::Oklab;
+use crate::parse::hex_digits;
 
 /// The embedded list: a `name,hex` header, then one `Name,#rrggbb` row per color.
 const DATA: &str = include_str!("../data/color-names.csv");
@@ -93,14 +94,13 @@ fn parse(data: &'static str) -> Vec<ColorName> {
         .collect()
 }
 
-/// Reads exactly `#rrggbb`. The general parser lives elsewhere; this one only reads the list.
+/// Reads exactly `#rrggbb`, the only form the list uses.
 fn parse_hex(hex: &str) -> Option<Color> {
     let digits = hex.strip_prefix('#')?;
-    if digits.len() != 6 || !digits.is_ascii() {
+    if digits.len() != 6 {
         return None;
     }
-    let byte = |i: usize| u8::from_str_radix(digits.get(i..i + 2)?, 16).ok();
-    Some(Color::from_rgba8(byte(0)?, byte(2)?, byte(4)?, 255))
+    hex_digits(digits.as_bytes())
 }
 
 #[cfg(test)]

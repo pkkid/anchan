@@ -22,6 +22,11 @@ pub fn color() -> impl Strategy<Value = Color> {
         .prop_map(|(r, g, b, a)| Color::new(r, g, b, a).unwrap_or(Color::BLACK))
 }
 
+/// A color from 8-bit channels.
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
+    Color::from_rgba8(r, g, b, a)
+}
+
 /// Any model.
 pub fn model() -> impl Strategy<Value = Model> {
     prop::sample::select(Model::ALL.to_vec())
