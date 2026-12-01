@@ -9,7 +9,7 @@ use shade_render::hide::{Hide, Mode, Outline};
 use shade_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
 
-use crate::support::assert_fingerprint;
+use crate::support::{assert_fingerprint, render_error};
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect::new(x, y, w, h).unwrap()
@@ -63,13 +63,6 @@ fn text_shot(w: u32, h: u32) -> RgbaImage {
     RgbaImage::new(w, h, px).unwrap()
 }
 
-fn plain() -> Frame<'static> {
-    Frame {
-        background: Background::None,
-        ..Frame::default()
-    }
-}
-
 struct Opts<'a> {
     frame: Frame<'a>,
     crop: Option<PixelRect>,
@@ -81,7 +74,7 @@ struct Opts<'a> {
 impl Default for Opts<'_> {
     fn default() -> Self {
         Opts {
-            frame: plain(),
+            frame: Frame::default(),
             crop: None,
             rotation: 0,
             export_crop: None,
@@ -321,7 +314,6 @@ fn exact_1x_bytes_never_come_back_from_under_a_redact() {
     // redact gives where a rounded frame corner leaves it with coverage a. Whichever a the
     // corner pixels get, the 1x export must not bring back the original (1, 1, 1) bytes.
     let frame = Frame {
-        background: Background::None,
         radius: 9.0,
         ..Frame::default()
     };
@@ -600,11 +592,7 @@ fn a_bad_strength_is_refused() {
     for s in [-1.0, 100.5, f64::NAN] {
         for mode in [Mode::Blur, Mode::Pixelate] {
             let items = [hide(mode, rect(0.0, 0.0, 10.0, 10.0), Outline::Rect, s)];
-            let o = Opts::default();
-            let err = Renderer::new()
-                .render(&scene(&shot, &items, &o), 1.0)
-                .unwrap_err();
-            assert_eq!(err.code, ErrorCode::BadParams);
+            assert_eq!(render_error(&shot, &items), ErrorCode::BadParams);
         }
         // Redact ignores strength.
         let items = [hide(
@@ -613,12 +601,7 @@ fn a_bad_strength_is_refused() {
             Outline::Rect,
             s,
         )];
-        let o = Opts::default();
-        assert!(
-            Renderer::new()
-                .render(&scene(&shot, &items, &o), 1.0)
-                .is_ok()
-        );
+        render(&shot, &items, &Opts::default());
     }
 }
 
@@ -627,7 +610,6 @@ fn a_hide_keeps_the_frame_s_rounded_corners() {
     let shot = text_shot(60, 60);
     let o = Opts {
         frame: Frame {
-            background: Background::None,
             radius: 12.0,
             ..Frame::default()
         },

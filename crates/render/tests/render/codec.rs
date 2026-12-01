@@ -3,9 +3,11 @@
 use std::io::Cursor;
 
 use shade_core::{Color, ErrorCode, RgbaImage};
+use shade_render::Renderer;
 use shade_render::codec::{self, Format, MAX_WEBP_SIDE};
 use shade_render::frame::{Background, Frame};
-use shade_render::{Renderer, Scene};
+
+use crate::support::scene;
 
 /// 40 x 24 with a translucent strip, so alpha handling shows.
 fn shot() -> RgbaImage {
@@ -27,15 +29,9 @@ fn render(scale: f64) -> RgbaImage {
         padding: 10.0,
         ..Frame::default()
     };
-    let scene = Scene {
-        source: &source,
-        crop: None,
-        rotation: 0,
-        frame: &frame,
-        export_crop: None,
-        items: &[],
-    };
-    Renderer::new().render(&scene, scale).unwrap()
+    Renderer::new()
+        .render(&scene(&source, &frame, &[]), scale)
+        .unwrap()
 }
 
 fn decode_jpeg(bytes: &[u8]) -> (u32, u32, Vec<u8>) {

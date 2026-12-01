@@ -9,6 +9,8 @@ use shade_render::hide::{Hide, Mode, Outline};
 use shade_render::shapes::Shape;
 use shade_render::{Item, Pixmap, Renderer, Scene};
 
+use crate::support::scene;
+
 /// A 40 x 30 source whose left half is translucent.
 fn source() -> RgbaImage {
     let mut px = Vec::new();
@@ -43,6 +45,14 @@ fn hide(mode: Mode, x: f64) -> Item {
     })
 }
 
+/// `items` over `source` in `frame`, turned a quarter.
+fn turned<'a>(source: &'a RgbaImage, frame: &'a Frame<'a>, items: &'a [Item]) -> Scene<'a> {
+    Scene {
+        rotation: 1,
+        ..scene(source, frame, items)
+    }
+}
+
 #[test]
 fn a_reused_base_renders_the_same_pixels_as_a_whole_render() {
     let source = source();
@@ -61,29 +71,11 @@ fn a_reused_base_renders_the_same_pixels_as_a_whole_render() {
     for scale in [1.0, 0.5, 2.25] {
         // One base, drawn with the first set of annotations, for every edit after it.
         let first = [redact.clone(), hide(Mode::Blur, 18.0), pen(0.0)];
-        let base = Renderer::base(
-            &Scene {
-                source: &source,
-                crop: None,
-                rotation: 1,
-                frame: &frame,
-                export_crop: None,
-                items: &first,
-            },
-            scale,
-        )
-        .unwrap();
+        let base = Renderer::base(&turned(&source, &frame, &first), scale).unwrap();
         // Kept across every edit below, as the stage's preview keeps it.
         let mut kept = Renderer::new();
-        let mut scene = |items: &[Item]| -> (Pixmap, Pixmap, Pixmap, Pixmap) {
-            let scene = Scene {
-                source: &source,
-                crop: None,
-                rotation: 1,
-                frame: &frame,
-                export_crop: None,
-                items,
-            };
+        let mut render = |items: &[Item]| -> (Pixmap, Pixmap, Pixmap, Pixmap) {
+            let scene = turned(&source, &frame, items);
             let whole = Renderer::new().render_pixmap(&scene, scale).unwrap();
             let mut fresh = Pixmap::new(1, 1).unwrap();
             let mut r = Renderer::new();
@@ -104,7 +96,7 @@ fn a_reused_base_renders_the_same_pixels_as_a_whole_render() {
                 items.push(hide(Mode::Pixelate, 2.0));
                 items.push(hide(Mode::Blur, 26.0));
             }
-            let (whole, fresh, reused, patched) = scene(&items);
+            let (whole, fresh, reused, patched) = render(&items);
             assert!(whole.data() == fresh.data(), "fresh at {scale} {dx}");
             assert!(whole.data() == reused.data(), "reused at {scale} {dx}");
             assert!(

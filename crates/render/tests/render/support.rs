@@ -1,4 +1,4 @@
-//! The fingerprint harness every render test uses.
+//! The fingerprint harness every render test uses, and the fixtures they share.
 //!
 //! A fingerprint is a PNG baseline in `tests/render/fingerprints/<name>.png`.
 //! [`assert_fingerprint`] compares a rendered pixmap with it:
@@ -17,7 +17,58 @@
 
 use std::path::{Path, PathBuf};
 
+use shade_core::{Color, ErrorCode, Point, RgbaImage};
+use shade_render::frame::Frame;
+use shade_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
+
+pub fn pt(x: f64, y: f64) -> Point {
+    Point::new(x, y).unwrap()
+}
+
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
+    Color::from_rgba8(r, g, b, a)
+}
+
+/// The annotation red the shape and text tests draw in.
+pub fn red() -> Color {
+    rgba(230, 40, 50, 255)
+}
+
+/// The premultiplied pixel at `(x, y)`.
+pub fn px(p: &Pixmap, x: u32, y: u32) -> [u8; 4] {
+    let c = p.pixel(x, y).unwrap();
+    [c.red(), c.green(), c.blue(), c.alpha()]
+}
+
+/// `items` over `source` in `frame`, with no crop, rotation or export crop.
+pub fn scene<'a>(source: &'a RgbaImage, frame: &'a Frame<'a>, items: &'a [Item]) -> Scene<'a> {
+    Scene {
+        source,
+        crop: None,
+        rotation: 0,
+        frame,
+        export_crop: None,
+        items,
+    }
+}
+
+/// `items` over `source` with no frame, at `scale`.
+pub fn render_items(source: &RgbaImage, items: &[Item], scale: f64) -> Pixmap {
+    let frame = Frame::default();
+    Renderer::new()
+        .render_pixmap(&scene(source, &frame, items), scale)
+        .unwrap()
+}
+
+/// The error code of a frameless 1x render of `items` that must fail.
+pub fn render_error(source: &RgbaImage, items: &[Item]) -> ErrorCode {
+    let frame = Frame::default();
+    Renderer::new()
+        .render_pixmap(&scene(source, &frame, items), 1.0)
+        .unwrap_err()
+        .code
+}
 
 /// Set to `1` to rewrite fingerprints instead of comparing against them.
 pub const UPDATE_ENV: &str = "SHADE_UPDATE_FINGERPRINTS";

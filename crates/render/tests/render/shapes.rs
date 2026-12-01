@@ -2,25 +2,14 @@
 //! shared arrow path, and invalid widths.
 
 use shade_core::arrow::Route;
+use shade_core::geometry::PixelRect;
 use shade_core::{Color, ErrorCode, Point, Rect, RgbaImage};
-use shade_render::frame::{Background, Frame};
+use shade_render::frame::Frame;
 use shade_render::shapes::{Dash, Heads, LineStyle, Shape, ShapeStyle};
 use shade_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
 
-use crate::support::assert_fingerprint;
-
-fn pt(x: f64, y: f64) -> Point {
-    Point::new(x, y).unwrap()
-}
-
-fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
-    Color::from_rgba8(r, g, b, a)
-}
-
-fn red() -> Color {
-    rgba(230, 40, 50, 255)
-}
+use crate::support::{assert_fingerprint, pt, px, red, render_error, render_items, rgba, scene};
 
 /// A `w` by `h` light grey screenshot with a dark band through the middle, so translucency,
 /// outlines and shadows show against both.
@@ -40,20 +29,8 @@ fn shot(w: u32, h: u32) -> RgbaImage {
 }
 
 fn render_at(source: &RgbaImage, shapes: Vec<Shape>, scale: f64) -> Pixmap {
-    let frame = Frame {
-        background: Background::None,
-        ..Frame::default()
-    };
     let items: Vec<Item> = shapes.into_iter().map(Item::Shape).collect();
-    let scene = Scene {
-        source,
-        crop: None,
-        rotation: 0,
-        frame: &frame,
-        export_crop: None,
-        items: &items,
-    };
-    Renderer::new().render_pixmap(&scene, scale).unwrap()
+    render_items(source, &items, scale)
 }
 
 fn render(w: u32, h: u32, shapes: Vec<Shape>) -> Pixmap {
@@ -80,11 +57,6 @@ fn wave(x0: f64, y0: f64) -> Vec<Point> {
             )
         })
         .collect()
-}
-
-fn px(p: &Pixmap, x: u32, y: u32) -> [u8; 4] {
-    let c = p.pixel(x, y).unwrap();
-    [c.red(), c.green(), c.blue(), c.alpha()]
 }
 
 #[test]
@@ -353,29 +325,18 @@ fn the_arrow_follows_the_shared_path() {
 #[test]
 fn a_bad_width_is_refused() {
     let source = shot(40, 40);
-    let frame = Frame::default();
     for width in [-1.0, f64::NAN, f64::INFINITY] {
         let items = [Item::Shape(Shape::Pen {
             points: vec![pt(1.0, 1.0), pt(5.0, 5.0)],
             color: red(),
             width,
         })];
-        let scene = Scene {
-            source: &source,
-            crop: None,
-            rotation: 0,
-            frame: &frame,
-            export_crop: None,
-            items: &items,
-        };
-        let err = Renderer::new().render_pixmap(&scene, 1.0).unwrap_err();
-        assert_eq!(err.code, ErrorCode::BadParams);
+        assert_eq!(render_error(&source, &items), ErrorCode::BadParams);
     }
 }
 
 #[test]
 fn a_shadow_outside_an_export_crop_still_casts_into_it() {
-    use shade_core::geometry::PixelRect;
     let source = shot(120, 80);
     let frame = Frame::default();
     let items = [Item::Shape(Shape::Line {
@@ -387,12 +348,8 @@ fn a_shadow_outside_an_export_crop_still_casts_into_it() {
         },
     })];
     let scene = |export_crop| Scene {
-        source: &source,
-        crop: None,
-        rotation: 0,
-        frame: &frame,
         export_crop,
-        items: &items,
+        ..scene(&source, &frame, &items)
     };
     let full = Renderer::new().render_pixmap(&scene(None), 1.0).unwrap();
     // The crop starts just below the stroke, where only its shadow reaches.

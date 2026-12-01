@@ -7,7 +7,7 @@ use shade_render::frame::{Background, Border, Frame, Gradient, GradientKind, Sha
 use shade_render::{Renderer, Scene};
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
-use crate::support::assert_fingerprint;
+use crate::support::{assert_fingerprint, scene};
 
 fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::from_rgba8(r, g, b, 255)
@@ -68,17 +68,6 @@ fn checker() -> RgbaImage {
         }
     }
     RgbaImage::new(8, 8, px).unwrap()
-}
-
-fn scene<'a>(source: &'a RgbaImage, frame: &'a Frame<'a>) -> Scene<'a> {
-    Scene {
-        source,
-        crop: None,
-        rotation: 0,
-        frame,
-        export_crop: None,
-        items: &[],
-    }
 }
 
 fn render(s: &Scene<'_>, scale: f64) -> Pixmap {
@@ -142,7 +131,9 @@ fn pixel(p: &Pixmap, x: u32, y: u32) -> [u8; 4] {
 fn no_frame_at_1x_copies_the_source_exactly() {
     let src = shot();
     let frame = Frame::default();
-    let out = Renderer::new().render(&scene(&src, &frame), 1.0).unwrap();
+    let out = Renderer::new()
+        .render(&scene(&src, &frame, &[]), 1.0)
+        .unwrap();
     assert_eq!(out, src);
 }
 
@@ -157,7 +148,7 @@ fn translucent_pixels_keep_their_exact_bytes_at_1x() {
     let src = RgbaImage::new(16, 16, px).unwrap();
     let frame = Frame::default();
     let mut r = Renderer::new();
-    assert_eq!(r.render(&scene(&src, &frame), 1.0).unwrap(), src);
+    assert_eq!(r.render(&scene(&src, &frame, &[]), 1.0).unwrap(), src);
     let crop = PixelRect {
         x: 2,
         y: 3,
@@ -168,7 +159,7 @@ fn translucent_pixels_keep_their_exact_bytes_at_1x() {
     let s = Scene {
         crop: Some(crop),
         rotation: 2,
-        ..scene(&src, &frame)
+        ..scene(&src, &frame, &[])
     };
     let out = r.render(&s, 1.0).unwrap();
     for y in 0..5 {
@@ -193,7 +184,7 @@ fn crop_and_rotation_map_every_pixel() {
         let s = Scene {
             crop: Some(crop),
             rotation: turns,
-            ..scene(&src, &frame)
+            ..scene(&src, &frame, &[])
         };
         let out = render(&s, 1.0);
         let (w, h) = if turns % 2 == 1 { (11, 20) } else { (20, 11) };
@@ -225,7 +216,7 @@ fn preview_and_export_share_one_layout() {
         },
         ..solid(rgb(200, 210, 230))
     };
-    let s = scene(&src, &frame);
+    let s = scene(&src, &frame, &[]);
     let full = render(&s, 1.0);
     // Padding is 25% of 32 = 8 on each side.
     assert_eq!((full.width(), full.height()), (64, 48));
@@ -247,7 +238,7 @@ fn preview_and_export_share_one_layout() {
 fn export_crop_cuts_the_framed_image() {
     let src = shot();
     let frame = solid(rgb(20, 20, 20));
-    let full = render(&scene(&src, &frame), 1.0);
+    let full = render(&scene(&src, &frame, &[]), 1.0);
     let rect = PixelRect {
         x: 5,
         y: 6,
@@ -256,7 +247,7 @@ fn export_crop_cuts_the_framed_image() {
     };
     let s = Scene {
         export_crop: Some(rect),
-        ..scene(&src, &frame)
+        ..scene(&src, &frame, &[])
     };
     let part = render(&s, 1.0);
     assert_eq!((part.width(), part.height()), (30, 20));
@@ -272,7 +263,7 @@ fn export_crop_cuts_the_framed_image() {
             width: 10,
             height: 10,
         }),
-        ..scene(&src, &frame)
+        ..scene(&src, &frame, &[])
     };
     let err = Renderer::new().render(&outside, 1.0).unwrap_err();
     assert_eq!(err.code, ErrorCode::BadParams);
@@ -289,7 +280,7 @@ fn export_crop_keeps_shadow_from_outside_it() {
         },
         ..solid(rgb(240, 240, 244))
     };
-    let full = render(&scene(&src, &frame), 1.0);
+    let full = render(&scene(&src, &frame, &[]), 1.0);
     // A strip of the bottom margin, wholly in the shadow, cut off from the shot above it.
     let rect = PixelRect {
         x: 10,
@@ -299,7 +290,7 @@ fn export_crop_keeps_shadow_from_outside_it() {
     };
     let s = Scene {
         export_crop: Some(rect),
-        ..scene(&src, &frame)
+        ..scene(&src, &frame, &[])
     };
     let part = render(&s, 1.0);
     for y in 0..5 {
@@ -396,7 +387,7 @@ fn huge_sizes_are_refused_before_allocating() {
     ];
     let mut r = Renderer::new();
     for (img, frame, scale) in &cases {
-        let err = r.render(&scene(img, frame), *scale).unwrap_err();
+        let err = r.render(&scene(img, frame, &[]), *scale).unwrap_err();
         assert_eq!(err.code, ErrorCode::BadParams, "{frame:?} at {scale}");
     }
     // The largest padding doc allows (100%) still renders.
@@ -404,14 +395,14 @@ fn huge_sizes_are_refused_before_allocating() {
         padding: 100.0,
         ..Frame::default()
     };
-    let out = render(&scene(&src, &max_pad), 1.0);
+    let out = render(&scene(&src, &max_pad, &[]), 1.0);
     assert_eq!((out.width(), out.height()), (48 + 64, 32 + 64));
     // Layout alone never allocates the canvas, so a too-big frame fails there too.
     let huge = Frame {
         padding: 1e7,
         ..Frame::default()
     };
-    assert!(Renderer::layout(&scene(&src, &huge)).is_err());
+    assert!(Renderer::layout(&scene(&src, &huge, &[])).is_err());
 }
 
 #[test]
@@ -440,7 +431,7 @@ fn bad_crops_are_refused() {
     ] {
         let s = Scene {
             crop: Some(crop),
-            ..scene(&src, &frame)
+            ..scene(&src, &frame, &[])
         };
         let err = Renderer::new().render(&s, 1.0).unwrap_err();
         assert_eq!(err.code, ErrorCode::BadParams, "{crop:?}");
@@ -454,7 +445,7 @@ fn balance_evens_the_margins() {
         balance: true,
         ..Frame::default()
     };
-    let l = Renderer::layout(&scene(&src, &frame)).unwrap();
+    let l = Renderer::layout(&scene(&src, &frame, &[])).unwrap();
     // Margins 2 / 4 / 26 / 18 all grow to 26.
     assert_eq!(
         (
@@ -466,7 +457,7 @@ fn balance_evens_the_margins() {
         (24, 22, 0, 8)
     );
     assert_eq!(l.canvas, (48 + 24, 32 + 30));
-    let out = render(&scene(&src, &frame), 1.0);
+    let out = render(&scene(&src, &frame, &[]), 1.0);
     // The block now sits 26 px from every edge.
     let dark = |x, y| pixel(&out, x, y) == [40, 60, 90, 255];
     let w = out.width();
@@ -476,7 +467,7 @@ fn balance_evens_the_margins() {
     // A flat image has nothing to balance.
     let flat = RgbaImage::filled(10, 10, Color::WHITE).unwrap();
     assert_eq!(
-        Renderer::layout(&scene(&flat, &frame)).unwrap().canvas,
+        Renderer::layout(&scene(&flat, &frame, &[])).unwrap().canvas,
         (10, 10)
     );
 }
@@ -510,16 +501,16 @@ fn solid_none_and_image_backgrounds_match_their_fingerprint() {
     };
     let rotated = Scene {
         rotation: 1,
-        ..scene(&src, &rounded)
+        ..scene(&src, &rounded, &[])
     };
     let cells = vec![
-        render(&scene(&src, &none), 1.0),
-        render(&scene(&src, &solid(sky)), 1.0),
-        render(&scene(&src, &rounded), 1.0),
+        render(&scene(&src, &none, &[]), 1.0),
+        render(&scene(&src, &solid(sky), &[]), 1.0),
+        render(&scene(&src, &rounded, &[]), 1.0),
         render(&rotated, 1.0),
-        render(&scene(&src, &translucent), 1.0),
-        render(&scene(&src, &image), 1.0),
-        render(&scene(&uneven_src, &balanced), 1.0),
+        render(&scene(&src, &translucent, &[]), 1.0),
+        render(&scene(&src, &image, &[]), 1.0),
+        render(&scene(&uneven_src, &balanced, &[]), 1.0),
     ];
     assert_fingerprint("frame-solid", &sheet(&cells));
 }
@@ -558,7 +549,7 @@ fn gradient_backgrounds_match_their_fingerprint() {
     ];
     let cells: Vec<Pixmap> = frames
         .iter()
-        .map(|f| render(&scene(&src, f), 1.0))
+        .map(|f| render(&scene(&src, f, &[]), 1.0))
         .collect();
     assert_fingerprint("frame-gradient", &sheet(&cells));
 }
@@ -613,10 +604,10 @@ fn shadow_and_border_match_their_fingerprint() {
     ];
     let mut cells: Vec<Pixmap> = frames
         .iter()
-        .map(|f| render(&scene(&src, f), 1.0))
+        .map(|f| render(&scene(&src, f, &[]), 1.0))
         .collect();
     // The same frame at 2x: shadow, radius and border scale with the image.
-    cells.push(render(&scene(&src, &frames[3]), 2.0));
+    cells.push(render(&scene(&src, &frames[3], &[]), 2.0));
     assert_fingerprint("frame-shadow-border", &sheet(&cells));
 }
 
@@ -635,7 +626,7 @@ fn aspect_presets_match_their_fingerprint() {
         .iter()
         .map(|&a| {
             let f = with(a);
-            let out = render(&scene(&src, &f), 1.0);
+            let out = render(&scene(&src, &f, &[]), 1.0);
             let (w, h) = (f64::from(out.width()), f64::from(out.height()));
             let want = f64::from(a.0) / f64::from(a.1);
             // Within one pixel of the ratio, and never smaller than the padded shot.
@@ -648,6 +639,6 @@ fn aspect_presets_match_their_fingerprint() {
         balance: true,
         ..with((16, 9))
     };
-    cells.push(render(&scene(&uneven_src, &balanced), 1.0));
+    cells.push(render(&scene(&uneven_src, &balanced, &[]), 1.0));
     assert_fingerprint("frame-aspect", &sheet(&cells));
 }

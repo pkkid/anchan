@@ -1,26 +1,15 @@
 //! Text annotations and number badges: fingerprints for each background and for badges before
 //! and after one is removed, plus scaling, rotation, opacity and invalid sizes.
 
-use shade_core::{Color, ErrorCode, Point, RgbaImage};
+use shade_core::geometry::PixelRect;
+use shade_core::{Color, ErrorCode, RgbaImage};
 use shade_render::annot_text::{Text, TextBackground};
-use shade_render::frame::{Background, Frame};
+use shade_render::frame::Frame;
 use shade_render::text::{Align, Family, TextStyle};
 use shade_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
 
-use crate::support::assert_fingerprint;
-
-fn pt(x: f64, y: f64) -> Point {
-    Point::new(x, y).unwrap()
-}
-
-fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
-    Color::from_rgba8(r, g, b, a)
-}
-
-fn red() -> Color {
-    rgba(230, 40, 50, 255)
-}
+use crate::support::{assert_fingerprint, pt, px, red, render_error, render_items, rgba, scene};
 
 /// A light grey screenshot with a dark band through the middle, so backgrounds and outlines
 /// show against both.
@@ -39,22 +28,6 @@ fn shot(w: u32, h: u32) -> RgbaImage {
         }
     }
     RgbaImage::new(w, h, px).unwrap()
-}
-
-fn render_with(source: &RgbaImage, items: &[Item], scale: f64, rotation: u8) -> Pixmap {
-    let frame = Frame {
-        background: Background::None,
-        ..Frame::default()
-    };
-    let scene = Scene {
-        source,
-        crop: None,
-        rotation,
-        frame: &frame,
-        export_crop: None,
-        items,
-    };
-    Renderer::new().render_pixmap(&scene, scale).unwrap()
 }
 
 fn style(size: f32) -> TextStyle {
@@ -91,11 +64,6 @@ fn badges(centers: &[(f64, f64)]) -> Vec<Item> {
             })
         })
         .collect()
-}
-
-fn px(p: &Pixmap, x: u32, y: u32) -> [u8; 4] {
-    let c = p.pixel(x, y).unwrap();
-    [c.red(), c.green(), c.blue(), c.alpha()]
 }
 
 /// Pixels of `p` within `(x0, y0)..(x1, y1)` whose color is close to `c`.
@@ -187,7 +155,7 @@ fn each_background_matches_its_fingerprint() {
             TextBackground::None,
         ),
     ];
-    let p = render_with(&shot(320, 290), &items, 1.0, 0);
+    let p = render_items(&shot(320, 290), &items, 1.0);
     assert_fingerprint("text-backgrounds", &p);
     // The pill's padding is white, left of the text box; bare text has none.
     assert_eq!(px(&p, 18, 62), [255, 255, 255, 255]);
@@ -218,7 +186,7 @@ fn badges_renumber_when_one_is_removed() {
             text_color: Color::WHITE,
         }));
     }
-    let p = render_with(&shot(310, 110), &items, 1.0, 0);
+    let p = render_items(&shot(310, 110), &items, 1.0);
     assert_fingerprint("number-badges", &p);
     // The badge fill is solid at its center ring, and the digits are white inside it.
     assert_eq!(px(&p, 30, 30 - 14), [230, 40, 50, 255]);
@@ -238,13 +206,13 @@ fn text_scales_with_the_render() {
     let items = [text(10.0, 10.0, "Scale", style(20.0), TextBackground::Pill)];
     let source = shot(120, 60);
     let ink = |p: &Pixmap| count_near(p, (0, 0, p.width(), p.height()), [255, 255, 255]);
-    let one = render_with(&source, &items, 1.0, 0);
-    let two = render_with(&source, &items, 2.0, 0);
+    let one = render_items(&source, &items, 1.0);
+    let two = render_items(&source, &items, 2.0);
     assert_eq!((two.width(), two.height()), (240, 120));
     let ratio = ink(&two) as f64 / ink(&one) as f64;
     assert!((3.5..=4.5).contains(&ratio), "pill area ratio {ratio}");
     // A preview small enough to put the font under a pixel draws nothing and does not fail.
-    let tiny = render_with(&source, &items, 1.0 / 32.0, 0);
+    let tiny = render_items(&source, &items, 1.0 / 32.0);
     assert_eq!(tiny.width(), 4);
 }
 
@@ -252,8 +220,12 @@ fn text_scales_with_the_render() {
 fn badges_turn_with_the_screenshot() {
     // A badge near the top-left of a 100x40 shot; one clockwise turn puts it at the top-right
     // of the 40x100 output.
-    let items = badges(&[(20.0, 10.0)]);
-    let p = render_with(&shot(100, 40), &items, 1.0, 1);
+    let (source, frame, items) = (shot(100, 40), Frame::default(), badges(&[(20.0, 10.0)]));
+    let turned = Scene {
+        rotation: 1,
+        ..scene(&source, &frame, &items)
+    };
+    let p = Renderer::new().render_pixmap(&turned, 1.0).unwrap();
     assert_eq!((p.width(), p.height()), (40, 100));
     // (20, 10) in source maps to (40 - 10, 20) = (30, 20).
     assert_eq!(px(&p, 30, 20 - 14)[..3], [230, 40, 50]);
@@ -263,7 +235,6 @@ fn badges_turn_with_the_screenshot() {
 #[test]
 fn bad_sizes_are_refused() {
     let source = shot(40, 40);
-    let frame = Frame::default();
     let bad = [
         text(0.0, 0.0, "x", style(f32::NAN), TextBackground::None),
         text(0.0, 0.0, "x", style(-1.0), TextBackground::None),
@@ -276,17 +247,7 @@ fn bad_sizes_are_refused() {
         }),
     ];
     for item in bad {
-        let items = [item];
-        let scene = Scene {
-            source: &source,
-            crop: None,
-            rotation: 0,
-            frame: &frame,
-            export_crop: None,
-            items: &items,
-        };
-        let err = Renderer::new().render_pixmap(&scene, 1.0).unwrap_err();
-        assert_eq!(err.code, ErrorCode::BadParams);
+        assert_eq!(render_error(&source, &[item]), ErrorCode::BadParams);
     }
 }
 
@@ -301,7 +262,7 @@ fn italic_ink_past_the_text_box_is_kept() {
         .unwrap()
         .width();
     let items = [text(10.0, 10.0, "If", s, TextBackground::None)];
-    let p = render_with(&shot(120, 80), &items, 1.0, 0);
+    let p = render_items(&shot(120, 80), &items, 1.0);
     // The slanted f reaches past its advance, right of the text box.
     let right = 10 + width.ceil() as u32;
     assert!(count_near(&p, (right, 0, 120, 80), [230, 40, 50]) > 0);
@@ -317,11 +278,11 @@ fn a_huge_annotation_draws_only_what_lands_on_the_render() {
         style(2048.0),
         TextBackground::Box { radius: 0.0 },
     )];
-    let p = render_with(&shot(100, 100), &items, 1.0, 0);
+    let p = render_items(&shot(100, 100), &items, 1.0);
     assert_eq!(px(&p, 99, 99), [255, 255, 255, 255]);
     // Fully off the render: nothing to draw and no error.
     let off = [text(500.0, 500.0, "x", style(20.0), TextBackground::Pill)];
-    let p = render_with(&shot(100, 100), &off, 1.0, 0);
+    let p = render_items(&shot(100, 100), &off, 1.0);
     assert_eq!(px(&p, 99, 99), [238, 238, 238, 255]);
 }
 
@@ -336,20 +297,13 @@ fn an_outline_reaches_into_a_crop_from_glyphs_outside_it() {
         background_color: rgba(20, 20, 140, 255),
         background_opacity: 1.0,
     })];
-    let frame = Frame {
-        background: Background::None,
-        ..Frame::default()
-    };
+    let frame = Frame::default();
     let render = |export_crop| {
-        let scene = Scene {
-            source: &source,
-            crop: None,
-            rotation: 0,
-            frame: &frame,
+        let s = Scene {
             export_crop,
-            items: &items,
+            ..scene(&source, &frame, &items)
         };
-        Renderer::new().render_pixmap(&scene, 1.0).unwrap()
+        Renderer::new().render_pixmap(&s, 1.0).unwrap()
     };
     let full = render(None);
     // The first column right of the glyph's red ink: only the outline is there.
@@ -360,7 +314,7 @@ fn an_outline_reaches_into_a_crop_from_glyphs_outside_it() {
     let k = last_red + 2;
     assert!(count_near(&full, (k, 0, k + 1, 120), [20, 20, 140]) > 0);
     // A crop starting there shows the same outline, though its glyph is outside the crop.
-    let crop = shade_core::geometry::PixelRect {
+    let crop = PixelRect {
         x: k as i32,
         y: 0,
         width: 200 - k,
