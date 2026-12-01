@@ -28,7 +28,7 @@ use shade_engine::{Config, Envelope, Session, Tool, WindowRequest};
 use shade_fs::AppDirs;
 use shade_platform::{Fixture, Incoming, Instance, InstanceRequest, Platform, Role};
 
-use crate::cli::{EXIT_FAILED, EXIT_OK, Usage};
+use crate::cli::{EXIT_FAILED, EXIT_OK, Usage, cannot_start, envelope_text, write_envelope};
 
 /// Chooses the single-instance transport: `control` or `dbus` (the default on Linux).
 pub const INSTANCE_ENV: &str = "SHADE_INSTANCE";
@@ -82,6 +82,7 @@ pub struct Single {
     data_dir: PathBuf,
 }
 
+/// The single-instance mechanism behind [`Single`].
 enum Transport {
     /// The loopback control channel (`shade-control`): tests, and Windows and macOS later.
     Control(ControlInstance),
@@ -116,6 +117,7 @@ impl Single {
         })
     }
 
+    /// The transport as an [`Instance`].
     fn instance(&mut self) -> &mut dyn Instance {
         match &mut self.transport {
             Transport::Control(i) => i,
@@ -187,14 +189,13 @@ pub fn settle(
 
 /// The app dirs, from `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` or the platform defaults.
 fn dirs() -> Result<AppDirs, Usage> {
-    AppDirs::from_env().map_err(|e| Usage(format!("cannot start: {}", e.message)))
+    AppDirs::from_env().map_err(cannot_start)
 }
 
 /// A session for a primary: the user's config, the system clock, the screenshots dir for
 /// saves, and the desktop platform, or a Fixture whose screen is `screen` when given.
 fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usage> {
-    let start = |e: Error| Usage(format!("cannot start: {}", e.message));
-    let config = Config::open_in(dirs).map_err(start)?;
+    let config = Config::open_in(dirs).map_err(cannot_start)?;
     let platform = match screen {
         Some(path) => {
             let fixture = Fixture::from_screen_file(path)
@@ -204,7 +205,7 @@ fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usa
         None => desktop_platform(),
     };
     let session = Session::new()
-        .map_err(start)?
+        .map_err(cannot_start)?
         .with_clock(Arc::new(SystemClock))
         .with_config(config)
         .with_platform(platform);
@@ -215,6 +216,7 @@ fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usa
     })
 }
 
+/// The real desktop backend.
 #[cfg(unix)]
 fn desktop_platform() -> Platform {
     shade_platform_linux::platform()
@@ -260,11 +262,11 @@ pub fn serve(screen: Option<&Path>, out: &mut dyn Write) -> Result<u8, Usage> {
     match instance.acquire() {
         Ok(Role::Primary) => {}
         Ok(Role::Secondary) => return Err(Usage("a Shade is already running".to_owned())),
-        Err(e) => return Err(Usage(format!("cannot start: {}", e.message))),
+        Err(e) => return Err(cannot_start(e)),
     }
     let mut session = primary_session(&dirs, screen)?;
     let ready = Envelope::ok(json!({ "serving": true, "pid": std::process::id() }));
-    if write_line(out, &ready).is_err() {
+    if write_envelope(out, &ready).is_err() {
         return Ok(EXIT_FAILED);
     }
     serve_while(&mut session, &mut instance, |s| !s.quit_requested());
@@ -285,7 +287,7 @@ fn headless(
     } else {
         EXIT_FAILED
     };
-    if write_line(out, &envelope).is_err() {
+    if write_envelope(out, &envelope).is_err() {
         return EXIT_FAILED;
     }
     serve_while(&mut session, instance.as_mut(), |s| {
@@ -312,9 +314,15 @@ fn serve_while(
     }
 }
 
+/// A forwarded request's params as JSON; text that does not parse becomes `null`, which
+/// `execute` refuses.
+fn params_of(request: &InstanceRequest) -> Value {
+    serde_json::from_str(&request.params).unwrap_or(Value::Null)
+}
+
 /// Runs one forwarded request on the session and sends its envelope back.
 pub fn answer(session: &mut Session, incoming: Incoming) {
-    let params = serde_json::from_str(&incoming.request.params).unwrap_or(Value::Null);
+    let params = params_of(&incoming.request);
     let envelope = session.execute_envelope(&incoming.request.id, params);
     incoming.reply(envelope_text(&envelope));
 }
@@ -356,24 +364,23 @@ fn prepare_ui(
     launch: &Launch,
     out: &mut dyn Write,
 ) -> Result<Prepared, Usage> {
-    let start = |e: Error| Usage(format!("cannot start: {}", e.message));
     let Some(tool) = launch.opens else {
         // The UI attaches right after, so the windows the command asks for are kept.
         session.set_has_window(true);
         let envelope = session.execute_envelope(&launch.id, launch.params.clone());
         if !envelope.is_ok() {
-            let _ = write_line(out, &envelope);
+            let _ = write_envelope(out, &envelope);
             return Ok(Prepared::Exit(EXIT_FAILED));
         }
         let main = main_window(&session.take_window_requests());
         let mut app =
-            shade_ui::ShadeApp::new(session, main.unwrap_or(Tool::Pick)).map_err(start)?;
+            shade_ui::ShadeApp::new(session, main.unwrap_or(Tool::Pick)).map_err(cannot_start)?;
         if main.is_none() {
             // Only what the command opened (the loupe, the area selector), or nothing at all.
             app.close(shade_ui::Window::Main);
         }
         if !app.has_open_window() {
-            let _ = write_line(out, &envelope);
+            let _ = write_envelope(out, &envelope);
             return Ok(Prepared::Exit(EXIT_OK));
         }
         let options = app.native_options();
@@ -381,9 +388,9 @@ fn prepare_ui(
     };
     // The window is already open; run the command in it (an `app.open` too, so a new primary
     // goes through `Session::execute` exactly as a forwarded launch does).
-    let mut app = shade_ui::ShadeApp::new(session, tool).map_err(start)?;
+    let mut app = shade_ui::ShadeApp::new(session, tool).map_err(cannot_start)?;
     if let shade_ui::Run::Failed(e) = app.run(&launch.id, launch.params.clone()) {
-        let _ = write_line(out, &Envelope::err(e, Vec::new()));
+        let _ = write_envelope(out, &Envelope::err(e, Vec::new()));
         return Ok(Prepared::Exit(EXIT_FAILED));
     }
     let options = app.native_options();
@@ -410,7 +417,7 @@ struct Host {
 impl shade_ui::eframe::App for Host {
     fn logic(&mut self, ctx: &shade_ui::egui::Context, frame: &mut shade_ui::eframe::Frame) {
         for incoming in self.instance.take_requests() {
-            let params = serde_json::from_str(&incoming.request.params).unwrap_or(Value::Null);
+            let params = params_of(&incoming.request);
             let envelope = ui_answer(&mut self.app, &incoming.request.id, params);
             incoming.reply(envelope_text(&envelope));
             ctx.request_repaint();
@@ -452,12 +459,6 @@ fn ui_envelope(run: shade_ui::Run, id: &str) -> Envelope {
     }
 }
 
-fn envelope_text(envelope: &Envelope) -> String {
-    serde_json::to_string(envelope).unwrap_or_else(|e| {
-        json!({"ok": false, "error": {"code": "internal", "message": e.to_string()}}).to_string()
-    })
-}
-
 /// Prints a forwarded envelope line. Exit code `0` when it is ok, `1` otherwise.
 fn print_forwarded(out: &mut dyn Write, envelope: &str) -> u8 {
     let ok = serde_json::from_str::<Value>(envelope)
@@ -469,11 +470,6 @@ fn print_forwarded(out: &mut dyn Write, envelope: &str) -> u8 {
         Ok(()) if ok => EXIT_OK,
         _ => EXIT_FAILED,
     }
-}
-
-fn write_line(out: &mut dyn Write, envelope: &Envelope) -> std::io::Result<()> {
-    writeln!(out, "{}", envelope_text(envelope))?;
-    out.flush()
 }
 
 #[cfg(test)]

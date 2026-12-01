@@ -109,8 +109,14 @@ pub enum Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Usage(pub String);
 
+/// Fails with a usage error.
 fn usage<T>(message: impl Into<String>) -> Result<T, Usage> {
     Err(Usage(message.into()))
+}
+
+/// A session or server that could not start, as a usage error.
+pub fn cannot_start(error: Error) -> Usage {
+    Usage(format!("cannot start: {}", error.message))
 }
 
 /// Parses the arguments after the program name.
@@ -126,13 +132,16 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Action, Usage>
     match first {
         "--version" | "-V" => no_more(rest, Action::Version),
         "--help" | "-h" => no_more(rest, Action::Help),
-        "commands" => parse_commands(rest),
+        "commands" => {
+            let filter = only_option("commands", "--filter", rest, text_value)?;
+            Ok(Action::Commands { filter })
+        }
         "run" => parse_run(rest),
-        "mcp" => parse_mcp(rest),
+        "mcp" => screen_only("mcp", rest).map(|screen| Action::Mcp { screen }),
         "pick" => parse_pick(rest),
         "snap" => parse_snap(rest),
         "ruler" => parse_ruler(rest),
-        "serve" => parse_screen_only("serve", rest).map(|screen| Action::Serve { screen }),
+        "serve" => screen_only("serve", rest).map(|screen| Action::Serve { screen }),
         other if other.starts_with('-') => usage(format!("unknown option '{other}'")),
         other => usage(format!("unknown command '{other}'")),
     }
@@ -147,7 +156,9 @@ fn no_more(rest: Vec<OsString>, action: Action) -> Result<Action, Usage> {
 
 /// One argument after the subcommand: an option with its inline value, or a positional.
 enum Arg {
+    /// `--name` or `--name=value`.
     Flag(String, Option<String>),
+    /// Anything else, kept raw.
     Positional(OsString),
 }
 
@@ -164,6 +175,14 @@ fn classify(arg: OsString) -> Result<Arg, Usage> {
             usage(format!("argument is not valid UTF-8: {arg:?}"))
         }
         None => Ok(Arg::Positional(arg)),
+    }
+}
+
+/// The next argument as an option, refusing a positional: for subcommands that take none.
+fn option(arg: OsString) -> Result<(String, Option<String>), Usage> {
+    match classify(arg)? {
+        Arg::Flag(name, inline) => Ok((name, inline)),
+        Arg::Positional(p) => usage(format!("unexpected argument {p:?}")),
     }
 }
 
@@ -184,12 +203,14 @@ fn value_of(
     }
 }
 
+/// An option's value as UTF-8 text.
 fn text_value(name: &str, value: OsString) -> Result<String, Usage> {
     value
         .into_string()
         .or_else(|v| usage(format!("{name} is not valid UTF-8: {v:?}")))
 }
 
+/// A switch: refuses an inline value, and is then `true`.
 fn switch(name: &str, inline: Option<String>) -> Result<bool, Usage> {
     match inline {
         None => Ok(true),
@@ -197,39 +218,37 @@ fn switch(name: &str, inline: Option<String>) -> Result<bool, Usage> {
     }
 }
 
-fn parse_commands(rest: Vec<OsString>) -> Result<Action, Usage> {
-    let mut filter = None;
-    let mut rest = rest.into_iter();
-    while let Some(arg) = rest.next() {
-        match classify(arg)? {
-            Arg::Flag(name, inline) if name == "--filter" => {
-                filter = Some(text_value(&name, value_of(&name, inline, &mut rest)?)?);
-            }
-            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for commands")),
-            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
-        }
+/// Records one of a set of mutually exclusive switches; repeating the same one is fine.
+fn exclusive<T: PartialEq>(slot: &mut Option<T>, picked: T, clash: &str) -> Result<(), Usage> {
+    if slot.as_ref().is_some_and(|old| *old != picked) {
+        return usage(clash);
     }
-    Ok(Action::Commands { filter })
+    *slot = Some(picked);
+    Ok(())
 }
 
-fn parse_mcp(rest: Vec<OsString>) -> Result<Action, Usage> {
-    parse_screen_only("mcp", rest).map(|screen| Action::Mcp { screen })
+/// A subcommand whose only option is `option <value>`; the last one given wins.
+fn only_option<T>(
+    command: &str,
+    option_name: &str,
+    rest: Vec<OsString>,
+    convert: impl Fn(&str, OsString) -> Result<T, Usage>,
+) -> Result<Option<T>, Usage> {
+    let mut found = None;
+    let mut rest = rest.into_iter();
+    while let Some(arg) = rest.next() {
+        let (name, inline) = option(arg)?;
+        if name != option_name {
+            return usage(format!("unknown option '{name}' for {command}"));
+        }
+        found = Some(convert(&name, value_of(&name, inline, &mut rest)?)?);
+    }
+    Ok(found)
 }
 
 /// A subcommand whose only option is `--screen <png>`.
-fn parse_screen_only(command: &str, rest: Vec<OsString>) -> Result<Option<PathBuf>, Usage> {
-    let mut screen = None;
-    let mut rest = rest.into_iter();
-    while let Some(arg) = rest.next() {
-        match classify(arg)? {
-            Arg::Flag(name, inline) if name == "--screen" => {
-                screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
-            }
-            Arg::Flag(name, _) => return usage(format!("unknown option '{name}' for {command}")),
-            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
-        }
-    }
-    Ok(screen)
+fn screen_only(command: &str, rest: Vec<OsString>) -> Result<Option<PathBuf>, Usage> {
+    only_option(command, "--screen", rest, |_, v| Ok(PathBuf::from(v)))
 }
 
 /// `pick` opens the loupe (`pick.loupe.open`); `--window` the Pick editor and `--mini` the
@@ -239,10 +258,7 @@ fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
     let mut window: Option<Tool> = None;
     let mut rest = rest.into_iter();
     while let Some(arg) = rest.next() {
-        let (name, inline) = match classify(arg)? {
-            Arg::Flag(name, inline) => (name, inline),
-            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
-        };
+        let (name, inline) = option(arg)?;
         let tool = match name.as_str() {
             "--screen" => {
                 screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
@@ -253,10 +269,11 @@ fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
             _ => return usage(format!("unknown option '{name}' for pick")),
         };
         switch(&name, inline)?;
-        if window.is_some_and(|w| w != tool) {
-            return usage("--window and --mini cannot be used together");
-        }
-        window = Some(tool);
+        exclusive(
+            &mut window,
+            tool,
+            "--window and --mini cannot be used together",
+        )?;
     }
     let launch = match window {
         Some(tool) => Launch::open(tool),
@@ -280,10 +297,7 @@ fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
     let mut open: Option<PathBuf> = None;
     let mut rest = rest.into_iter();
     while let Some(arg) = rest.next() {
-        let (name, inline) = match classify(arg)? {
-            Arg::Flag(name, inline) => (name, inline),
-            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
-        };
+        let (name, inline) = option(arg)?;
         let picked = match name.as_str() {
             "--area" => "area",
             "--window" => "window",
@@ -311,10 +325,8 @@ fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
             _ => return usage(format!("unknown option '{name}' for snap")),
         };
         switch(&name, inline)?;
-        if mode.is_some_and(|m| m != picked) {
-            return usage("--area, --window and --screen cannot be used together");
-        }
-        mode = Some(picked);
+        let clash = "--area, --window and --screen cannot be used together";
+        exclusive(&mut mode, picked, clash)?;
     }
     let launch = match (open, mode) {
         (Some(_), Some(_)) => {
@@ -357,20 +369,15 @@ fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
 fn parse_ruler(rest: Vec<OsString>) -> Result<Action, Usage> {
     let mut orientation: Option<&str> = None;
     for arg in rest {
-        let (name, inline) = match classify(arg)? {
-            Arg::Flag(name, inline) => (name, inline),
-            Arg::Positional(p) => return usage(format!("unexpected argument {p:?}")),
-        };
+        let (name, inline) = option(arg)?;
         let picked = match name.as_str() {
             "--horizontal" => "horizontal",
             "--vertical" => "vertical",
             _ => return usage(format!("unknown option '{name}' for ruler")),
         };
         switch(&name, inline)?;
-        if orientation.is_some_and(|o| o != picked) {
-            return usage("--horizontal and --vertical cannot be used together");
-        }
-        orientation = Some(picked);
+        let clash = "--horizontal and --vertical cannot be used together";
+        exclusive(&mut orientation, picked, clash)?;
     }
     let params = match orientation {
         Some(o) => json!({ "orientation": o }),
@@ -393,6 +400,8 @@ fn delay_seconds(text: &str) -> Result<f64, Usage> {
     }
 }
 
+/// `run <id> [--params <json>] [--confirm]` or `run <script.jsonl | -> [--keep-going]`, both
+/// with `--screen <png>`.
 fn parse_run(rest: Vec<OsString>) -> Result<Action, Usage> {
     let mut target: Option<OsString> = None;
     let mut params: Option<String> = None;
@@ -496,6 +505,7 @@ pub fn version_line() -> String {
     format!("{} {} ({})", app::BIN_NAME, app::VERSION, app::APP_ID)
 }
 
+/// Runs a parsed action and returns its exit code.
 fn dispatch(
     action: Action,
     stdin: &mut dyn BufRead,
@@ -507,8 +517,7 @@ fn dispatch(
         Action::Help => Ok(print_line(out, USAGE)),
         Action::Commands { filter } => {
             // Listing the registry needs no config, so it works even when that is unreadable.
-            let mut session =
-                Session::new().or_else(|e| usage(format!("cannot start: {}", e.message)))?;
+            let mut session = Session::new().map_err(cannot_start)?;
             let params = match filter {
                 Some(filter) => json!({ "filter": filter }),
                 None => Value::Null,
@@ -517,8 +526,7 @@ fn dispatch(
         }
         Action::Mcp { screen } => {
             let session = new_session(screen)?;
-            let mut server = shade_mcp::Server::new(session)
-                .or_else(|e| usage(format!("cannot start: {}", e.message)))?;
+            let mut server = shade_mcp::Server::new(session).map_err(cannot_start)?;
             // stdout carries only protocol messages; everything else goes to stderr.
             match server.serve(stdin, out, err) {
                 Ok(()) => Ok(EXIT_OK),
@@ -551,13 +559,10 @@ fn dispatch(
 /// A headless session on the user's config (`shade.json` in the config dir, so settings and
 /// palettes persist), on a fixture whose screen is `screen` when given.
 fn new_session(screen: Option<PathBuf>) -> Result<Session, Usage> {
-    let start = |e: Error| format!("cannot start: {}", e.message);
     let config = AppDirs::from_env()
         .and_then(|dirs| Config::open_in(&dirs))
-        .or_else(|e| usage(start(e)))?;
-    let session = Session::new()
-        .or_else(|e| usage(start(e)))?
-        .with_config(config);
+        .map_err(cannot_start)?;
+    let session = Session::new().map_err(cannot_start)?.with_config(config);
     Ok(match screen {
         None => session,
         Some(path) => {
@@ -568,6 +573,7 @@ fn new_session(screen: Option<PathBuf>) -> Result<Session, Usage> {
     })
 }
 
+/// Runs one command and prints its envelope.
 fn run_one(session: &mut Session, id: &str, params: Value, out: &mut dyn Write) -> u8 {
     let envelope = session.execute_envelope(id, params);
     print_envelope(out, &envelope)
@@ -654,12 +660,20 @@ fn print_envelope(out: &mut dyn Write, envelope: &Envelope) -> u8 {
     }
 }
 
-fn write_envelope(out: &mut dyn Write, envelope: &Envelope) -> io::Result<()> {
-    serde_json::to_writer(&mut *out, envelope).map_err(io::Error::from)?;
-    writeln!(out)?;
+/// Writes the envelope as one line and flushes.
+pub fn write_envelope(out: &mut dyn Write, envelope: &Envelope) -> io::Result<()> {
+    writeln!(out, "{}", envelope_text(envelope))?;
     out.flush()
 }
 
+/// The envelope as JSON text, or an `internal` failure envelope if it cannot be encoded.
+pub fn envelope_text(envelope: &Envelope) -> String {
+    serde_json::to_string(envelope).unwrap_or_else(|e| {
+        json!({"ok": false, "error": {"code": "internal", "message": e.to_string()}}).to_string()
+    })
+}
+
+/// Prints one line of text. Returns the exit code for it.
 fn print_line(out: &mut dyn Write, text: &str) -> u8 {
     match writeln!(out, "{text}").and_then(|()| out.flush()) {
         Ok(()) => EXIT_OK,

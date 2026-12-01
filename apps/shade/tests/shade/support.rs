@@ -21,6 +21,15 @@ pub struct Run {
 }
 
 impl Run {
+    /// The run a finished process gave.
+    fn from_output(output: Output) -> Result<Run, Box<dyn Error>> {
+        Ok(Run {
+            code: output.status.code(),
+            stdout: String::from_utf8(output.stdout)?,
+            stderr: String::from_utf8(output.stderr)?,
+        })
+    }
+
     /// Each stdout line parsed as JSON.
     pub fn lines(&self) -> Result<Vec<Value>, serde_json::Error> {
         self.stdout.lines().map(serde_json::from_str).collect()
@@ -50,16 +59,7 @@ pub fn shade_with_stdin(args: &[&str], stdin: &str) -> Result<Run, Box<dyn Error
     if let Some(mut pipe) = child.stdin.take() {
         pipe.write_all(stdin.as_bytes())?;
     }
-    let Output {
-        status,
-        stdout,
-        stderr,
-    } = child.wait_with_output()?;
-    Ok(Run {
-        code: status.code(),
-        stdout: String::from_utf8(stdout)?,
-        stderr: String::from_utf8(stderr)?,
-    })
+    Run::from_output(child.wait_with_output()?)
 }
 
 /// Runs `shade args` with empty stdin.
@@ -151,16 +151,7 @@ impl Home {
 
     /// Runs `shade args` in this home to its end.
     pub fn run(&self, args: &[&str]) -> Result<Run, Box<dyn Error>> {
-        let Output {
-            status,
-            stdout,
-            stderr,
-        } = self.command(args).output()?;
-        Ok(Run {
-            code: status.code(),
-            stdout: String::from_utf8(stdout)?,
-            stderr: String::from_utf8(stderr)?,
-        })
+        Run::from_output(self.command(args).output()?)
     }
 
     /// Starts `shade args` in this home and reads its first stdout line.

@@ -13,6 +13,7 @@ shade mcp [--screen <png>]            # MCP server on stdin and stdout
 shade pick [--window | --mini] [--screen <png>]   # the shortcut line (src/launch.rs)
 shade snap [--area | --window | --screen] [--delay <s>] [--pointer]   # capture
 shade snap --open <file>              # open a file in Snap
+shade ruler [--horizontal | --vertical]   # show the ruler
 shade serve [--screen <png>]          # headless primary for tests
 ```
 
@@ -51,9 +52,9 @@ A shortcut line is one command, a `Launch`: `shade pick` is `pick.loupe.open`, `
   once more with a fresh instance, so a stale primary is replaced; a live primary that keeps
   failing is reported (exit `2`), never raced by a second one.
 - **Primary, with the UI** (no `--screen`): a session on `shade_platform_linux::platform()`
-  with the system clock, the user's config and the screenshots dir as the save dir. It runs the command first (an `app.open` just
-  after `ShadeApp::new` made that window), then runs `shade_ui::ShadeApp` until the last window
-  closes. `shade pick` shows only the loupe (the main window stays hidden). Each frame the
+  with the system clock, the user's config and the screenshots dir as the save dir. It runs
+  the command first (an `app.open` just after `ShadeApp::new` made that window), then runs
+  `shade_ui::ShadeApp` until the last window closes. `shade pick` shows only the loupe (the main window stays hidden). Each frame the
   host answers forwarded requests through `ShadeApp::run`; a command that can block on the
   desktop is queued for the next frame and answered `{"ok": true, "result": {"queued": id}}`.
 - **Primary, headless** (`--screen`): a Fixture session and no window. It prints the
@@ -69,9 +70,9 @@ the capture asked for (the Snap editor, per `snap.after_capture.open_editor`).
 Snap window. `shade snap` alone is `app.open { tool: snap }`. Its `--screen` is the capture
 mode, so a headless Snap runs on `shade serve --screen <png>`. `shade ruler [--horizontal |
 --vertical]` is `ruler.show` (with the orientation, if given), run in a new primary's ruler
-window with no main window shown; a headless primary answers it `unsupported`. A new shortcut
-line is
-one arm in `cli::parse` that builds a `Launch` (`Launch::open(tool)` or
+window with no main window shown; a headless primary answers it `unsupported`.
+
+A new shortcut line is one arm in `cli::parse` that builds a `Launch` (`Launch::open(tool)` or
 `Launch::command(id, params)`); `cli::dispatch` already runs every `Action::Launch`. A new
 plain subcommand is one arm in `cli::parse` and one in `cli::dispatch`, as `shade mcp` is.
 
