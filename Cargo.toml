@@ -60,7 +60,7 @@ zune-jpeg = "0.5"
 # connection: `client_system` gives libwayland's display, loaded with dlopen (no C build).
 wayland-backend = { version = "0.3", default-features = false, features = ["client_system", "dlopen"] }
 wayland-client = { version = "0.31", default-features = false }
-wayland-protocols = { version = "0.32", default-features = false, features = ["client", "staging"] }
+wayland-protocols = { version = "0.32", default-features = false, features = ["client", "staging", "unstable"] }
 # Native window handles (the ruler's surface for window effects), the version eframe hands out.
 raw-window-handle = "0.6"
 toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }

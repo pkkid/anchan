@@ -10,11 +10,12 @@ use std::time::Duration;
 use shade_core::{Color, Error, ErrorCode, PixelRect, ScaleFactor};
 
 use crate::image::{MAX_PIXELS, RgbaImage};
+use crate::monitor::{Monitor, MonitorLayout};
 use crate::traits::{
     Appearance, CaptureMode, CaptureRequest, Clipboard, ClipboardData, ColorSampler, ColorScheme,
-    FileChooser, FileRequest, Incoming, Instance, InstanceRequest, Launcher, Notification,
-    Notifier, RegionRect, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray, TrayMenu,
-    WindowEffects,
+    FileChooser, FileRequest, Incoming, Instance, InstanceRequest, Launcher, Monitors,
+    Notification, Notifier, RegionRect, Role, ScreenSource, Screenshot, Shortcut, Shortcuts, Tray,
+    TrayMenu, WindowEffects,
 };
 
 /// The largest fixture file read from disk: enough for a [`MAX_PIXELS`] RGBA PNG stored raw.
@@ -48,13 +49,16 @@ pub enum Service {
     Launcher,
     /// [`WindowEffects`].
     Effects,
+    /// [`Monitors`].
+    Monitors,
 }
 
 /// A fake desktop. Clones share one state, so a test keeps a clone to script the fixture and
 /// inspect what the engine did to it after handing another clone to a session.
 ///
 /// - The screen is an image (`--screen fixture.png`), or none: then capture and pick answer
-///   `unsupported`.
+///   `unsupported`. With several monitors ([`Fixture::set_monitors`]) it is the whole desktop,
+///   laid out as the Screenshot portal draws it; by default the layout is unknown.
 /// - Captures return the screen image as given; `pointer` is ignored, since a fixture PNG
 ///   already shows a pointer or not.
 /// - Area and window captures return the scripted rectangle ([`Fixture::set_area`],
@@ -106,6 +110,7 @@ struct State {
     opened: Vec<PathBuf>,
     blur_supported: bool,
     blur_requests: Vec<BlurRequest>,
+    monitors: Vec<Monitor>,
     failures: Vec<(Service, ErrorCode)>,
 }
 
@@ -166,6 +171,12 @@ impl Fixture {
     /// Sets the screen's scale factor (1 by default).
     pub fn set_scale(&self, scale: ScaleFactor) {
         self.lock().scale = scale;
+    }
+
+    /// The desktop's monitors, which the screen image shows side by side as
+    /// [`MonitorLayout::pixel_rect`] maps them. Empty (the default) leaves the layout unknown.
+    pub fn set_monitors(&self, monitors: Vec<Monitor>) {
+        self.lock().monitors = monitors;
     }
 
     /// The rectangle an area capture "selects"; `None` selects the whole screen.
@@ -333,6 +344,13 @@ impl ScreenSource for Fixture {
             image,
             scale: s.scale,
         })
+    }
+}
+
+impl Monitors for Fixture {
+    fn layout(&mut self) -> Result<MonitorLayout, Error> {
+        self.scripted(Service::Monitors)?;
+        Ok(MonitorLayout::new(self.lock().monitors.clone()))
     }
 }
 

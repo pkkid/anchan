@@ -23,6 +23,7 @@ areas! {
     settings,
     ruler,
     snap,
+    snap_select,
     snap_frame,
     snap_annot,
     snap_output,

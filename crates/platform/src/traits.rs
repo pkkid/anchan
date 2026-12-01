@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use shade_core::{Color, Error, ScaleFactor};
 
 use crate::image::RgbaImage;
+use crate::monitor::MonitorLayout;
 
 /// What to capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,6 +44,14 @@ pub struct Screenshot {
 pub trait ScreenSource: Send {
     /// Captures the screen, an area or a window.
     fn capture(&mut self, request: CaptureRequest) -> Result<Screenshot, Error>;
+}
+
+/// The desktop's monitor layout (xdg-output on Wayland), so a whole-desktop screenshot can be
+/// split into monitors ([`MonitorLayout::pixel_rect`]).
+pub trait Monitors: Send {
+    /// Every monitor, where it sits and its scale. An empty layout means the platform cannot
+    /// tell; `unsupported` means the same and callers treat both alike.
+    fn layout(&mut self) -> Result<MonitorLayout, Error>;
 }
 
 /// Picks one color from anywhere on screen (the eyedropper).

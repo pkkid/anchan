@@ -4,8 +4,8 @@ use std::fmt;
 
 use crate::fixture::Fixture;
 use crate::traits::{
-    Appearance, Clipboard, ColorSampler, FileChooser, Instance, Launcher, Notifier, ScreenSource,
-    Shortcuts, Tray, WindowEffects,
+    Appearance, Clipboard, ColorSampler, FileChooser, Instance, Launcher, Monitors, Notifier,
+    ScreenSource, Shortcuts, Tray, WindowEffects,
 };
 
 /// The desktop services a session uses, each behind its trait. A backend crate
@@ -25,6 +25,7 @@ pub struct Platform {
     instance: Box<dyn Instance>,
     launcher: Box<dyn Launcher>,
     effects: Box<dyn WindowEffects>,
+    monitors: Box<dyn Monitors>,
 }
 
 impl fmt::Debug for Platform {
@@ -68,7 +69,8 @@ impl Platform {
     /// A platform named `name` (for logs and `app.about`) over the given services. The
     /// launcher starts as a fresh [`Fixture`] (it runs no commands); set a real one with
     /// [`Platform::with_launcher`]. Window effects likewise start as a fixture (no blur); set
-    /// real ones with [`Platform::with_effects`].
+    /// real ones with [`Platform::with_effects`], and the monitor layout starts unknown (a
+    /// fixture with no monitors); set a real one with [`Platform::with_monitors`].
     pub fn new(name: impl Into<String>, services: Services) -> Platform {
         Platform {
             name: name.into(),
@@ -83,7 +85,14 @@ impl Platform {
             instance: services.instance,
             launcher: Box::new(Fixture::new()),
             effects: Box::new(Fixture::new()),
+            monitors: Box::new(Fixture::new()),
         }
+    }
+
+    /// The same platform with `monitors` telling the monitor layout.
+    pub fn with_monitors(mut self, monitors: Box<dyn Monitors>) -> Platform {
+        self.monitors = monitors;
+        self
     }
 
     /// The same platform with `effects` for compositor effects on windows.
@@ -116,6 +125,7 @@ impl Platform {
         )
         .with_launcher(Box::new(fixture.clone()))
         .with_effects(Box::new(fixture.clone()))
+        .with_monitors(Box::new(fixture.clone()))
     }
 
     /// The backend's name, such as `"fixture"` or `"linux"`.
@@ -176,5 +186,10 @@ impl Platform {
     /// Compositor effects on windows (the ruler's background blur).
     pub fn effects(&mut self) -> &mut dyn WindowEffects {
         self.effects.as_mut()
+    }
+
+    /// The monitor layout.
+    pub fn monitors(&mut self) -> &mut dyn Monitors {
+        self.monitors.as_mut()
     }
 }

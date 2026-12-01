@@ -1,13 +1,14 @@
 //! The eyedropper's frozen screen (docs/commands.md, pick, Loupe).
 //!
-//! `pick.loupe.open` captures the screen once, without interaction, and holds it here in the
-//! session. The UI draws the loupe from [`Session::loupe`](crate::Session::loupe) and sends
+//! `pick.loupe.open` captures the whole desktop once, without interaction, and holds it here
+//! in the session with the monitor layout, so the UI can show the pixels of the monitor its
+//! window is on (`MonitorLayout::pixel_rect`). The UI draws the loupe from [`Session::loupe`](crate::Session::loupe) and sends
 //! `pick.loupe.commit` with the pixel the user chose. A multi-pick (`add`) collects colors
 //! here until `pick.loupe.finish` saves them or `pick.loupe.cancel` drops them, so a cancelled
 //! loupe changes nothing.
 
 use shade_core::{Color, Error, ScaleFactor};
-use shade_platform::{RgbaImage, Screenshot};
+use shade_platform::{MonitorLayout, RgbaImage, Screenshot};
 
 /// The most colors one multi-pick collects.
 pub const MAX_PICKS: usize = 64;
@@ -17,20 +18,27 @@ pub const MAX_PICKS: usize = 64;
 pub struct Loupe {
     image: RgbaImage,
     scale: ScaleFactor,
+    monitors: MonitorLayout,
     picks: Vec<Color>,
 }
 
 impl Loupe {
-    /// A loupe over a fresh screenshot, with no picks.
-    pub(crate) fn new(shot: Screenshot) -> Loupe {
+    /// A loupe over a fresh screenshot of the monitors in `monitors`, with no picks.
+    pub(crate) fn new(shot: Screenshot, monitors: MonitorLayout) -> Loupe {
         Loupe {
             image: shot.image,
             scale: shot.scale,
+            monitors,
             picks: Vec::new(),
         }
     }
 
-    /// The frozen screen, in physical pixels.
+    /// The monitors the frozen screen shows; empty when unknown (then it is one monitor).
+    pub fn monitors(&self) -> &MonitorLayout {
+        &self.monitors
+    }
+
+    /// The frozen screen (every monitor), in physical pixels.
     pub fn image(&self) -> &RgbaImage {
         &self.image
     }
@@ -46,9 +54,10 @@ impl Loupe {
     }
 
     /// Swaps in a new screenshot and keeps the picks (`pick.loupe.open` while open).
-    pub(crate) fn refreeze(&mut self, shot: Screenshot) {
+    pub(crate) fn refreeze(&mut self, shot: Screenshot, monitors: MonitorLayout) {
         self.image = shot.image;
         self.scale = shot.scale;
+        self.monitors = monitors;
     }
 
     /// The frozen pixel at `(x, y)`, or `bad_params` when it lies outside the screen.
@@ -80,10 +89,13 @@ mod tests {
 
     fn loupe() -> Loupe {
         let image = RgbaImage::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
-        Loupe::new(Screenshot {
-            image,
-            scale: ScaleFactor::new(2.0).unwrap(),
-        })
+        Loupe::new(
+            Screenshot {
+                image,
+                scale: ScaleFactor::new(2.0).unwrap(),
+            },
+            MonitorLayout::default(),
+        )
     }
 
     #[test]
@@ -105,10 +117,13 @@ mod tests {
         }
         assert!(l.push(Color::BLACK).is_err());
         let image = RgbaImage::new(1, 1, vec![0; 4]).unwrap();
-        l.refreeze(Screenshot {
-            image: image.clone(),
-            scale: ScaleFactor::default(),
-        });
+        l.refreeze(
+            Screenshot {
+                image: image.clone(),
+                scale: ScaleFactor::default(),
+            },
+            MonitorLayout::default(),
+        );
         assert_eq!(l.image(), &image);
         assert_eq!(l.picks().len(), MAX_PICKS);
     }

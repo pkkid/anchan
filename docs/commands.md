@@ -101,6 +101,8 @@ changes fail with `io` until it is fixed.
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
 | `snap.capture` | Take screenshot | `{ mode: area \| window \| screen, delay_ms?, pointer? }` | S | Dp | available |
+| `snap.select.commit` | Capture selection | `{ rect }` crops the frozen screen; returns what `snap.capture` does | S | Dp | available |
+| `snap.select.cancel` | Cancel capture | `{}` returns `{ selecting: false }` | S | Dp | available |
 | `snap.open` | Open image | `{ path }` | W | H | available |
 | `snap.paste` | Paste image | `{}` | S | Dp | available |
 | `snap.new` | Close current image | `{}` | W | H | available |
@@ -123,12 +125,31 @@ changes fail with `io` until it is fixed.
   dirty, rotation, crop: { shot, image }, frame, annotations, selection }`. `snap.inspect` adds
   `can_undo` and `can_redo`.
 - `snap.capture` waits `delay_ms` (at most 3600000) on the session clock, then captures.
+  With a window, `area` and `screen` use Shade's own selector (Selection, below) and answer
+  `{ selecting: true, mode, width, height, scale, monitors }` at once; the document comes
+  with `snap.select.commit`. `window`, and every mode without a window (`shade run`, MCP),
+  asks the platform: its own area or window picker (GNOME's screenshot UI), or the whole
+  desktop for `screen`, since without a window Shade cannot tell which monitor is current.
   A cancelled selection answers `cancelled` and changes nothing. Then, per the
   `snap.after_capture.*` settings, it copies the image (best effort: the result's
   `after.copied`, with `copy_error` on failure) and asks the UI to open the Snap window
   (`after.opened`) and saves it as `snap.save` does (`after.saved`, with `save_path`, or
   `save_error` on failure, also best effort). The result adds the
   screen `scale`. A capture or paste starts `dirty`, with no `path`.
+- **Selection.** `snap.capture` with a window captures the whole desktop once, without
+  interaction (`ScreenSource`), and holds it in the session with the monitor layout
+  (`Monitors`), where the UI reads it (`Session::selection`). `width` and `height` are the
+  frozen desktop's physical pixels, `scale` its physical pixels per logical pixel (from the
+  layout when known), and `monitors` lists each monitor's `name`, logical `x`, `y`, `width`,
+  `height` and `scale`, plus `rect`, its pixels in the frozen desktop; the list is empty when
+  the platform cannot tell (then the frozen desktop is one monitor). The UI shows the monitor
+  its full-screen window lands on, which is the current one. In `area` mode the user drags a
+  rectangle there; in `screen` mode the UI takes that monitor's `rect` at once. Either way it
+  runs `snap.select.commit { rect }` (frozen-desktop pixels, wholly inside it, else
+  `bad_params`), which makes the document from those pixels exactly as a capture does (one
+  Doc undo step, the after-capture actions, the same result plus `selecting: false`) and
+  closes the selector. `snap.select.cancel` (Esc) closes it and changes nothing. Both are
+  `disabled` while no selection is open; a new `snap.capture` replaces an open one.
 - `snap.open` reads PNG, JPEG, WebP (first frame) and `.shade` through `shade-fs`, by content
   rather than name, which also picks the cap: image files at 256 MiB, `.shade` files at
   1 GiB, images at 2^28 pixels; over a cap or not one of the formats is `bad_params`, a missing file
@@ -285,7 +306,7 @@ changes fail with `io` until it is fixed.
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
 | `pick.sample` | Pick color | `{ multi?: bool }` picks through the platform eyedropper; returns `{ color, picks, copied }` | S | Dp | available |
-| `pick.loupe.open` | Open loupe | `{}` freezes the screen; returns `{ width, height, scale, picks }` | S | Dp | available |
+| `pick.loupe.open` | Open loupe | `{}` freezes the screen; returns `{ width, height, scale, monitors, picks }` | S | Dp | available |
 | `pick.loupe.commit` | Pick pixel | `{ x, y, add?: bool }` returns `{ open, color, picks, copied }` | S | Dp | available |
 | `pick.loupe.finish` | Save picks | `{}` ends a multi-pick; returns `{ open, color, picks, copied }` | S | Dp | available |
 | `pick.loupe.cancel` | Cancel pick | `{}` returns `{ open, dropped }` | S | Dp | available |
@@ -351,11 +372,12 @@ Eyedropper:
   open (`show`, `copy-show`, only with a window); each color is added to "Picked today"; and
   the last color becomes the current color. Results carry `color` (the Pick state), `picks`
   (every color picked) and `copied` (`{ format, text }`, or `null`).
-- `pick.loupe.open` captures the whole screen without interaction (`ScreenSource`) and holds
-  it in the session, where the UI reads it (`Session::loupe`) to draw the loupe. `scale` is
-  physical pixels per logical pixel; `x` and `y` in `pick.loupe.commit` are physical pixels
-  of the frozen screen, and a pixel outside it is `bad_params`. Opening an open loupe takes
-  a new screenshot and keeps collected colors.
+- `pick.loupe.open` captures the whole desktop without interaction (`ScreenSource`) and holds
+  it in the session with the monitor layout (`monitors`, as in Selection under snap), where
+  the UI reads it (`Session::loupe`) to draw the loupe over the monitor its window is on.
+  `scale` is physical pixels per logical pixel; `x` and `y` in `pick.loupe.commit` are
+  physical pixels of the frozen desktop, and a pixel outside it is `bad_params`. Opening an
+  open loupe takes a new screenshot and keeps collected colors.
 - `pick.loupe.commit` without `add` picks the pixel and closes the loupe. With `add`
   (Ctrl+click) it only collects the color and keeps the loupe open; that needs an active
   palette (`not_found`), and at most 64 colors are collected. `pick.loupe.finish` (Enter)
@@ -505,7 +527,7 @@ and case. A test keeps this table and the keymap in step: every row resolves, an
 binding has a row.
 
 Contexts: `global`, `snap`, `pick`, `ruler`, `palettes` (the palettes library has focus),
-`loupe` (the eyedropper's frozen screen) and `text_input`.
+`loupe` (the eyedropper's frozen screen), `select` (Snap's area selector) and `text_input`.
 
 | Context | Key | Command | Params |
 |---|---|---|---|
@@ -516,6 +538,7 @@ Contexts: `global`, `snap`, `pick`, `ruler`, `palettes` (the palettes library ha
 | pick | Ctrl+2 | `pick.copy` | `{ "starred": 2 }` |
 | pick | Ctrl+3 | `pick.copy` | `{ "starred": 3 }` |
 | loupe | Escape | `pick.loupe.cancel` | `{}` |
+| select | Escape | `snap.select.cancel` | `{}` |
 | palettes | Ctrl+Z | `palette.undo` | `{}` |
 | palettes | Ctrl+Shift+Z | `palette.redo` | `{}` |
 | ruler | Escape | `ruler.hide` | `{}` |

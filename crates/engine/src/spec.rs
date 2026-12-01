@@ -29,19 +29,22 @@ pub enum Context {
     Palettes,
     /// The frozen-screen loupe of the eyedropper.
     Loupe,
+    /// Snap's area selector over the frozen screen.
+    Select,
     /// While a text field has focus.
     TextInput,
 }
 
 impl Context {
     /// Every context, for listings and tests.
-    pub const ALL: [Context; 7] = [
+    pub const ALL: [Context; 8] = [
         Context::Global,
         Context::Snap,
         Context::Pick,
         Context::Ruler,
         Context::Palettes,
         Context::Loupe,
+        Context::Select,
         Context::TextInput,
     ];
 
@@ -54,6 +57,7 @@ impl Context {
             Context::Ruler => "ruler",
             Context::Palettes => "palettes",
             Context::Loupe => "loupe",
+            Context::Select => "select",
             Context::TextInput => "text_input",
         }
     }

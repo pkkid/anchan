@@ -13,11 +13,12 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shade_core::geometry::PixelRect;
-use shade_core::{Error, ErrorCode};
+use shade_core::{Error, ErrorCode, RgbaImage, ScaleFactor};
 use shade_doc::{Aspect, CropTarget, Document, Op};
 use shade_platform::{CaptureMode, CaptureRequest, ClipboardData};
 
 use crate::history;
+use crate::select::{SelectMode, Selection};
 use crate::session::Session;
 use crate::snap::{self, SnapState, needs_document};
 use crate::spec::{
@@ -222,6 +223,11 @@ struct RotateParams {
     quarter_turns: i32,
 }
 
+/// Waits `delay_ms`, then captures. With a window, `area` and `screen` freeze the whole
+/// desktop for Shade's own selector ([`crate::select`]) and answer `{ selecting: true, mode,
+/// width, height, scale, monitors }`; the document comes with `snap.select.commit`. Without
+/// one (the CLI's `shade run`, MCP), every mode asks the platform: its own area or window
+/// picker, or the whole desktop for `screen`.
 fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: CaptureParams = parse(params)?;
     let delay = p.delay_ms.unwrap_or(0);
@@ -233,11 +239,46 @@ fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     if delay > 0 {
         session.clock().sleep(Duration::from_millis(delay));
     }
+    let pointer = p.pointer.unwrap_or(false);
+    let select = match p.mode {
+        Mode::Area => Some(SelectMode::Area),
+        Mode::Screen => Some(SelectMode::Screen),
+        Mode::Window => None,
+    };
+    if let Some(mode) = select.filter(|_| session.has_window()) {
+        let shot = session.platform().screen().capture(CaptureRequest {
+            mode: CaptureMode::Screen,
+            pointer,
+        })?;
+        let monitors = crate::select::monitor_layout(session);
+        let selection = Selection::new(shot, monitors, mode);
+        let out = json!({
+            "selecting": true,
+            "mode": mode.as_str(),
+            "width": selection.image().width(),
+            "height": selection.image().height(),
+            "scale": selection.scale().get(),
+            "monitors": crate::select::monitors_json(selection.monitors(), selection.image()),
+        });
+        *session.selection_mut() = Some(selection);
+        return Ok(out);
+    }
     let shot = session.platform().screen().capture(CaptureRequest {
         mode: p.mode.into(),
-        pointer: p.pointer.unwrap_or(false),
+        pointer,
     })?;
-    let doc = framed(session, Document::new(shot.image.clone())?, None)?;
+    finish_capture(session, shot.image, shot.scale)
+}
+
+/// Makes a new document from a captured `image` (one Doc undo step) and runs the
+/// after-capture actions. Returns what `snap.capture` answers: the state with `scale` and
+/// `after`.
+pub(crate) fn finish_capture(
+    session: &mut Session,
+    image: RgbaImage,
+    scale: ScaleFactor,
+) -> Result<Value, CmdError> {
+    let doc = framed(session, Document::new(image.clone())?, None)?;
     snap::replace(session, SnapState::holding(doc, None));
 
     // The after-capture actions are best effort: the capture already succeeded and is on the
@@ -247,7 +288,7 @@ fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         let copied = session
             .platform()
             .clipboard()
-            .write(ClipboardData::Image(shot.image));
+            .write(ClipboardData::Image(image));
         after.insert("copied".into(), json!(copied.is_ok()));
         if let Err(e) = copied {
             after.insert("copy_error".into(), json!(e.message));
@@ -270,7 +311,7 @@ fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         after.insert("opened".into(), json!(session.has_window()));
     }
     let mut out = session.snap().to_json();
-    out["scale"] = json!(shot.scale.get());
+    out["scale"] = json!(scale.get());
     out["after"] = Value::Object(after);
     Ok(out)
 }

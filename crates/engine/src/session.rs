@@ -16,6 +16,7 @@ use crate::pick::PickState;
 use crate::preview::{Preview, PreviewCache};
 use crate::registry::Registry;
 use crate::ruler::{RulerBlur, RulerDrag, RulerShape};
+use crate::select::Selection;
 use crate::settings::{Settings, SettingsMut};
 use crate::snap::SnapState;
 use crate::spec::{CmdError, Effect, Needs};
@@ -36,6 +37,7 @@ pub struct Session {
     config: Config,
     pick: PickState,
     loupe: Option<Loupe>,
+    selection: Option<Selection>,
     snap: SnapState,
     preview: PreviewCache,
     save_dir: Option<std::path::PathBuf>,
@@ -73,6 +75,7 @@ impl Session {
             config: Config::in_memory(),
             pick: PickState::default(),
             loupe: None,
+            selection: None,
             snap: SnapState::default(),
             preview: PreviewCache::default(),
             save_dir: None,
@@ -195,6 +198,16 @@ impl Session {
 
     pub(crate) fn loupe_mut(&mut self) -> &mut Option<Loupe> {
         &mut self.loupe
+    }
+
+    /// Snap's frozen screen while the area selector is open (`snap.capture` with a window,
+    /// then `snap.select.*`). The UI draws the selector from it.
+    pub fn selection(&self) -> Option<&Selection> {
+        self.selection.as_ref()
+    }
+
+    pub(crate) fn selection_mut(&mut self) -> &mut Option<Selection> {
+        &mut self.selection
     }
 
     /// The Snap document, its path and dirty flag. Change it only through `snap.*`.

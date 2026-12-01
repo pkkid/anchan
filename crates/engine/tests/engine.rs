@@ -28,3 +28,5 @@ mod snap_frame;
 mod snap_output;
 #[path = "engine/snap_preview.rs"]
 mod snap_preview;
+#[path = "engine/snap_select.rs"]
+mod snap_select;

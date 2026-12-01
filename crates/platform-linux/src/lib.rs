@@ -14,6 +14,8 @@ pub mod file_chooser;
 pub mod instance;
 #[cfg(unix)]
 pub mod launcher;
+#[cfg(target_os = "linux")]
+pub mod monitors;
 #[cfg(unix)]
 pub mod pick_color;
 #[cfg(unix)]
@@ -36,6 +38,8 @@ pub use file_chooser::{
 pub use instance::DbusInstance;
 #[cfg(unix)]
 pub use launcher::{DesktopOpener, LinuxLauncher, OpenFileCall, Opener};
+#[cfg(target_os = "linux")]
+pub use monitors::WaylandMonitors;
 #[cfg(unix)]
 pub use pick_color::{LinuxSampler, PortalSampler};
 #[cfg(unix)]
@@ -49,7 +53,8 @@ use shade_platform::{Fixture, Platform, Services};
 
 /// The Linux [`Platform`]: the Screenshot, PickColor, Settings and FileChooser portals, the
 /// X11 clipboard, the launcher (`/bin/sh` and the OpenURI portal) and single instance over
-/// D-Bus, window effects over Wayland ([`WaylandEffects`], on Linux), with [`Fixture`]
+/// D-Bus, window effects and the monitor layout over Wayland ([`WaylandEffects`],
+/// [`WaylandMonitors`], on Linux), with [`Fixture`]
 /// services for what is not built yet (shortcuts, tray, notifier).
 /// Nothing touches the desktop until a service is called. Off Unix (only built there, never
 /// run) every service is a fixture.
@@ -59,6 +64,10 @@ pub fn platform() -> Platform {
     let effects: Box<dyn shade_platform::WindowEffects> = Box::new(WaylandEffects::new());
     #[cfg(not(target_os = "linux"))]
     let effects: Box<dyn shade_platform::WindowEffects> = Box::new(fixture.clone());
+    #[cfg(target_os = "linux")]
+    let monitors: Box<dyn shade_platform::Monitors> = Box::new(WaylandMonitors::new());
+    #[cfg(not(target_os = "linux"))]
+    let monitors: Box<dyn shade_platform::Monitors> = Box::new(fixture.clone());
     #[cfg(unix)]
     let launcher: Box<dyn shade_platform::Launcher> = Box::new(LinuxLauncher::default());
     #[cfg(not(unix))]
@@ -90,4 +99,5 @@ pub fn platform() -> Platform {
     Platform::new("linux", services)
         .with_launcher(launcher)
         .with_effects(effects)
+        .with_monitors(monitors)
 }

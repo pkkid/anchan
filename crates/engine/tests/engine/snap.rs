@@ -151,7 +151,8 @@ fn capture_follows_the_after_capture_settings() {
         "settings.set",
         json!({"key": "snap.after_capture.copy", "value": false}),
     );
-    let out = run(&mut s, "snap.capture", json!({"mode": "screen"}));
+    // A window capture still goes through the platform's picker, with a window too.
+    let out = run(&mut s, "snap.capture", json!({"mode": "window"}));
     assert_eq!(out["after"], json!({"opened": true}));
     assert_eq!(fixture.clipboard(), None);
     assert_eq!(

@@ -6,8 +6,8 @@ use shade_core::{Color, ErrorCode, PixelRect, ScaleFactor};
 use shade_platform::raw_window_handle;
 use shade_platform::{
     CaptureMode, CaptureRequest, ClipboardData, ColorScheme, FileFilter, FileRequest, Fixture,
-    InstanceRequest, Notification, Platform, RegionRect, RgbaImage, Role, Service, Shortcut,
-    TrayItem, TrayMenu,
+    InstanceRequest, Monitor, Notification, Platform, RegionRect, RgbaImage, Role, Service,
+    Shortcut, TrayItem, TrayMenu,
 };
 
 #[cfg(test)]
@@ -527,5 +527,48 @@ fn fixture_blur_is_unsupported_until_scripted_and_records_every_request() {
     assert_eq!(
         fx.blur_requests(),
         vec![Some(region.to_vec()), Some(region.to_vec()), None]
+    );
+}
+
+#[test]
+fn fixture_monitors_lay_out_the_screen_and_start_unknown() {
+    let fx = Fixture::with_screen(screen());
+    let mut p = Platform::fixture(&fx);
+    assert!(
+        p.monitors().layout().unwrap().is_empty(),
+        "unknown by default"
+    );
+    let half = |name: &str, x: i32| Monitor {
+        name: name.into(),
+        x,
+        y: 0,
+        width: 2,
+        height: 2,
+        scale: 1.0,
+    };
+    fx.set_monitors(vec![half("DP-1", 0), half("DP-2", 2)]);
+    let layout = p.monitors().layout().unwrap();
+    assert_eq!(layout.len(), 2);
+    let shot = p.screen().capture(req(CaptureMode::Screen)).unwrap();
+    let right = layout
+        .pixel_rect(1, shot.image.width(), shot.image.height())
+        .unwrap();
+    assert_eq!(
+        right,
+        PixelRect {
+            x: 2,
+            y: 0,
+            width: 2,
+            height: 2
+        }
+    );
+    assert_eq!(
+        shot.image.crop(right).unwrap().pixel(0, 1),
+        screen().pixel(2, 1)
+    );
+    fx.fail_next(Service::Monitors, ErrorCode::Unsupported);
+    assert_eq!(
+        p.monitors().layout().unwrap_err().code,
+        ErrorCode::Unsupported
     );
 }

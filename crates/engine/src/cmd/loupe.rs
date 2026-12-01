@@ -92,28 +92,31 @@ fn is_open(session: &Session, _: &Value) -> Result<(), Disabled> {
     }
 }
 
-/// `{ width, height, scale, picks }` of the open loupe.
+/// `{ width, height, scale, monitors, picks }` of the open loupe.
 fn info(loupe: &Loupe) -> Value {
     json!({
         "width": loupe.image().width(),
         "height": loupe.image().height(),
         "scale": loupe.scale().get(),
+        "monitors": crate::select::monitors_json(loupe.monitors(), loupe.image()),
         "picks": loupe.picks().iter().copied().map(color_json).collect::<Vec<_>>(),
     })
 }
 
-/// Captures the whole screen without interaction and freezes it. Opening an open loupe takes
-/// a new screenshot and keeps the multi-pick colors. A failed capture changes nothing.
+/// Captures the whole desktop without interaction and freezes it with the monitor layout.
+/// Opening an open loupe takes a new screenshot and keeps the multi-pick colors. A failed
+/// capture changes nothing.
 fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let NoParams {} = parse_params(params)?;
     let shot = session.platform().screen().capture(CaptureRequest {
         mode: CaptureMode::Screen,
         pointer: false,
     })?;
+    let monitors = crate::select::monitor_layout(session);
     let loupe = session.loupe_mut();
     match loupe {
-        Some(l) => l.refreeze(shot),
-        None => *loupe = Some(Loupe::new(shot)),
+        Some(l) => l.refreeze(shot, monitors),
+        None => *loupe = Some(Loupe::new(shot, monitors)),
     }
     Ok(session.loupe().map(info).unwrap_or(Value::Null))
 }
