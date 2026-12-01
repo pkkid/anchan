@@ -1,378 +1,17 @@
 //! Ops and their inverses: any sequence undone in reverse restores the document exactly, and
-//! refused ops leave it untouched. Also holds the document strategies `file.rs` shares.
+//! refused ops leave it untouched.
 #![cfg(test)]
 
 use proptest::prelude::*;
 use shade_core::geometry::PixelRect;
 use shade_core::testing::proptest_cases;
-use shade_core::{AnnotationId, Color, ErrorCode, Point, Rect, RgbaImage};
-use shade_doc::frame::{Angle, Offset, StopOffset};
-use shade_doc::style::{
-    ArrowHeads, ArrowPath, ArrowStyle, Dash, FontFamily, FontSize, HideMode, HideShape, HideStyle,
-    LineStyle, NumberStyle, Opacity, Percent, Px, ShapeStyle, StrokeStyle, StrokeWidth, TextAlign,
-    TextBackground, TextStyle,
-};
+use shade_core::{AnnotationId, Color, ErrorCode, Point, RgbaImage};
+use shade_doc::style::{NumberStyle, StrokeStyle};
 use shade_doc::{
-    Annotation, Aspect, Background, Border, CropTarget, Document, EmbeddedImage, FrameField,
-    FrameSettings, Gradient, GradientKind, Op, Points, ReorderTo, Shadow, Shape, Stop, Stops, Text,
+    Annotation, Aspect, CropTarget, Document, FrameField, Op, Points, ReorderTo, Shape,
 };
 
-// ---- Strategies (shared with file.rs) ----
-
-/// Coordinates mostly near the image, sometimes far out.
-fn coord() -> impl Strategy<Value = f64> {
-    prop_oneof![4 => -50.0f64..200.0, 1 => -1e8f64..1e8]
-}
-
-fn point() -> impl Strategy<Value = Point> {
-    (coord(), coord()).prop_map(|(x, y)| Point::new(x, y).unwrap())
-}
-
-fn rect() -> impl Strategy<Value = Rect> {
-    (coord(), coord(), 0.0f64..500.0, 0.0f64..500.0)
-        .prop_map(|(x, y, w, h)| Rect::new(x, y, w, h).unwrap())
-}
-
-fn color() -> impl Strategy<Value = Color> {
-    prop_oneof![
-        any::<[u8; 4]>().prop_map(|[r, g, b, a]| Color::from_rgba8(r, g, b, a)),
-        (0.0f64..=1.0, 0.0f64..=1.0, 0.0f64..=1.0, 0.0f64..=1.0)
-            .prop_map(|(r, g, b, a)| Color::new(r, g, b, a).unwrap()),
-    ]
-}
-
-fn width() -> impl Strategy<Value = StrokeWidth> {
-    (StrokeWidth::MIN..=StrokeWidth::MAX).prop_map(|v| StrokeWidth::new(v).unwrap())
-}
-
-fn px() -> impl Strategy<Value = Px> {
-    (0.0f64..=200.0).prop_map(|v| Px::new(v).unwrap())
-}
-
-fn opacity() -> impl Strategy<Value = Opacity> {
-    (0.0f64..=1.0).prop_map(|v| Opacity::new(v).unwrap())
-}
-
-fn percent() -> impl Strategy<Value = Percent> {
-    (0.0f64..=100.0).prop_map(|v| Percent::new(v).unwrap())
-}
-
-fn dash() -> impl Strategy<Value = Dash> {
-    prop_oneof![Just(Dash::Solid), Just(Dash::Dashed), Just(Dash::Dotted)]
-}
-
-fn line_style() -> impl Strategy<Value = LineStyle> {
-    (color(), width(), dash(), any::<bool>(), any::<bool>()).prop_map(
-        |(color, width, dash, outline, shadow)| LineStyle {
-            color,
-            width,
-            dash,
-            outline,
-            shadow,
-        },
-    )
-}
-
-fn shape_style() -> impl Strategy<Value = ShapeStyle> {
-    (color(), width(), dash(), prop::option::of(color()), px()).prop_map(
-        |(color, width, dash, fill, radius)| ShapeStyle {
-            color,
-            width,
-            dash,
-            fill,
-            radius,
-        },
-    )
-}
-
-fn text_style() -> impl Strategy<Value = TextStyle> {
-    let enums = (
-        prop_oneof![
-            Just(TextAlign::Left),
-            Just(TextAlign::Center),
-            Just(TextAlign::Right)
-        ],
-        prop_oneof![
-            Just(TextBackground::None),
-            Just(TextBackground::Pill),
-            Just(TextBackground::Box),
-            Just(TextBackground::Outline),
-        ],
-    );
-    (
-        "[A-Za-z ]{0,12}",
-        1.0f64..=300.0,
-        any::<(bool, bool)>(),
-        enums,
-        (color(), color(), opacity(), px()),
-    )
-        .prop_map(
-            |(font, size, (bold, italic), (align, background), (c, bg, op, radius))| TextStyle {
-                font: FontFamily::new(font).unwrap(),
-                size: FontSize::new(size).unwrap(),
-                bold,
-                italic,
-                align,
-                color: c,
-                background,
-                background_color: bg,
-                background_opacity: op,
-                radius,
-            },
-        )
-}
-
-fn hide_style() -> impl Strategy<Value = HideStyle> {
-    (
-        prop_oneof![
-            Just(HideMode::Blur),
-            Just(HideMode::Pixelate),
-            Just(HideMode::Redact)
-        ],
-        percent(),
-        prop_oneof![
-            Just(HideShape::Rect),
-            Just(HideShape::Rounded),
-            Just(HideShape::Ellipse)
-        ],
-        color(),
-    )
-        .prop_map(|(mode, strength, shape, color)| HideStyle {
-            mode,
-            strength,
-            shape,
-            color,
-        })
-}
-
-fn points() -> impl Strategy<Value = Points> {
-    prop::collection::vec(point(), 1..6).prop_map(|p| Points::new(p).unwrap())
-}
-
-pub fn shape() -> impl Strategy<Value = Shape> {
-    let stroke = || (color(), width()).prop_map(|(color, width)| StrokeStyle { color, width });
-    prop_oneof![
-        (points(), stroke()).prop_map(|(points, style)| Shape::Pen { points, style }),
-        (points(), stroke()).prop_map(|(points, style)| Shape::Highlighter { points, style }),
-        (point(), point(), line_style()).prop_map(|(start, end, style)| Shape::Line {
-            start,
-            end,
-            style
-        }),
-        (
-            point(),
-            point(),
-            prop::option::of(point()),
-            line_style(),
-            prop_oneof![
-                Just(ArrowHeads::None),
-                Just(ArrowHeads::End),
-                Just(ArrowHeads::Both)
-            ],
-            prop_oneof![
-                Just(ArrowPath::Straight),
-                Just(ArrowPath::Curved),
-                Just(ArrowPath::Elbow)
-            ],
-        )
-            .prop_map(|(start, end, control, line, heads, path)| Shape::Arrow {
-                start,
-                end,
-                control,
-                style: ArrowStyle { line, heads, path },
-            }),
-        (rect(), shape_style()).prop_map(|(rect, style)| Shape::Rect { rect, style }),
-        (rect(), shape_style()).prop_map(|(rect, style)| Shape::Oval { rect, style }),
-        (
-            point(),
-            "[a-zA-Z0-9 \\n\\t\u{e9}\u{1F600}]{0,40}",
-            text_style()
-        )
-            .prop_filter_map("control chars", |(origin, t, style)| {
-                Text::new(t).ok().map(|text| Shape::Text {
-                    origin,
-                    text,
-                    style,
-                })
-            }),
-        (point(), color(), color(), 1.0f64..100.0).prop_map(|(center, c, t, s)| Shape::Number {
-            center,
-            style: NumberStyle {
-                color: c,
-                text_color: t,
-                size: FontSize::new(s).unwrap(),
-            },
-        }),
-        (rect(), hide_style()).prop_map(|(rect, style)| Shape::Hide { rect, style }),
-    ]
-}
-
-fn image() -> impl Strategy<Value = RgbaImage> {
-    (1u32..6, 1u32..6).prop_flat_map(|(w, h)| {
-        prop::collection::vec(any::<u8>(), (w * h * 4) as usize)
-            .prop_map(move |px| RgbaImage::new(w, h, px).unwrap())
-    })
-}
-
-fn gradient() -> impl Strategy<Value = Gradient> {
-    (
-        prop_oneof![
-            Just(GradientKind::Linear),
-            Just(GradientKind::Radial),
-            Just(GradientKind::Conic)
-        ],
-        0.0f64..=360.0,
-        prop::collection::vec((0.0f64..=1.0, color()), 2..=5),
-    )
-        .prop_map(|(kind, angle, mut stops)| {
-            stops.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let stops = stops
-                .into_iter()
-                .map(|(o, color)| Stop {
-                    offset: StopOffset::new(o).unwrap(),
-                    color,
-                })
-                .collect();
-            Gradient {
-                kind,
-                angle: Angle::new(angle).unwrap(),
-                stops: Stops::new(stops).unwrap(),
-            }
-        })
-}
-
-fn background() -> impl Strategy<Value = Background> {
-    prop_oneof![
-        Just(Background::None),
-        color().prop_map(|color| Background::Solid { color }),
-        gradient().prop_map(|gradient| Background::Gradient { gradient }),
-        image().prop_map(|i| Background::Image {
-            image: EmbeddedImage::from_image(i).unwrap()
-        }),
-    ]
-}
-
-fn shadow() -> impl Strategy<Value = Shadow> {
-    (px(), -100.0f64..100.0, opacity()).prop_map(|(size, o, opacity)| Shadow {
-        size,
-        offset: Offset::new(o).unwrap(),
-        opacity,
-    })
-}
-
-fn border() -> impl Strategy<Value = Border> {
-    (px(), color()).prop_map(|(width, color)| Border { width, color })
-}
-
-fn aspect() -> impl Strategy<Value = Aspect> {
-    prop_oneof![
-        Just(Aspect::Auto),
-        (1u32..=1000, 1u32..=1000).prop_map(|(w, h)| Aspect::ratio(w, h).unwrap()),
-    ]
-}
-
-fn frame_field() -> impl Strategy<Value = FrameField> {
-    prop_oneof![
-        background().prop_map(FrameField::Background),
-        percent().prop_map(FrameField::Padding),
-        px().prop_map(FrameField::Radius),
-        shadow().prop_map(FrameField::Shadow),
-        border().prop_map(FrameField::Border),
-        aspect().prop_map(FrameField::Aspect),
-        any::<bool>().prop_map(FrameField::Balance),
-    ]
-}
-
-fn frame() -> impl Strategy<Value = FrameSettings> {
-    (
-        background(),
-        percent(),
-        px(),
-        shadow(),
-        border(),
-        aspect(),
-        any::<bool>(),
-    )
-        .prop_map(
-            |(background, padding, radius, shadow, border, aspect, balance)| FrameSettings {
-                background,
-                padding,
-                radius,
-                shadow,
-                border,
-                aspect,
-                balance,
-            },
-        )
-}
-
-fn crop_rect() -> impl Strategy<Value = Option<PixelRect>> {
-    prop::option::of(
-        (-2i32..8, -2i32..8, 0u32..8, 0u32..8).prop_map(|(x, y, width, height)| PixelRect {
-            x,
-            y,
-            width,
-            height,
-        }),
-    )
-}
-
-fn target() -> impl Strategy<Value = CropTarget> {
-    prop_oneof![Just(CropTarget::Shot), Just(CropTarget::Image)]
-}
-
-/// A valid document with up to 8 annotations, ids unique but with gaps.
-pub fn document() -> impl Strategy<Value = Document> {
-    (
-        image(),
-        frame(),
-        prop::collection::vec((1u64..5, shape()), 0..8),
-        any::<i32>(),
-        prop::collection::vec((target(), crop_rect()), 0..3),
-    )
-        .prop_map(|(img, frame, shapes, turns, crops)| {
-            let mut doc = Document::new(img).unwrap();
-            doc.apply(Op::Batch(
-                [
-                    FrameField::Background(frame.background),
-                    FrameField::Padding(frame.padding),
-                ]
-                .into_iter()
-                .chain([
-                    FrameField::Radius(frame.radius),
-                    FrameField::Shadow(frame.shadow),
-                    FrameField::Border(frame.border),
-                    FrameField::Aspect(frame.aspect),
-                    FrameField::Balance(frame.balance),
-                ])
-                .map(Op::SetFrame)
-                .collect(),
-            ))
-            .unwrap();
-            let mut id = 0;
-            for (i, (gap, shape)) in shapes.into_iter().enumerate() {
-                id += gap;
-                let annotation = Annotation {
-                    id: AnnotationId::new(id).unwrap(),
-                    shape,
-                };
-                doc.apply(Op::Add {
-                    index: i,
-                    annotation,
-                })
-                .unwrap();
-            }
-            doc.apply(Op::Rotate {
-                quarter_turns: turns,
-            })
-            .unwrap();
-            for (target, rect) in crops {
-                // Invalid crops are refused; that is fine here.
-                let _ = doc.apply(Op::Crop { target, rect });
-            }
-            doc
-        })
-}
+use crate::support::{badge, crop_rect, document, frame_field, id, shape, target};
 
 // ---- Op seeds: turned into ops against the document they are applied to ----
 
@@ -575,27 +214,21 @@ proptest! {
 
 // ---- Examples ----
 
+/// A 10 x 10 white document with number badges 1 to 4, bottom to top.
 fn sample() -> Document {
     let mut doc = Document::new(RgbaImage::filled(10, 10, Color::WHITE).unwrap()).unwrap();
-    for i in 1..=4 {
-        let annotation = Annotation {
-            id: AnnotationId::new(i).unwrap(),
-            shape: Shape::Number {
-                center: Point::new(i as f64, 0.0).unwrap(),
-                style: NumberStyle::default(),
-            },
-        };
-        doc.apply(Op::Add {
-            index: doc.annotations().len(),
-            annotation,
+    let adds = (1..=4)
+        .map(|i| Op::Add {
+            index: (i - 1) as usize,
+            annotation: badge(i, i as f64, 0.0),
         })
-        .unwrap();
-    }
+        .collect();
+    doc.apply(Op::Batch(adds)).unwrap();
     doc
 }
 
-fn id(v: u64) -> AnnotationId {
-    AnnotationId::new(v).unwrap()
+fn ids(v: &[u64]) -> Vec<AnnotationId> {
+    v.iter().map(|&v| id(v)).collect()
 }
 
 fn order(doc: &Document) -> Vec<u64> {
@@ -613,15 +246,15 @@ fn reorder_moves_a_selection_and_keeps_its_order() {
         (vec![2], ReorderTo::Index(2), vec![1, 3, 2, 4]),
         (vec![2], ReorderTo::Index(99), vec![1, 3, 4, 2]),
     ];
-    for (ids, to, want) in cases {
+    for (picked, to, want) in cases {
         let mut doc = sample();
         let undo = doc
             .apply(Op::Reorder {
-                ids: ids.iter().map(|&v| id(v)).collect(),
+                ids: ids(&picked),
                 to,
             })
             .unwrap();
-        assert_eq!(order(&doc), want, "{ids:?} {to:?}");
+        assert_eq!(order(&doc), want, "{picked:?} {to:?}");
         doc.apply(undo).unwrap();
         assert_eq!(doc, sample());
     }
@@ -632,16 +265,16 @@ fn every_kind_of_op_undoes_exactly() {
     let start = sample();
     let ops = [
         Op::Delete {
-            ids: vec![id(4), id(1), id(3)],
+            ids: ids(&[4, 1, 3]),
         },
         Op::Clear,
         Op::Move {
-            ids: vec![id(2), id(3)],
+            ids: ids(&[2, 3]),
             dx: 0.1,
             dy: -0.7,
         },
         Op::Arrange {
-            order: vec![id(4), id(2), id(3), id(1)],
+            order: ids(&[4, 2, 3, 1]),
         },
         Op::Rotate { quarter_turns: 3 },
         Op::Crop {
@@ -686,8 +319,8 @@ fn numbers_renumber_when_one_is_deleted() {
 #[test]
 fn hostile_ops_are_refused_and_change_nothing() {
     let start = sample();
-    let pen = |id| Annotation {
-        id: AnnotationId::new(id).unwrap(),
+    let pen = |v| Annotation {
+        id: id(v),
         shape: Shape::Pen {
             points: Points::new(vec![Point::ZERO]).unwrap(),
             style: StrokeStyle::pen(),
@@ -747,27 +380,17 @@ fn hostile_ops_are_refused_and_change_nothing() {
             },
             ErrorCode::BadParams,
         ),
-        (
-            Op::Delete {
-                ids: vec![id(1), id(1)],
-            },
-            ErrorCode::BadParams,
-        ),
-        (
-            Op::Delete {
-                ids: vec![id(1), id(50)],
-            },
-            ErrorCode::NotFound,
-        ),
+        (Op::Delete { ids: ids(&[1, 1]) }, ErrorCode::BadParams),
+        (Op::Delete { ids: ids(&[1, 50]) }, ErrorCode::NotFound),
         (
             Op::Arrange {
-                order: vec![id(1), id(2), id(3)],
+                order: ids(&[1, 2, 3]),
             },
             ErrorCode::BadParams,
         ),
         (
             Op::Arrange {
-                order: vec![id(1), id(1), id(2), id(3)],
+                order: ids(&[1, 1, 2, 3]),
             },
             ErrorCode::BadParams,
         ),
@@ -822,26 +445,14 @@ fn the_annotation_cap_holds() {
     let adds = (0..max)
         .map(|i| Op::Add {
             index: i,
-            annotation: Annotation {
-                id: AnnotationId::new(i as u64 + 1).unwrap(),
-                shape: Shape::Number {
-                    center: Point::ZERO,
-                    style: NumberStyle::default(),
-                },
-            },
+            annotation: badge(i as u64 + 1, 0.0, 0.0),
         })
         .collect();
     doc.apply(Op::Batch(adds)).unwrap();
-    let next = doc.next_annotation_id().unwrap();
+    let next = doc.next_annotation_id().unwrap().get();
     let more = Op::Add {
         index: 0,
-        annotation: Annotation {
-            id: next,
-            shape: Shape::Number {
-                center: Point::ZERO,
-                style: NumberStyle::default(),
-            },
-        },
+        annotation: badge(next, 0.0, 0.0),
     };
     assert_eq!(doc.apply(more).unwrap_err().code, ErrorCode::BadParams);
 }

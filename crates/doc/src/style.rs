@@ -95,31 +95,23 @@ bounded! {
     FontSize, 1.0, 2048.0
 }
 
-impl StrokeWidth {
-    pub(crate) const fn of(v: f64) -> StrokeWidth {
-        StrokeWidth(v)
-    }
-}
-
 impl Px {
     /// Zero pixels.
     pub const ZERO: Px = Px(0.0);
-
-    pub(crate) const fn of(v: f64) -> Px {
-        Px(v)
-    }
 }
 
 impl Opacity {
     /// Fully opaque.
     pub const OPAQUE: Opacity = Opacity(1.0);
 
+    /// An opacity known to be in range, for defaults in this crate.
     pub(crate) const fn of(v: f64) -> Opacity {
         Opacity(v)
     }
 }
 
 impl Percent {
+    /// A percentage known to be in range, for defaults in this crate.
     pub(crate) const fn of(v: f64) -> Percent {
         Percent(v)
     }
@@ -233,7 +225,7 @@ impl StrokeStyle {
     pub fn pen() -> StrokeStyle {
         StrokeStyle {
             color: red(),
-            width: StrokeWidth::of(4.0),
+            width: DEFAULT_WIDTH,
         }
     }
 
@@ -241,7 +233,7 @@ impl StrokeStyle {
     pub fn highlighter() -> StrokeStyle {
         StrokeStyle {
             color: Color::from_rgba8(255, 214, 0, 102),
-            width: StrokeWidth::of(20.0),
+            width: StrokeWidth(20.0),
         }
     }
 }
@@ -266,7 +258,7 @@ impl Default for LineStyle {
     fn default() -> Self {
         LineStyle {
             color: red(),
-            width: StrokeWidth::of(4.0),
+            width: DEFAULT_WIDTH,
             dash: Dash::Solid,
             outline: false,
             shadow: false,
@@ -306,7 +298,7 @@ impl Default for ShapeStyle {
     fn default() -> Self {
         ShapeStyle {
             color: red(),
-            width: StrokeWidth::of(4.0),
+            width: DEFAULT_WIDTH,
             dash: Dash::Solid,
             fill: None,
             radius: Px::ZERO,
@@ -398,7 +390,7 @@ impl Default for TextStyle {
             background: TextBackground::None,
             background_color: Color::WHITE,
             background_opacity: Opacity::OPAQUE,
-            radius: Px::of(6.0),
+            radius: Px(6.0),
         }
     }
 }
@@ -450,6 +442,10 @@ impl Default for HideStyle {
     }
 }
 
+/// The stroke width every default line, arrow and shape starts with.
+const DEFAULT_WIDTH: StrokeWidth = StrokeWidth(4.0);
+
+/// The color every default annotation starts with.
 fn red() -> Color {
     Color::from_rgba8(230, 40, 40, 255)
 }
@@ -471,7 +467,6 @@ mod tests {
             f64::from(serde_json::from_str::<Percent>("100").unwrap()),
             100.0
         );
-        assert_eq!(StrokeWidth::of(1.0).get(), 1.0);
     }
 
     #[test]

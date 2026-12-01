@@ -3,11 +3,10 @@
 
 use proptest::prelude::*;
 use shade_core::testing::proptest_cases;
-use shade_core::{AnnotationId, Color, ErrorCode, Point, RgbaImage};
-use shade_doc::style::NumberStyle;
-use shade_doc::{Annotation, Document, EmbeddedImage, Op, Shape};
+use shade_core::{Color, ErrorCode, RgbaImage};
+use shade_doc::{Document, EmbeddedImage, Op};
 
-use crate::ops::document;
+use crate::support::{badge, document};
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(proptest_cases()))]
@@ -45,13 +44,7 @@ fn sample() -> Document {
         Document::new(RgbaImage::filled(3, 2, Color::from_rgba8(1, 2, 3, 255)).unwrap()).unwrap();
     doc.apply(Op::Add {
         index: 0,
-        annotation: Annotation {
-            id: AnnotationId::new(7).unwrap(),
-            shape: Shape::Number {
-                center: Point::new(1.5, 1.0).unwrap(),
-                style: NumberStyle::default(),
-            },
-        },
+        annotation: badge(7, 1.5, 1.0),
     })
     .unwrap();
     doc

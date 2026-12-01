@@ -28,4 +28,5 @@ The Snap document: source image, frame settings, ordered annotations and inverti
   versions, broken base64 or PNG, and files over `MAX_SHADE_BYTES` fail with `bad_params`.
 
 Test it alone with `cargo test -p shade-doc`. `tests/doc/ops.rs` holds the property test that
-any op sequence undone in reverse restores the document, and the strategies `file.rs` reuses.
+any op sequence undone in reverse restores the document; `tests/doc/support.rs` holds the
+document strategies and fixtures the test modules share.
