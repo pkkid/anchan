@@ -10,6 +10,8 @@ use shade_platform::{
     ClipboardData, ColorSampler, Fixture, Platform, RgbaImage, Service, Services,
 };
 
+use crate::support::{fails, hex, run};
+
 /// A 3x1 screen: red, green, blue.
 fn screen() -> RgbaImage {
     RgbaImage::new(3, 1, vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]).unwrap()
@@ -17,19 +19,6 @@ fn screen() -> RgbaImage {
 
 fn session(fx: &Fixture) -> Session {
     Session::new().unwrap().with_platform(Platform::fixture(fx))
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
-}
-
-fn hex(s: &Session) -> String {
-    s.pick().to_json()["hex"].as_str().unwrap().to_owned()
 }
 
 fn clip(fx: &Fixture) -> Option<String> {

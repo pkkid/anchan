@@ -6,13 +6,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use shade_core::{Clock, Color, ErrorCode, ManualClock, PixelRect};
+use shade_core::{Clock, Color, ErrorCode, ManualClock};
 use shade_doc::Document;
 use shade_engine::history;
 use shade_engine::snap::SnapState;
 use shade_engine::{History, Session};
 use shade_fs::testing::TempDir;
 use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage, Service};
+
+use crate::support::{fails, one_exact_step, rect, run, steps};
 
 /// An 8 x 4 baseline JPEG, solid rgb(200, 40, 40), 4:4:4, made once with an image tool.
 const JPEG: &[u8] = &[
@@ -47,15 +49,6 @@ fn screen() -> RgbaImage {
     RgbaImage::new(6, 4, px).unwrap()
 }
 
-fn rect(x: i32, y: i32, width: u32, height: u32) -> PixelRect {
-    PixelRect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
-
 /// A session on a fixture with [`screen`] and a manual clock, plus handles to both.
 fn session() -> (Session, Fixture, Arc<ManualClock>) {
     let fixture = Fixture::with_screen(screen());
@@ -65,35 +58,6 @@ fn session() -> (Session, Fixture, Arc<ManualClock>) {
         .with_platform(Platform::fixture(&fixture))
         .with_clock(clock.clone());
     (s, fixture, clock)
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
-}
-
-fn steps(s: &Session) -> usize {
-    s.undo().undo_len(History::Doc)
-}
-
-/// Runs `id` and checks it is exactly one Doc undo step that undoes to the state before and
-/// redoes to the state after.
-fn one_exact_step(s: &mut Session, id: &str, params: Value) -> SnapState {
-    let before = s.snap().clone();
-    let n = steps(s);
-    run(s, id, params);
-    let after = s.snap().clone();
-    assert_ne!(after, before, "{id} changed nothing");
-    assert_eq!(steps(s), n + 1, "{id} is not one undo step");
-    run(s, "snap.undo", json!({}));
-    assert_eq!(s.snap(), &before, "{id} did not undo exactly");
-    run(s, "snap.redo", json!({}));
-    assert_eq!(s.snap(), &after, "{id} did not redo exactly");
-    after
 }
 
 fn image(s: &Session) -> &RgbaImage {
@@ -261,7 +225,7 @@ fn open_reads_each_format_as_one_exact_undo_step() {
     let (mut s, _, _) = session();
     for (path, format) in files(&dir) {
         let path_str = path.to_string_lossy().into_owned();
-        let after = one_exact_step(&mut s, "snap.open", json!({"path": path_str}));
+        let (_, after) = one_exact_step(&mut s, "snap.open", json!({"path": path_str}));
         let out = after.to_json();
         assert_eq!(out["format"], format);
         assert_eq!(out["path"], path_str.as_str());
@@ -313,7 +277,7 @@ fn paste_an_image_and_an_image_file_as_exact_undo_steps() {
     let (mut s, fixture, _) = session();
     let small = RgbaImage::filled(2, 3, Color::WHITE).unwrap();
     fixture.set_clipboard(Some(ClipboardData::Image(small.clone())));
-    let after = one_exact_step(&mut s, "snap.paste", json!({}));
+    let (_, after) = one_exact_step(&mut s, "snap.paste", json!({}));
     assert_eq!(after.document().unwrap().source().image(), &small);
     assert!(after.dirty());
 
@@ -321,7 +285,7 @@ fn paste_an_image_and_an_image_file_as_exact_undo_steps() {
     let junk = dir.path().join("junk.txt");
     std::fs::write(&junk, "x").unwrap();
     fixture.set_clipboard(Some(ClipboardData::Files(vec![junk, paths[2].clone()])));
-    let after = one_exact_step(&mut s, "snap.paste", json!({}));
+    let (_, after) = one_exact_step(&mut s, "snap.paste", json!({}));
     assert_eq!(after.document().unwrap().source().image(), &screen());
     assert_eq!(after.path(), None, "a pasted file is not tied to its path");
     assert!(after.dirty());
@@ -356,7 +320,7 @@ fn paste_with_nothing_to_paste_changes_nothing() {
 fn crop_and_rotate_are_exact_undo_steps() {
     let (mut s, _, _) = session();
     run(&mut s, "snap.capture", json!({"mode": "screen"}));
-    let after = one_exact_step(
+    let (_, after) = one_exact_step(
         &mut s,
         "snap.crop.set",
         json!({"target": "shot", "rect": {"x": 1, "y": 0, "width": 4, "height": 3}}),
@@ -365,7 +329,7 @@ fn crop_and_rotate_are_exact_undo_steps() {
         after.document().unwrap().crop().shot,
         Some(rect(1, 0, 4, 3))
     );
-    let after = one_exact_step(
+    let (_, after) = one_exact_step(
         &mut s,
         "snap.crop.set",
         json!({"target": "image", "rect": {"x": 0, "y": 0, "width": 500, "height": 300}}),
@@ -374,7 +338,7 @@ fn crop_and_rotate_are_exact_undo_steps() {
         after.document().unwrap().crop().image,
         Some(rect(0, 0, 500, 300))
     );
-    let after = one_exact_step(&mut s, "snap.crop.reset", json!({}));
+    let (_, after) = one_exact_step(&mut s, "snap.crop.reset", json!({}));
     assert_eq!(after.document().unwrap().crop(), shade_doc::Crop::default());
     for turns in [1, -1, 2, 7] {
         one_exact_step(&mut s, "snap.rotate", json!({"quarter_turns": turns}));
@@ -449,7 +413,7 @@ fn new_closes_the_image_undoably_and_edits_need_one() {
         fails(&mut s, "snap.crop.reset", json!({})),
         ErrorCode::Disabled
     );
-    let after = one_exact_step(&mut s, "snap.new", json!({}));
+    let (_, after) = one_exact_step(&mut s, "snap.new", json!({}));
     assert_eq!(after, SnapState::default());
     assert_eq!(after.to_json(), json!({"open": false}));
 }

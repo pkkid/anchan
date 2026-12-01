@@ -3,10 +3,12 @@
 //! it (docs/commands.md, snap, Selection).
 #![cfg(test)]
 
-use serde_json::{Value, json};
-use shade_core::{ErrorCode, PixelRect};
+use serde_json::json;
+use shade_core::ErrorCode;
 use shade_engine::{History, Session, Tool, WindowRequest};
 use shade_platform::{ClipboardData, Fixture, Monitor, Platform, RgbaImage, Service};
+
+use crate::support::{fails, rect, run};
 
 /// An 8 x 2 desktop of two 4 x 2 monitors, every pixel distinct.
 fn desktop() -> RgbaImage {
@@ -30,15 +32,6 @@ fn monitor(name: &str, x: i32) -> Monitor {
     }
 }
 
-fn rect(x: i32, y: i32, width: u32, height: u32) -> PixelRect {
-    PixelRect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
-
 /// A session with a window on a fixture desktop of two monitors at 2x.
 fn session() -> (Session, Fixture) {
     let fx = Fixture::with_screen(desktop());
@@ -48,15 +41,6 @@ fn session() -> (Session, Fixture) {
         .with_platform(Platform::fixture(&fx));
     s.set_has_window(true);
     (s, fx)
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
 }
 
 #[test]

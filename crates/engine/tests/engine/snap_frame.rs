@@ -5,11 +5,18 @@
 use serde_json::{Value, json};
 use shade_core::{Color, ErrorCode};
 use shade_doc::Document;
-use shade_engine::snap::SnapState;
-use shade_engine::{Config, History, Session};
+use shade_engine::{Config, Session};
 use shade_fs::AppDirs;
 use shade_fs::testing::TempDir;
 use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage};
+
+use crate::support::{fails, one_exact_step, run, steps};
+
+/// [`one_exact_step`] for a frame command, which also answers with the frame it set.
+fn one_frame_step(s: &mut Session, id: &str, params: Value) {
+    let (out, after) = one_exact_step(s, id, params);
+    assert_eq!(out["frame"], after.to_json()["frame"], "{id} result");
+}
 
 fn screen() -> RgbaImage {
     RgbaImage::filled(6, 4, Color::from_rgba8(10, 20, 30, 255)).unwrap()
@@ -29,19 +36,6 @@ fn captured() -> Session {
     let (mut s, _) = session_with(Config::in_memory());
     run(&mut s, "snap.capture", json!({"mode": "screen"}));
     s
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
-}
-
-fn steps(s: &Session) -> usize {
-    s.undo().undo_len(History::Doc)
 }
 
 fn frame(s: &Session) -> Value {
@@ -65,22 +59,6 @@ fn gradient() -> Value {
             {"offset": 1.0, "color": red()},
         ],
     })
-}
-
-/// Runs `id` and checks it is exactly one Doc undo step that undoes and redoes bit for bit.
-fn one_exact_step(s: &mut Session, id: &str, params: Value) -> SnapState {
-    let before = s.snap().clone();
-    let n = steps(s);
-    let out = run(s, id, params);
-    let after = s.snap().clone();
-    assert_ne!(after, before, "{id} changed nothing");
-    assert_eq!(out["frame"], after.to_json()["frame"], "{id} result");
-    assert_eq!(steps(s), n + 1, "{id} is not one undo step");
-    run(s, "snap.undo", json!({}));
-    assert_eq!(s.snap(), &before, "{id} did not undo exactly");
-    run(s, "snap.redo", json!({}));
-    assert_eq!(s.snap(), &after, "{id} did not redo exactly");
-    after
 }
 
 #[test]
@@ -110,7 +88,7 @@ fn each_frame_command_is_one_undoable_step() {
         ("snap.frame.background.set", json!({"kind": "none"})),
     ];
     for (id, params) in cases {
-        one_exact_step(&mut s, id, params);
+        one_frame_step(&mut s, id, params);
     }
     let f = frame(&s);
     assert_eq!(f["background"], json!({"kind": "none"}));

@@ -11,6 +11,8 @@ use shade_engine::{Config, Session, Tool, WindowRequest};
 use shade_fs::AppDirs;
 use shade_fs::testing::TempDir;
 
+use crate::support::{fails, run};
+
 /// A config dir in a temp dir, and sessions opened on it as separate runs of Shade would be.
 struct Disk {
     dir: TempDir,
@@ -43,15 +45,6 @@ impl Disk {
         let doc: Value = serde_json::from_str(&text).unwrap();
         doc["settings"]["ruler"].clone()
     }
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
 }
 
 /// Every ruler setting, read through `settings.get` (not the ruler commands).

@@ -11,6 +11,8 @@ use shade_fs::AppDirs;
 use shade_fs::testing::TempDir;
 use shade_platform::{Fixture, Platform, RgbaImage};
 
+use crate::support::{fails, run, steps};
+
 fn screen() -> RgbaImage {
     RgbaImage::new(8, 6, vec![128; 8 * 6 * 4]).unwrap()
 }
@@ -24,19 +26,6 @@ fn session() -> Session {
     run(&mut s, "snap.capture", json!({"mode": "screen"}));
     s.undo_mut().clear(History::Doc);
     s
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
-}
-
-fn steps(s: &Session) -> usize {
-    s.undo().undo_len(History::Doc)
 }
 
 fn rect(s: &mut Session, x: f64, y: f64) -> u64 {

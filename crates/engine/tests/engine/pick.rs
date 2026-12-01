@@ -11,19 +11,6 @@ fn session() -> Session {
     Session::new().unwrap()
 }
 
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
-}
-
-fn hex(s: &Session) -> String {
-    s.pick().to_json()["hex"].as_str().unwrap().to_owned()
-}
-
 #[test]
 fn get_returns_the_default_state() {
     let mut s = session();
@@ -552,6 +539,8 @@ fn sample_image_errors() {
 // pick.copy and pick.paste through the Fixture clipboard.
 
 use shade_platform::{ClipboardData, Fixture, Platform, Service};
+
+use crate::support::{fails, hex, run};
 
 fn with_fixture() -> (Fixture, Session) {
     let fx = Fixture::new();

@@ -8,11 +8,13 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use base64::Engine as _;
-use serde_json::{Value, json};
+use serde_json::json;
 use shade_core::{ErrorCode, ManualClock};
 use shade_engine::Session;
 use shade_fs::testing::TempDir;
 use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage, Service};
+
+use crate::support::{fails, run};
 
 /// A 6 x 4 screen where every pixel differs, with a translucent top row.
 fn screen() -> RgbaImage {
@@ -38,15 +40,6 @@ fn session() -> (Session, Fixture) {
         .with_platform(Platform::fixture(&fixture))
         .with_clock(clock);
     (s, fixture)
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
 }
 
 fn decode(path: &Path) -> RgbaImage {

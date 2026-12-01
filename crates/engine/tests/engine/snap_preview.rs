@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use shade_engine::Session;
 use shade_platform::{Fixture, Platform, RgbaImage};
 
+use crate::support::run;
+
 /// A 2560 x 1440 screen with some texture, so nothing compresses away.
 fn screen() -> RgbaImage {
     let (w, h) = (2560u32, 1440u32);
@@ -20,11 +22,6 @@ fn screen() -> RgbaImage {
         }
     }
     RgbaImage::new(w, h, px).unwrap()
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
 /// A captured 2560 x 1440 screen with a frame and several annotations; the id of a rect.

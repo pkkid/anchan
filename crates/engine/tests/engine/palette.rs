@@ -8,17 +8,10 @@ use shade_engine::{Config, History, Session};
 use shade_fs::AppDirs;
 use shade_fs::testing::TempDir;
 
+use crate::support::{fails, run};
+
 fn session() -> Session {
     Session::new().unwrap()
-}
-
-fn run(s: &mut Session, id: &str, params: Value) -> Value {
-    s.execute(id, params)
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
-}
-
-fn fails(s: &mut Session, id: &str, params: Value) -> ErrorCode {
-    s.execute(id, params).unwrap_err().code
 }
 
 fn get(s: &mut Session, name: &str) -> Value {
