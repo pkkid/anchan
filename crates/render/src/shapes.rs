@@ -21,18 +21,18 @@
 //! in black or white, whichever stands out from the stroke color.
 //!
 //! An arrowhead is a triangle [`HEAD_LENGTH`] widths long and [`HEAD_HALF_WIDTH`] widths to
-//! each side, so it stays within the [`HEAD_WIDTHS`](shade_core::arrow::HEAD_WIDTHS) reach the editor hit-tests. The shaft stops
-//! short of the tip so its cap stays under the head.
+//! each side, so it stays within the [`HEAD_WIDTHS`](shade_core::arrow::HEAD_WIDTHS) reach the
+//! editor hit-tests. The shaft stops short of the tip so its cap stays under the head.
 
 use shade_core::arrow::{self, Route};
 use shade_core::{Color, Error, Point, Rect};
 use tiny_skia::{
-    FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapMut, PixmapPaint,
+    FillRule, LineCap, LineJoin, Path, PathBuilder, Pixmap, PixmapMut, PixmapPaint,
     PremultipliedColorU8, Stroke, StrokeDash, Transform,
 };
 
-use crate::frame::{MAX_SHADOW_PIXELS, paint_color, rounded_rect};
 use crate::pipeline::DrawCtx;
+use crate::raster::{box_blur, rounded_rect, shadow_buffer, sk_rect, solid as paint};
 
 /// An arrowhead's length from tip to base, in stroke widths.
 pub const HEAD_LENGTH: f64 = 2.5;
@@ -184,7 +184,7 @@ pub fn draw(out: &mut PixmapMut<'_>, shape: &Shape, ctx: &mut DrawCtx<'_>) -> Re
             if w <= 0.0 {
                 return Ok(());
             }
-            if let Some(path) = polyline(points, to_out) {
+            if let Some(path) = polyline(points.iter().map(|p| (p.x(), p.y())), to_out) {
                 let stroke = stroke(w, Dash::Solid, LineCap::Round, LineJoin::Round);
                 out.stroke_path(&path, &paint(*color), &stroke, Transform::identity(), None);
             } else if let Some(p) = points.first() {
@@ -194,7 +194,7 @@ pub fn draw(out: &mut PixmapMut<'_>, shape: &Shape, ctx: &mut DrawCtx<'_>) -> Re
         Shape::Line { start, end, style } => {
             let w = checked_width(style.width)? * scale;
             let parts = Parts {
-                shaft: polyline(&[*start, *end], to_out),
+                shaft: polyline([start, end].map(|p| (p.x(), p.y())).into_iter(), to_out),
                 heads: Vec::new(),
             };
             draw_line(out, &parts, style, w, scale)?;
@@ -251,13 +251,6 @@ fn checked_width(w: f64) -> Result<f64, Error> {
     }
 }
 
-fn paint(c: Color) -> Paint<'static> {
-    let mut p = Paint::default();
-    p.set_color(paint_color(c));
-    p.anti_alias = true;
-    p
-}
-
 /// A stroke of width `w` (output pixels) with `dash`. Dashes and dots override `cap`.
 fn stroke(w: f64, dash: Dash, cap: LineCap, join: LineJoin) -> Stroke {
     let wf = w as f32;
@@ -278,17 +271,20 @@ fn stroke(w: f64, dash: Dash, cap: LineCap, join: LineJoin) -> Stroke {
     }
 }
 
-/// The polyline through `points` in output pixels, or `None` with fewer than two distinct
-/// points.
-fn polyline(points: &[Point], to_out: Transform) -> Option<Path> {
-    let first = points.first()?;
-    if points.iter().all(|p| p == first) {
+/// The polyline through `points` (source pixels) in output pixels, or `None` with fewer than
+/// two distinct points.
+fn polyline(
+    mut points: impl Iterator<Item = (f64, f64)> + Clone,
+    to_out: Transform,
+) -> Option<Path> {
+    let first = points.next()?;
+    if points.clone().all(|p| p == first) {
         return None;
     }
     let mut b = PathBuilder::new();
-    b.move_to(first.x() as f32, first.y() as f32);
-    for p in &points[1..] {
-        b.line_to(p.x() as f32, p.y() as f32);
+    b.move_to(first.0 as f32, first.1 as f32);
+    for (x, y) in points {
+        b.line_to(x as f32, y as f32);
     }
     b.finish()?.transform(to_out)
 }
@@ -308,16 +304,8 @@ fn dot(out: &mut PixmapMut<'_>, p: Point, w: f64, color: Color, to_out: Transfor
     }
 }
 
-fn sk_rect(r: Rect) -> Option<tiny_skia::Rect> {
-    tiny_skia::Rect::from_xywh(
-        r.x() as f32,
-        r.y() as f32,
-        r.width() as f32,
-        r.height() as f32,
-    )
-}
-
 /// A line or arrow in output pixels: the shaft and the filled heads.
+#[derive(Default)]
 struct Parts {
     shaft: Option<Path>,
     heads: Vec<Path>,
@@ -332,17 +320,10 @@ fn arrow_parts(
     elbow: bool,
     to_out: Transform,
 ) -> Parts {
-    let Some((before_end, after_start)) = arrow::tip_directions(points) else {
-        return Parts {
-            shaft: None,
-            heads: Vec::new(),
-        };
-    };
-    let (Some(&start), Some(&end)) = (points.first(), points.last()) else {
-        return Parts {
-            shaft: None,
-            heads: Vec::new(),
-        };
+    let (Some((before_end, after_start)), Some(&start), Some(&end)) =
+        (arrow::tip_directions(points), points.first(), points.last())
+    else {
+        return Parts::default();
     };
     // The shaft stops this far before a tip with a head, so its cap stays under the head.
     let trim = width * HEAD_LENGTH * 0.7;
@@ -367,17 +348,10 @@ fn arrow_parts(
         shaft.reverse();
         out.extend(head(start, after_start));
     }
-    let shaft = (shaft.len() >= 2 && shaft.iter().any(|p| *p != shaft[0]))
-        .then(|| {
-            let mut b = PathBuilder::new();
-            b.move_to(shaft[0].0 as f32, shaft[0].1 as f32);
-            for p in &shaft[1..] {
-                b.line_to(p.0 as f32, p.1 as f32);
-            }
-            b.finish().and_then(|p| p.transform(to_out))
-        })
-        .flatten();
-    Parts { shaft, heads: out }
+    Parts {
+        shaft: polyline(shaft.into_iter(), to_out),
+        heads: out,
+    }
 }
 
 /// Shortens the polyline `pts` by `by` from its last point, keeping at least its first point.
@@ -497,7 +471,8 @@ fn draw_outline(
 /// Draws a soft black shadow of `parts`, offset down and right by half the width (at least
 /// 1 px at 1x) and blurred by about the width (at most [`MAX_SHADOW_BLUR`] px). It is computed
 /// over the output plus a halo, so a shape outside an export crop still casts into it. Fails
-/// with `bad_params` when that buffer would be over [`MAX_SHADOW_PIXELS`].
+/// with `bad_params` when that buffer would be over
+/// [`MAX_SHADOW_PIXELS`](crate::frame::MAX_SHADOW_PIXELS).
 fn draw_shadow(
     out: &mut PixmapMut<'_>,
     parts: &Parts,
@@ -532,24 +507,18 @@ fn draw_shadow(
     }) else {
         return Ok(());
     };
-    let margin = (3 * blur + 2) as f32;
-    let l = (bounds.left() + offset - margin).floor().max(-margin);
-    let t = (bounds.top() + offset - margin).floor().max(-margin);
-    let r = (bounds.right() + offset + margin)
-        .ceil()
-        .min(out.width() as f32 + margin);
-    let b = (bounds.bottom() + offset + margin)
-        .ceil()
-        .min(out.height() as f32 + margin);
-    if r <= l || b <= t {
+    let shifted = [
+        bounds.left() + offset,
+        bounds.top() + offset,
+        bounds.right() + offset,
+        bounds.bottom() + offset,
+    ];
+    let size = (out.width(), out.height());
+    let Some([l, t, r, b]) = shadow_buffer(shifted, blur, size, ("an annotation shadow", "scale"))?
+    else {
         return Ok(());
-    }
-    if f64::from(r - l) * f64::from(b - t) > MAX_SHADOW_PIXELS as f64 {
-        return Err(Error::bad_params(format!(
-            "an annotation shadow would need over {MAX_SHADOW_PIXELS} px; use a smaller scale"
-        )));
-    }
-    // Checked above, so the casts cannot truncate.
+    };
+    // Checked by `shadow_buffer`, so the casts cannot truncate.
     let (bw, bh) = ((r - l) as u32, (b - t) as u32);
     let Some(mut buf) = Pixmap::new(bw, bh) else {
         return Ok(());
@@ -561,11 +530,7 @@ fn draw_shadow(
     }
     let (wu, hu) = (bw as usize, bh as usize);
     let mut a: Vec<u8> = buf.pixels().iter().map(|p| p.alpha()).collect();
-    let mut tmp = vec![0u8; a.len()];
-    for _ in 0..3 {
-        box_pass(&a, &mut tmp, wu, hu, blur, true);
-        box_pass(&tmp, &mut a, wu, hu, blur, false);
-    }
+    box_blur(&mut a, wu, hu, blur);
     for (px, v) in buf.pixels_mut().iter_mut().zip(&a) {
         let alpha = (f64::from(*v) * SHADOW_OPACITY).round() as u8;
         *px = PremultipliedColorU8::from_rgba(0, 0, 0, alpha)
@@ -580,34 +545,6 @@ fn draw_shadow(
         None,
     );
     Ok(())
-}
-
-/// One pass of a box blur of radius `r` over `data` (`w` by `h`) into `tmp`; outside is zero.
-fn box_pass(data: &[u8], tmp: &mut [u8], w: usize, h: usize, r: usize, horizontal: bool) {
-    let (len, lines) = if horizontal { (w, h) } else { (h, w) };
-    let idx = |line: usize, i: usize| {
-        if horizontal {
-            line * w + i
-        } else {
-            i * w + line
-        }
-    };
-    let span = (2 * r + 1) as u32;
-    for line in 0..lines {
-        let mut sum: u32 = 0;
-        for i in 0..=r.min(len.saturating_sub(1)) {
-            sum += u32::from(data[idx(line, i)]);
-        }
-        for i in 0..len {
-            tmp[idx(line, i)] = ((sum + span / 2) / span) as u8;
-            if i + r + 1 < len {
-                sum += u32::from(data[idx(line, i + r + 1)]);
-            }
-            if i >= r {
-                sum -= u32::from(data[idx(line, i - r)]);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

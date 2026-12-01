@@ -7,6 +7,7 @@ pub mod fonts;
 pub mod frame;
 pub mod hide;
 pub mod pipeline;
+mod raster;
 pub mod shapes;
 pub mod text;
 

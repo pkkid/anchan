@@ -24,9 +24,11 @@ use shade_core::geometry::PixelRect;
 use shade_core::image::MAX_PIXELS;
 use shade_core::{Color, Error, RgbaImage};
 use tiny_skia::{
-    FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PremultipliedColorU8,
-    Rect, SpreadMode, Stroke, Transform,
+    FillRule, FilterQuality, Mask, Paint, Pattern, Pixmap, PremultipliedColorU8, Rect, SpreadMode,
+    Stroke, Transform,
 };
+
+use crate::raster::{box_blur, paint_color, rounded_rect, shadow_buffer, sk_pixel_rect, solid};
 
 /// The most stops a gradient may have.
 pub const MAX_STOPS: usize = 5;
@@ -329,28 +331,17 @@ fn margins(source: &RgbaImage, crop: PixelRect) -> Option<(Sides, [u8; 4])> {
     ))
 }
 
-/// `sides` after `turns` clockwise quarter turns.
+/// `sides` after `turns` clockwise quarter turns: each turn moves every margin one side on
+/// (left to top, top to right, and so on).
 fn rotate_sides(s: Sides, turns: u8) -> Sides {
-    match turns % 4 {
-        1 => Sides {
-            left: s.bottom,
-            top: s.left,
-            right: s.top,
-            bottom: s.right,
-        },
-        2 => Sides {
-            left: s.right,
-            top: s.bottom,
-            right: s.left,
-            bottom: s.top,
-        },
-        3 => Sides {
-            left: s.top,
-            top: s.right,
-            right: s.bottom,
-            bottom: s.left,
-        },
-        _ => s,
+    let mut v = [s.left, s.top, s.right, s.bottom];
+    v.rotate_right(usize::from(turns % 4));
+    let [left, top, right, bottom] = v;
+    Sides {
+        left,
+        top,
+        right,
+        bottom,
     }
 }
 
@@ -507,36 +498,9 @@ impl Layout {
     }
 }
 
-/// A rectangle with corner radius `r` (already clamped).
-pub(crate) fn rounded_rect(rect: Rect, r: f32) -> Option<Path> {
-    if r <= 0.0 {
-        return Some(PathBuilder::from_rect(rect));
-    }
-    // Cubic approximation of a quarter circle.
-    let k = r * (1.0 - 0.552_284_8);
-    let (l, t, rt, b) = (rect.left(), rect.top(), rect.right(), rect.bottom());
-    let mut p = PathBuilder::new();
-    p.move_to(l + r, t);
-    p.line_to(rt - r, t);
-    p.cubic_to(rt - k, t, rt, t + k, rt, t + r);
-    p.line_to(rt, b - r);
-    p.cubic_to(rt, b - k, rt - k, b, rt - r, b);
-    p.line_to(l + r, b);
-    p.cubic_to(l + k, b, l, b - k, l, b - r);
-    p.line_to(l, t + r);
-    p.cubic_to(l, t + k, l + k, t, l + r, t);
-    p.close();
-    p.finish()
-}
-
-pub(crate) fn paint_color(c: Color) -> tiny_skia::Color {
-    tiny_skia::Color::from_rgba(c.r() as f32, c.g() as f32, c.b() as f32, c.a() as f32)
-        .unwrap_or(tiny_skia::Color::TRANSPARENT)
-}
-
 /// A rect in output pixels from a 1x canvas rect.
 fn out_rect(r: PixelRect, to_out: Transform) -> Option<Rect> {
-    Rect::from_xywh(r.x as f32, r.y as f32, r.width as f32, r.height as f32)?.transform(to_out)
+    sk_pixel_rect(r)?.transform(to_out)
 }
 
 /// Fills the whole output with the background.
@@ -639,35 +603,6 @@ fn draw_gradient(out: &mut Pixmap, g: &Gradient, layout: &Layout, scale: f64) {
     }
 }
 
-/// One pass of a box blur of radius `r` over rows of `data` (`w` by `h`), into `tmp`.
-fn box_pass(data: &[u8], tmp: &mut [u8], w: usize, h: usize, r: usize, horizontal: bool) {
-    let (len, lines) = if horizontal { (w, h) } else { (h, w) };
-    let idx = |line: usize, i: usize| {
-        if horizontal {
-            line * w + i
-        } else {
-            i * w + line
-        }
-    };
-    let span = (2 * r + 1) as u32;
-    for line in 0..lines {
-        let mut sum: u32 = 0;
-        // Pixels outside are zero (the shadow fades out).
-        for i in 0..=r.min(len.saturating_sub(1)) {
-            sum += u32::from(data[idx(line, i)]);
-        }
-        for i in 0..len {
-            tmp[idx(line, i)] = ((sum + span / 2) / span) as u8;
-            if i + r + 1 < len {
-                sum += u32::from(data[idx(line, i + r + 1)]);
-            }
-            if i >= r {
-                sum -= u32::from(data[idx(line, i - r)]);
-            }
-        }
-    }
-}
-
 /// The shadow's blur region in output pixels for an output of `size`: its rect, box blur
 /// radius, and `(left, top, right, bottom)` of the buffer. `None` when there is no shadow.
 /// Fails with `bad_params` when the buffer (the shadow's reach, clipped to the output plus a
@@ -690,23 +625,10 @@ pub(crate) fn shadow_region(
     };
     let spread = (s.size * scale).max(1.0);
     let box_r = ((spread / 3.0).round() as usize).max(1);
-    let margin = (3 * box_r + 2) as f32;
-    let (ow, oh) = (size.0 as f32, size.1 as f32);
-    // Blur over the output plus a halo, so shadow outside an export crop still bleeds in and a
-    // crop matches the same part of the full render.
-    let l = (rect.left() - margin).floor().max(-margin);
-    let t = (rect.top() - margin).floor().max(-margin);
-    let r = (rect.right() + margin).ceil().min(ow + margin);
-    let b = (rect.bottom() + margin).ceil().min(oh + margin);
-    if r <= l || b <= t {
-        return Ok(None);
-    }
-    if f64::from(r - l) * f64::from(b - t) > MAX_SHADOW_PIXELS as f64 {
-        return Err(Error::bad_params(format!(
-            "the frame shadow would need over {MAX_SHADOW_PIXELS} px; use a smaller shadow or scale"
-        )));
-    }
-    Ok(Some((rect, box_r, [l, t, r, b])))
+    // The halo makes an export crop match the same part of the full render.
+    let bounds = [rect.left(), rect.top(), rect.right(), rect.bottom()];
+    let buffer = shadow_buffer(bounds, box_r, size, ("the frame shadow", "shadow or scale"))?;
+    Ok(buffer.map(|b| (rect, box_r, b)))
 }
 
 /// Draws the blurred shadow of the content box. See [`shadow_region`] for its limit.
@@ -738,11 +660,7 @@ pub(crate) fn draw_shadow(
     );
     let (w, h) = (rw as usize, rh as usize);
     let mut a = mask.take();
-    let mut tmp = vec![0u8; a.len()];
-    for _ in 0..3 {
-        box_pass(&a, &mut tmp, w, h, box_r, true);
-        box_pass(&tmp, &mut a, w, h, box_r, false);
-    }
+    box_blur(&mut a, w, h, box_r);
     let (width, height) = (out.width() as i64, out.height() as i64);
     let (l, t) = (l as i64, t as i64);
     let pixels = out.pixels_mut();
@@ -833,12 +751,9 @@ pub(crate) fn draw_shot(
             None,
         ),
         Some(fill) => {
-            let mut solid = Paint::default();
-            solid.set_color(paint_color(fill));
-            solid.anti_alias = true;
             out.fill_path(
                 &content_path,
-                &solid,
+                &solid(fill),
                 FillRule::Winding,
                 Transform::identity(),
                 None,
@@ -882,14 +797,11 @@ pub(crate) fn draw_border(out: &mut Pixmap, frame: &Frame<'_>, layout: &Layout, 
     let Some(path) = rounded_rect(inner, radius) else {
         return;
     };
-    let mut paint = Paint::default();
-    paint.set_color(paint_color(b.color));
-    paint.anti_alias = true;
     let stroke = Stroke {
         width,
         ..Stroke::default()
     };
-    out.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    out.stroke_path(&path, &solid(b.color), &stroke, Transform::identity(), None);
 }
 
 #[cfg(test)]

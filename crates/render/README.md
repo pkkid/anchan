@@ -12,6 +12,7 @@ The CPU renderer that turns a Snap document into RGBA for export, clipboard, CLI
 | `hide` | blur (three box blurs, radius 1 to 20 source px by strength), pixelate (blocks 4 to 40 source px, anchored at the hide's corner) and redact (a solid, always opaque box), each as a rectangle, rounded rectangle or ellipse, sampled live from the source and clipped to the shot crop. Before drawing, the pipeline paints every source pixel under a redact in its color, so nothing under a redact reaches the output at any scale |
 | `fonts` | the bundled Adwaita Sans (variable) and Adwaita Mono in `assets/fonts/` (OFL-1.1, see `assets/fonts/OFL.txt`), shared with `ui-kit` so the UI and exports use one font set |
 | `text` | `TextEngine`: lays out multi-line text (family, size, bold, italic, alignment, wrap width) with `cosmic-text` and draws it onto a `tiny-skia` pixmap. Only the bundled fonts are loaded; italic is a slant of the upright face |
+| `raster` (private) | the helpers the draw modules share: solid paints, `tiny-skia` rects, rounded rects, and the alpha box blur and buffer limit behind the frame and annotation shadows |
 
 `render` and `doc` share layer L1, so `Scene` and `Frame` are the renderer's own types; a
 higher crate maps a `shade_doc::Document` onto them. At 1x the screenshot's pixels are copied

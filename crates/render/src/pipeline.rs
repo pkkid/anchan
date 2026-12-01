@@ -9,7 +9,7 @@
 //!    [`crate::shapes`], [`crate::annot_text`] and [`crate::hide`].
 //!
 //! Before step 1, every source pixel under a redact is painted over in the redact's color
-//! ([`crate::hide::redact_source`]), so no draw step can ever read what a redact covers.
+//! (`hide::redact_source`), so no draw step can ever read what a redact covers.
 //!
 //! Preview and full-resolution export share this code; only the scale differs. At 1x the
 //! screenshot's pixels are copied exactly. Every size is checked before anything is
@@ -124,14 +124,6 @@ pub(crate) fn to_pixmap(image: &RgbaImage) -> Result<Pixmap, Error> {
     IntSize::from_wh(image.width(), image.height())
         .and_then(|size| Pixmap::from_vec(data, size))
         .ok_or_else(|| Error::bad_params("an image must be at least 1x1 px"))
-}
-
-/// `pixmap` as a straight-alpha image.
-pub fn to_image(pixmap: Pixmap) -> Result<RgbaImage, Error> {
-    let (w, h) = (pixmap.width(), pixmap.height());
-    let mut bytes = pixmap.take();
-    demultiply(&mut bytes, w, None);
-    RgbaImage::new(w, h, bytes)
 }
 
 impl Renderer {
@@ -296,7 +288,7 @@ impl Base {
 
 /// `out`, a premultiplied render of `scene` at `scale`, in straight alpha, as
 /// [`Renderer::render`] gives it.
-pub fn straight(out: Pixmap, scene: &Scene<'_>, scale: f64) -> Result<RgbaImage, Error> {
+fn straight(out: Pixmap, scene: &Scene<'_>, scale: f64) -> Result<RgbaImage, Error> {
     let layout = Renderer::layout(scene)?;
     let (w, h) = (out.width(), out.height());
     let mut bytes = out.take();

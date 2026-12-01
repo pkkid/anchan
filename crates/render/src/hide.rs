@@ -18,7 +18,7 @@
 //! Blur reads past the hide's edge (into visible pixels only: never past the crop, where the
 //! edge pixels repeat); pixelate averages only pixels under the hide.
 //!
-//! Redact never lets a pixel it covers out. The renderer calls [`redact_source`] before it
+//! Redact never lets a pixel it covers out. The renderer calls `redact_source` before it
 //! draws anything, which paints every source pixel whose center is inside a redact with the
 //! redact color. Resampling at other scales, blurs and pixelates next to it, and the exact 1x
 //! copy then only ever see the color, never the pixels under it. [`draw`] then paints the
@@ -32,8 +32,8 @@ use tiny_skia::{
     PremultipliedColorU8, SpreadMode, Transform,
 };
 
-use crate::frame::{paint_color, rounded_rect};
 use crate::pipeline::{DrawCtx, Item};
+use crate::raster::{rounded_rect, sk_pixel_rect, sk_rect, solid};
 
 /// The box-blur radius at full strength, in source pixels. Three passes make it close to a
 /// Gaussian with a standard deviation of about this much.
@@ -128,18 +128,15 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
     let mask = if within(hide.rect, crop) && ctx.radius <= 0.0 {
         None
     } else {
-        let Some(m) = clip_mask(out, crop, ctx) else {
-            return Ok(());
-        };
-        Some(m)
+        match clip_mask(out, crop, ctx) {
+            Some(m) => Some(m),
+            None => return Ok(()),
+        }
     };
-    let scale = ctx.scale;
     let source = ctx.source;
     let (pixels, quality) = match hide.mode {
         Mode::Redact => {
-            let mut paint = Paint::default();
-            paint.set_color(paint_color(opaque(hide.color)));
-            paint.anti_alias = true;
+            let paint = solid(opaque(hide.color));
             out.fill_path(
                 &shape,
                 &paint,
@@ -156,28 +153,26 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
                 hide: *hide,
                 block,
             };
-            (
-                ctx.patches
-                    .get(key, || pixelate(source, region, hide, block)),
-                FilterQuality::Nearest,
-            )
+            let pixels = ctx
+                .patches
+                .get(key, || pixelate(source, region, hide, block));
+            (pixels, FilterQuality::Nearest)
         }
-        Mode::Blur => (
-            {
-                let radius = blur_radius(hide.strength);
-                let key = PatchKey::Blur {
-                    region,
-                    crop,
-                    radius,
-                };
-                ctx.patches.get(key, || blur(source, region, crop, radius))
-            },
-            if scale == 1.0 {
+        Mode::Blur => {
+            let radius = blur_radius(hide.strength);
+            let key = PatchKey::Blur {
+                region,
+                crop,
+                radius,
+            };
+            let pixels = ctx.patches.get(key, || blur(source, region, crop, radius));
+            let quality = if ctx.scale == 1.0 {
                 FilterQuality::Nearest
             } else {
                 FilterQuality::Bilinear
-            },
-        ),
+            };
+            (pixels, quality)
+        }
     };
     let Some(pixels) = pixels else {
         return Ok(());
@@ -227,7 +222,7 @@ struct Patch {
 
 /// The blur and pixelate patches of the last render on one [`crate::pipeline::Base`].
 ///
-/// A patch depends only on the base's redacted source and its [`PatchKey`], so a render on
+/// A patch depends only on the base's redacted source and its `PatchKey`, so a render on
 /// the same base reuses the patch of every hide that did not change; the pixels are the same
 /// as drawing it again. A render keeps only the patches it used.
 #[derive(Debug, Default)]
@@ -316,10 +311,7 @@ fn clip_mask(out: &PixmapMut<'_>, crop: PixelRect, ctx: &DrawCtx<'_>) -> Option<
         ctx.to_output,
     );
     if ctx.radius > 0.0 {
-        let c = ctx.layout.content;
-        let content =
-            tiny_skia::Rect::from_xywh(c.x as f32, c.y as f32, c.width as f32, c.height as f32)?;
-        let rounded = rounded_rect(content, ctx.radius)?;
+        let rounded = rounded_rect(sk_pixel_rect(ctx.layout.content)?, ctx.radius)?;
         let to_out = ctx.layout.canvas_to_output(f64::from(ctx.scale));
         m.intersect_path(&rounded, FillRule::Winding, true, to_out);
     }
@@ -414,28 +406,27 @@ fn snapped_bounds(r: Rect) -> Option<(i64, i64, i64, i64)> {
 /// [`snapped_bounds`] as a pixel rect.
 fn snapped(r: Rect) -> Option<PixelRect> {
     let (l, t, rr, b) = snapped_bounds(r)?;
+    ltrb(l, t, rr, b)
+}
+
+/// The pixel rect from `(l, t)` to `(r, b)`, if it fits.
+fn ltrb(l: i64, t: i64, r: i64, b: i64) -> Option<PixelRect> {
     Some(PixelRect {
         x: i32::try_from(l).ok()?,
         y: i32::try_from(t).ok()?,
-        width: u32::try_from(rr - l).ok()?,
+        width: u32::try_from(r - l).ok()?,
         height: u32::try_from(b - t).ok()?,
     })
 }
 
 fn pixel_rect_path(r: PixelRect) -> Option<Path> {
-    tiny_skia::Rect::from_xywh(r.x as f32, r.y as f32, r.width as f32, r.height as f32)
-        .map(PathBuilder::from_rect)
+    sk_pixel_rect(r).map(PathBuilder::from_rect)
 }
 
 /// `hide`'s outline in source pixels.
 fn outline_path(hide: &Hide) -> Option<Path> {
     let r = hide.rect;
-    let sk = tiny_skia::Rect::from_xywh(
-        r.x() as f32,
-        r.y() as f32,
-        r.width() as f32,
-        r.height() as f32,
-    )?;
+    let sk = sk_rect(r)?;
     match hide.outline {
         Outline::Rect => Some(PathBuilder::from_rect(sk)),
         Outline::Rounded => rounded_rect(sk, corner_radius(r) as f32),
@@ -466,12 +457,7 @@ fn region(r: Rect, crop: PixelRect) -> Option<PixelRect> {
     if l >= rr || t >= b {
         return None;
     }
-    Some(PixelRect {
-        x: i32::try_from(l).ok()?,
-        y: i32::try_from(t).ok()?,
-        width: u32::try_from(rr - l).ok()?,
-        height: u32::try_from(b - t).ok()?,
-    })
+    ltrb(l, t, rr, b)
 }
 
 /// The premultiplied pixels of `src` inside `r` (which lies within it), row by row.
@@ -561,12 +547,7 @@ fn blur(src: PixmapRef<'_>, region: PixelRect, crop: PixelRect, r: usize) -> Opt
     let t = (i64::from(region.y) - reach).max(ct);
     let rr = (i64::from(region.x) + i64::from(region.width) + reach).min(cr);
     let b = (i64::from(region.y) + i64::from(region.height) + reach).min(cb);
-    let input = PixelRect {
-        x: i32::try_from(l).ok()?,
-        y: i32::try_from(t).ok()?,
-        width: u32::try_from(rr - l).ok()?,
-        height: u32::try_from(b - t).ok()?,
-    };
+    let input = ltrb(l, t, rr, b)?;
     let (w, h) = (input.width as usize, input.height as usize);
     let mut px = read(src, input);
     let mut tmp = vec![[0u8; 4]; px.len()];

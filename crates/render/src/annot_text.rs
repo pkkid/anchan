@@ -26,12 +26,12 @@
 
 use shade_core::{Color, Error, Point};
 use tiny_skia::{
-    FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint,
-    PremultipliedColorU8, Transform,
+    FillRule, FilterQuality, PathBuilder, Pixmap, PixmapMut, PixmapPaint, PremultipliedColorU8,
+    Transform,
 };
 
-use crate::frame::{paint_color, rounded_rect};
 use crate::pipeline::DrawCtx;
+use crate::raster::{rounded_rect, solid};
 use crate::text::{Align, Family, SIZE_RANGE, TextLayout, TextStyle};
 
 /// Horizontal padding of a pill or box background, as a multiple of the font size.
@@ -120,7 +120,7 @@ pub fn draw(out: &mut PixmapMut<'_>, text: &Text, ctx: &mut DrawCtx<'_>) -> Resu
             text,
             style,
             *background,
-            background_color.with_alpha(background_color.a() * background_opacity.clamp(0.0, 1.0)),
+            (*background_color, *background_opacity),
         ),
         Text::Number {
             center,
@@ -132,6 +132,7 @@ pub fn draw(out: &mut PixmapMut<'_>, text: &Text, ctx: &mut DrawCtx<'_>) -> Resu
     }
 }
 
+/// Draws one text annotation; `(color, opacity)` is its background's.
 fn draw_text(
     out: &mut PixmapMut<'_>,
     ctx: &mut DrawCtx<'_>,
@@ -139,15 +140,16 @@ fn draw_text(
     text: &str,
     style: &TextStyle,
     background: TextBackground,
-    bg: Result<Color, shade_core::ValueError>,
+    (color, opacity): (Color, f64),
 ) -> Result<(), Error> {
     let s = ctx.scale;
-    let size = scaled(style.size, s)?;
-    let Some(size) = size else {
+    let Some(size) = scaled(style.size, s)? else {
         return Ok(());
     };
     let layout = ctx.text.layout(text, &TextStyle { size, ..*style }, None)?;
-    let bg = bg.map_err(|e| Error::bad_params(e.to_string()))?;
+    let bg = color
+        .with_alpha(color.a() * opacity.clamp(0.0, 1.0))
+        .map_err(|e| Error::bad_params(e.to_string()))?;
     let (pad_x, pad_y) = match background {
         TextBackground::None => (0.0, 0.0),
         TextBackground::Pill | TextBackground::Box { .. } => (size * PAD_X, size * PAD_Y),
@@ -194,6 +196,7 @@ fn draw_text(
     Ok(())
 }
 
+/// Draws one number badge.
 fn draw_badge(
     out: &mut PixmapMut<'_>,
     ctx: &mut DrawCtx<'_>,
@@ -254,13 +257,6 @@ fn scaled(size: f32, s: f32) -> Result<Option<f32>, Error> {
 /// The outline's reach for text of `size` output pixels.
 fn outline_reach(size: f32) -> f32 {
     (size * OUTLINE).max(1.0)
-}
-
-fn paint(c: Color) -> Paint<'static> {
-    let mut p = Paint::default();
-    p.set_color(paint_color(c));
-    p.anti_alias = true;
-    p
 }
 
 /// One annotation drawn upright at output scale, then placed on the output.
@@ -334,7 +330,7 @@ impl Sheet {
     fn fill(&mut self, path: &tiny_skia::Path, color: Color) {
         let shift = self.shift();
         self.pixmap
-            .fill_path(path, &paint(color), FillRule::Winding, shift, None);
+            .fill_path(path, &solid(color), FillRule::Winding, shift, None);
     }
 
     /// Fills the box `[x, y, w, h]`, corners rounded by `r` (clamped).
