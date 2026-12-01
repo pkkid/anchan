@@ -94,7 +94,6 @@ changes fail with `io` until it is fixed.
 | `ruler.blur` | bool: blur what is behind the ruler, where the compositor can | false |
 | `ruler.position` | point: `[x, y]` px, each -65536 to 65536, or null to let the desktop place it | null |
 | `snap.tool` | select \| pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide \| crop \| eyedropper: the active tool | select |
-| `snap.remember_default` | bool: "Remember as default", editing a selected annotation's style also sets its tool's style | true |
 | `snap.style.<kind>` | style: one key per drawing tool (pen, highlighter, line, arrow, rect, oval, text, number, hide), a full style object of that kind | the built-in style |
 
 ## snap
@@ -195,6 +194,7 @@ changes fail with `io` until it is fixed.
 | `snap.annot.clear` | Remove all annotations | `{}` | W | H | available |
 | `snap.tool.set` | Choose tool | `{ tool }` | W | H | available |
 | `snap.tool.style.set` | Set tool default style | `{ tool, style }` | W | H | available |
+| `snap.tool.style.save` | Save as default | `{}` | W | H | available |
 
 - Each edit is one step on the Doc undo stack and returns the document state (as
   `snap.inspect`); `add` adds the new `id`. `update` and `move` with the same `coalesce` key in
@@ -213,9 +213,11 @@ changes fail with `io` until it is fixed.
   (`"#3584e4"`, `"rgb(53, 132, 228)"`). An arrow's stroke keys (`color`, `width`, `dash`,
   `outline`, `shadow`) may be given flat; they go into its `line`. An `update` of several
   annotations of different kinds (recolor a selection) needs every key to fit each kind.
-- With `snap.remember_default` on, an `update` with `style` also makes the new style of
-  each selected annotation it restyles its tool's default; the result's `remembered` is `true`, `false` (off) or
-  `{ error }` when the settings could not be saved (the edit stands).
+- An `update` never changes a tool's style. `snap.tool.style.save` (the Style tab's "Save as
+  Default") does it once, on request: for each kind in the selection, the style of its first
+  selected annotation (bottom to top) becomes that tool's style. It returns
+  `{ saved: { <tool>: style } }` with the tools it changed, records no undo step, and is
+  disabled with nothing selected or when every selected kind already has its tool's style.
 - Number badges are numbered by their order among the badges, so deleting or restacking one
   renumbers the rest, and a new badge is always one more than the badges left (after deleting
   the top badge, the next one takes its number; with none left, it is 1). `reorder` keeps the order of `ids` among themselves: `front` and `back`

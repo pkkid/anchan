@@ -1,10 +1,11 @@
 //! The Style tab: the style of the selection ("Arrow", "1 selected") or, with nothing
-//! selected, of the active drawing tool, with every option of docs/product.md §2 per kind and
-//! "Remember as default".
+//! selected, of the active drawing tool, with every option of docs/product.md §2 per kind and,
+//! for a selection, "Save as default".
 //!
 //! It reads the state with `snap.inspect` and the tool styles from settings, and changes them
-//! only through commands: `snap.annot.update` restyles the selection and
-//! `snap.tool.style.set` the tool. A slider drag on a selection sends one `coalesce` key, so
+//! only through commands: `snap.annot.update` restyles the selection,
+//! `snap.tool.style.set` the tool and `snap.tool.style.save` makes the selection's style its
+//! tool's default. A slider drag on a selection sends one `coalesce` key, so
 //! the whole drag is one undo step; on a tool it is saved once, when the drag ends.
 //! [`recolor`] is the entry point for the palette tray: a swatch click recolors the selection
 //! or sets the tool color.
@@ -19,7 +20,7 @@ use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::swatch::{Swatch, SwatchShape};
 use shade_ui_kit::widgets::{Button, Card, Entry, Icon, Row, Segmented, on_fill};
 
-use crate::dispatch::Cx;
+use crate::dispatch::{Cx, Run};
 
 /// The preset colors of the color rows, as in the mockup: red, orange, yellow, green, blue,
 /// white and black. Annotation content, not chrome, so they are not tokens.
@@ -688,8 +689,7 @@ fn font_entry(ui: &mut Ui, cx: &mut Cx, subject: &Subject, current: &str) {
     ui.add_space(2.0 * t.spacing.grid);
 }
 
-/// The card of switches at the end: the kind's own, then "Remember as default" for a
-/// selection.
+/// The card of the kind's own switches at the end, then "Save as default" for a selection.
 fn switch_card(
     ui: &mut Ui,
     cx: &mut Cx,
@@ -698,48 +698,49 @@ fn switch_card(
     switches: &[(&str, &str)],
 ) {
     let t = cx.tokens;
-    let selection = matches!(subject, Subject::Selection { .. });
-    if switches.is_empty() && !selection {
-        return;
-    }
     let mut values: Vec<bool> = switches
         .iter()
         .map(|(_, key)| style.get(*key).and_then(Value::as_bool).unwrap_or(false))
         .collect();
-    let mut remember = cx
-        .session()
-        .settings()
-        .get("snap.remember_default")
-        .ok()
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
     let mut flipped = None;
-    let mut remember_flipped = false;
-    Card::new(&t).show(ui, |card| {
-        for (i, ((title, _), on)) in switches.iter().zip(values.iter_mut()).enumerate() {
-            if card.row(Row::new(*title).switch(on)).changed() {
-                flipped = Some(i);
+    if !switches.is_empty() {
+        Card::new(&t).show(ui, |card| {
+            for (i, ((title, _), on)) in switches.iter().zip(values.iter_mut()).enumerate() {
+                if card.row(Row::new(*title).switch(on)).changed() {
+                    flipped = Some(i);
+                }
             }
-        }
-        if selection
-            && card
-                .row(Row::new("Remember as default").switch(&mut remember))
-                .changed()
-        {
-            remember_flipped = true;
-        }
-    });
+        });
+    }
     if let Some(i) = flipped
         && let (Some((_, key)), Some(on)) = (switches.get(i), values.get(i))
     {
         subject.apply(cx, json!({ (*key): *on }), None);
     }
-    if remember_flipped {
-        let _ = cx.run(
-            "settings.set",
-            json!({ "key": "snap.remember_default", "value": remember }),
-        );
+    if matches!(subject, Subject::Selection { .. }) {
+        if !switches.is_empty() {
+            ui.add_space(2.0 * t.spacing.grid);
+        }
+        save_default(ui, cx);
     }
+}
+
+/// "Save as default": a one-shot `snap.tool.style.save`. It is disabled while the selection
+/// already has its tool's style, so a press shows as the button greying out, with a toast.
+fn save_default(ui: &mut Ui, cx: &mut Cx) {
+    let t = cx.tokens;
+    let enabled = cx.enabled("snap.tool.style.save");
+    let button = Button::new(&t, "Save as default")
+        .raised()
+        .min_width(ui.available_width());
+    let response = ui
+        .add_enabled(enabled, button)
+        .on_hover_text("Make this style the tool's default for new annotations")
+        .on_disabled_hover_text("This is already the tool's default style");
+    if response.clicked() && matches!(cx.run("snap.tool.style.save", json!({})), Run::Done(_)) {
+        cx.toast_icon(Icon::Check, "Saved as default");
+    }
+    ui.add_space(2.0 * t.spacing.grid);
 }
 
 /// A numeric style option on a slider.

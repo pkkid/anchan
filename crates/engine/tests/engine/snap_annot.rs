@@ -1,5 +1,5 @@
 //! Annotation and tool commands through `Session::execute`: add, update, move, delete,
-//! reorder, select, clear, the active tool and the remembered tool styles.
+//! reorder, select, clear, the active tool, the tool styles and "Save as default".
 #![cfg(test)]
 
 use std::path::PathBuf;
@@ -354,11 +354,6 @@ fn reorder_by_each_to() {
 #[test]
 fn update_coalesces_and_checks_what_it_is_given() {
     let mut s = session();
-    run(
-        &mut s,
-        "settings.set",
-        json!({"key": "snap.remember_default", "value": false}),
-    );
     let r = rect(&mut s, 0.0, 0.0);
     let t = run(
         &mut s,
@@ -370,12 +365,11 @@ fn update_coalesces_and_checks_what_it_is_given() {
     let before = s.snap().clone();
     let n = steps(&s);
     for w in 1..=20 {
-        let out = run(
+        run(
             &mut s,
             "snap.annot.update",
             json!({"ids": [r], "geometry": {"rect": {"x": 0, "y": 0, "width": w, "height": 3}}, "coalesce": "resize"}),
         );
-        assert!(out.get("remembered").is_none());
     }
     assert_eq!(steps(&s), n + 1);
     assert_eq!(annotation(&s, r)["shape"]["rect"]["width"], 20.0);
@@ -383,12 +377,11 @@ fn update_coalesces_and_checks_what_it_is_given() {
     assert_eq!(s.snap(), &before);
 
     // Recolor a mixed selection in one step.
-    let out = run(
+    run(
         &mut s,
         "snap.annot.update",
         json!({"ids": [r, t], "style": {"color": "#0000ff"}}),
     );
-    assert_eq!(out["remembered"], false);
     assert_eq!(steps(&s), n + 1);
     assert_eq!(annotation(&s, r)["shape"]["style"]["color"]["b"], 1.0);
     assert_eq!(annotation(&s, t)["shape"]["style"]["color"]["b"], 1.0);
@@ -436,68 +429,75 @@ fn update_coalesces_and_checks_what_it_is_given() {
 }
 
 #[test]
-fn remember_as_default_decides_whether_an_edit_changes_the_tool_style() {
+fn save_as_default_makes_the_selection_style_its_tool_style() {
     let mut s = session();
+    let style =
+        |s: &mut Session, key: &str| run(s, "settings.get", json!({"key": key}))["value"].clone();
     let r = rect(&mut s, 0.0, 0.0);
-    let default_width =
-        run(&mut s, "settings.get", json!({"key": "snap.style.rect"}))["value"]["width"].clone();
-    assert_eq!(default_width, 4.0);
-
-    run(
-        &mut s,
-        "settings.set",
-        json!({"key": "snap.remember_default", "value": false}),
-    );
-    run(
-        &mut s,
-        "snap.annot.update",
-        json!({"ids": [r], "style": {"width": 9}}),
-    );
-    let style = run(&mut s, "settings.get", json!({"key": "snap.style.rect"}))["value"].clone();
-    assert_eq!(style["width"], 4.0, "off: the tool keeps its style");
-
-    run(
-        &mut s,
-        "settings.set",
-        json!({"key": "snap.remember_default", "value": true}),
-    );
-    // Only a selected annotation whose style changes teaches its tool.
-    run(
-        &mut s,
-        "snap.annot.update",
-        json!({"ids": [r], "style": {"width": 11}}),
-    );
-    let style = run(&mut s, "settings.get", json!({"key": "snap.style.rect"}))["value"].clone();
+    let r2 = rect(&mut s, 1.0, 1.0);
+    let n = number(&mut s, 2.0);
+    assert_eq!(style(&mut s, "snap.style.rect")["width"], 4.0);
+    // Nothing selected: disabled.
     assert_eq!(
-        style["width"], 4.0,
-        "not selected: the tool keeps its style"
+        fails(&mut s, "snap.tool.style.save", json!({})),
+        ErrorCode::Disabled
     );
-    run(&mut s, "snap.annot.select", json!({"ids": [r]}));
+
+    // Editing a selected annotation no longer touches its tool.
+    run(&mut s, "snap.annot.select", json!({"ids": [r, r2, n]}));
     run(
-        &mut s,
-        "snap.annot.update",
-        json!({"ids": [r], "style": {"width": 11},
-               "geometry": {"rect": {"x": 1, "y": 1, "width": 2, "height": 2}}}),
-    );
-    let style = run(&mut s, "settings.get", json!({"key": "snap.style.rect"}))["value"].clone();
-    assert_eq!(style["width"], 4.0, "same style: the tool keeps its style");
-    let out = run(
         &mut s,
         "snap.annot.update",
         json!({"ids": [r], "style": {"width": 12, "dash": "dotted"}}),
     );
-    assert_eq!(out["remembered"], true);
-    let style = run(&mut s, "settings.get", json!({"key": "snap.style.rect"}))["value"].clone();
+    run(
+        &mut s,
+        "snap.annot.update",
+        json!({"ids": [r2], "style": {"width": 2}}),
+    );
+    run(
+        &mut s,
+        "snap.annot.update",
+        json!({"ids": [n], "style": {"color": "#3584e4"}}),
+    );
+    assert_eq!(style(&mut s, "snap.style.rect")["width"], 4.0);
+    let steps_before = steps(&s);
+    let doc_before = s.snap().clone();
+
+    // Saving takes the first selected annotation of each kind, bottom to top.
+    let out = run(&mut s, "snap.tool.style.save", json!({}));
+    let rect_style = style(&mut s, "snap.style.rect");
     assert_eq!(
-        (style["width"].clone(), style["dash"].clone()),
+        (rect_style["width"].clone(), rect_style["dash"].clone()),
         (json!(12.0), json!("dotted"))
     );
+    assert_eq!(out["saved"]["rect"], rect_style);
+    assert_eq!(
+        out["saved"]["number"]["color"]["b"]
+            .as_f64()
+            .map(|b| b > 0.8),
+        Some(true)
+    );
+    assert_eq!(
+        style(&mut s, "snap.style.oval")["width"],
+        4.0,
+        "other tools stay"
+    );
+    // A setting, not an edit: no undo step and the document is untouched.
+    assert_eq!(steps(&s), steps_before);
+    assert_eq!(s.snap(), &doc_before);
 
-    // A new rectangle takes the remembered style; the oval tool is untouched.
-    let r2 = rect(&mut s, 1.0, 1.0);
-    assert_eq!(annotation(&s, r2)["shape"]["style"]["width"], 12.0);
-    let oval = run(&mut s, "settings.get", json!({"key": "snap.style.oval"}))["value"].clone();
-    assert_eq!(oval["width"], 4.0);
+    // Saved: disabled until the style differs again.
+    run(&mut s, "snap.annot.select", json!({"ids": [r]}));
+    assert_eq!(
+        fails(&mut s, "snap.tool.style.save", json!({})),
+        ErrorCode::Disabled
+    );
+    let r3 = rect(&mut s, 3.0, 3.0);
+    assert_eq!(annotation(&s, r3)["shape"]["style"]["width"], 12.0);
+    run(&mut s, "snap.annot.select", json!({"ids": [r2]}));
+    let out = run(&mut s, "snap.tool.style.save", json!({}));
+    assert_eq!(out["saved"]["rect"]["width"], 2.0);
 }
 
 #[test]

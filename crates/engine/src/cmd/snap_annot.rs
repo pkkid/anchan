@@ -136,6 +136,18 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
         enabled: always,
         run: tool_style_set,
     },
+    CommandSpec {
+        id: "snap.tool.style.save",
+        label: "Save as default",
+        menu: "",
+        keys: &[],
+        params: ParamsSpec::of::<NoParams>(),
+        effect: Effect::Write,
+        history: History::None,
+        needs: Needs::Headless,
+        enabled: has_new_default,
+        run: tool_style_save,
+    },
 ];
 
 /// `snap.annot.add`: a new annotation on top of the others.
@@ -449,8 +461,6 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         .document()
         .ok_or_else(|| Error::new(shade_core::ErrorCode::Disabled, "No image is open"))?;
     let mut ops = Vec::with_capacity(p.ids.len());
-    let selected = session.snap().selection();
-    let mut restyled = Vec::new();
     for &id in &p.ids {
         let old = doc
             .annotation(id)
@@ -475,9 +485,6 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         }
         let shape = to_shape(kind, shape)?;
         if shape != old.shape {
-            if selected.contains(&id) && style_of(&shape) != style_of(&old.shape) {
-                restyled.push((kind, shape.clone()));
-            }
             ops.push(Op::Update {
                 annotation: Annotation { id, shape },
             });
@@ -486,11 +493,7 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     if !ops.is_empty() {
         snap::apply(session, Op::Batch(ops))?;
     }
-    let mut out = session.snap().to_json();
-    if p.style.is_some() {
-        out["remembered"] = remember(session, &restyled);
-    }
-    Ok(out)
+    Ok(session.snap().to_json())
 }
 
 /// A shape's style, as JSON.
@@ -499,37 +502,6 @@ fn style_of(shape: &Shape) -> Value {
         .ok()
         .and_then(|mut m| m.remove("style"))
         .unwrap_or(Value::Null)
-}
-
-/// With "Remember as default" on, makes each restyled selected annotation's style its tool's
-/// default. Best effort: the edit already happened, so a settings failure is reported, not
-/// fatal.
-fn remember(session: &mut Session, changed: &[(AnnotationKind, Shape)]) -> Value {
-    let on = session
-        .settings()
-        .get("snap.remember_default")
-        .ok()
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    if !on {
-        return json!(false);
-    }
-    let mut values: Vec<(&str, Value)> = Vec::new();
-    for (kind, shape) in changed {
-        let key = settings::style_key_of(*kind);
-        let style = style_of(shape);
-        // The first annotation of each kind wins, as the style panel shows it.
-        if !values.iter().any(|(k, _)| *k == key) {
-            values.push((key, style));
-        }
-    }
-    if values.is_empty() {
-        return json!(true);
-    }
-    match session.settings_mut().set_many(&values) {
-        Ok(_) => json!(true),
-        Err(e) => json!({ "error": e.message }),
-    }
 }
 
 fn move_by(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
@@ -645,6 +617,57 @@ fn tool_style_set(session: &mut Session, params: &Value) -> Result<Value, CmdErr
     let previous = session.settings_mut().set(key, &style)?;
     let style = tool_style(session, p.tool)?;
     Ok(json!({ "tool": p.tool, "style": style, "previous": previous }))
+}
+
+/// The tool styles `snap.tool.style.save` would write: for each kind in the selection, the
+/// style of its first selected annotation (bottom to top), when that differs from its tool's.
+fn new_defaults(session: &Session) -> Vec<(AnnotationKind, Value)> {
+    let Some(doc) = session.snap().document() else {
+        return Vec::new();
+    };
+    let selected = session.snap().selection();
+    let mut out: Vec<(AnnotationKind, Value)> = Vec::new();
+    let mut seen = HashSet::new();
+    for a in doc.annotations().iter().filter(|a| selected.contains(&a.id)) {
+        let kind = a.shape.kind();
+        if !seen.insert(kind) {
+            continue;
+        }
+        let style = style_of(&a.shape);
+        // Both in canonical form, so a stored `4` and a drawn `4.0` compare equal.
+        let canon = |v: &Value| settings::check_style(kind, v).ok();
+        let current = tool_style(session, kind).ok();
+        if current.as_ref().and_then(canon).is_none_or(|c| Some(c) != canon(&style)) {
+            out.push((kind, style));
+        }
+    }
+    out
+}
+
+fn has_new_default(session: &Session, params: &Value) -> Result<(), Disabled> {
+    needs_document(session, params)?;
+    if session.snap().selection().is_empty() {
+        return Err(Disabled::new("Nothing is selected"));
+    }
+    if new_defaults(session).is_empty() {
+        return Err(Disabled::new("The selection already has its tool's style"));
+    }
+    Ok(())
+}
+
+/// `snap.tool.style.save`: makes the selection's style its tools' default, one tool per kind.
+fn tool_style_save(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
+    let defaults = new_defaults(session);
+    let values: Vec<(&str, Value)> = defaults
+        .iter()
+        .map(|(kind, style)| (settings::style_key_of(*kind), style.clone()))
+        .collect();
+    session.settings_mut().set_many(&values)?;
+    let mut saved = Map::new();
+    for (kind, _) in &defaults {
+        saved.insert(kind_name(*kind), tool_style(session, *kind)?);
+    }
+    Ok(json!({ "saved": saved }))
 }
 
 #[cfg(test)]

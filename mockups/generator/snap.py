@@ -85,6 +85,7 @@ def snap_main(px, py):
     annotations(comp, a, "arrow")
     # blur effect on email: draw blurred copy
     osd(stage, STAGE_W / 2 + 26, H - HDR - TRAY - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
+    toast(win, W / 2, H - 24, "Copied", "check")
     palette_tray(tray, "snap", active=3)
     # inspector: tabs
     segmented(ins, 16, 14, ["Style", "Frame", "Layers"], 0, h=34, w=INS - 32)
@@ -104,12 +105,14 @@ def snap_main(px, py):
     segmented(ins, 20, cy, ["None", "End", "Both"], 1, h=32, w=INS - 40); cy += 44
     field_label(ins, 20, cy, "PATH"); cy += 22
     segmented(ins, 20, cy, ["Straight", "Curved", "Elbow"], 1, h=32, w=INS - 40); cy += 48
-    cd = card(ins, 16, cy, INS - 32, 3 * 46)
-    for i, (t, on) in enumerate([("Contrast outline", True), ("Drop shadow", False), ("Remember as default", True)]):
+    cd = card(ins, 16, cy, INS - 32, 2 * 46)
+    for i, (t, on) in enumerate([("Contrast outline", True), ("Drop shadow", False)]):
         if i: sep(cd, 0, i * 46, INS - 32)
         row(cd, 0, i * 46, INS - 32, t)
         switch(cd, INS - 32 - 54, i * 46 + 11, on)
-    cy += 3 * 46 + 16
+    cy += 2 * 46 + 12
+    button(ins, 16, cy, INS - 32, 34, "Save as default", style="raised")
+    cy += 34 + 16
     text(ins, 20, cy, "Hold Shift to snap to 15° steps. Drag the middle handle to bend.", 12, DIM, w=INS - 40)
     return win
 
@@ -160,11 +163,11 @@ def snap_text(px, py):
     field_label(ins, 222, cy + 8, "90%"); cy += 44
     field_label(ins, 20, cy, "CORNERS"); text(ins, 0, cy, "10 px", 12, FG, "Medium", w=INS - 20, align="right"); cy += 20
     slider(ins, 20, cy, INS - 40, 0.4); cy += 40
-    cd = card(ins, 16, cy, INS - 32, 2 * 46)
-    for i, (t2, on) in enumerate([("Drop shadow", True), ("Remember as default", True)]):
-        if i: sep(cd, 0, i * 46, INS - 32)
-        row(cd, 0, i * 46, INS - 32, t2); switch(cd, INS - 32 - 54, i * 46 + 11, on)
-    cy += 2 * 46 + 14
+    cd = card(ins, 16, cy, INS - 32, 46)
+    row(cd, 0, 0, INS - 32, "Drop shadow"); switch(cd, INS - 32 - 54, 11, True)
+    cy += 46 + 12
+    button(ins, 16, cy, INS - 32, 34, "Save as default", style="raised")
+    cy += 34 + 14
     text(ins, 20, cy, "Enter adds a line. Ctrl+Enter or Esc finishes. Double-click any text to edit it again.", 12, DIM, w=INS - 40)
     return win
 

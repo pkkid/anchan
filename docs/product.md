@@ -97,8 +97,8 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
 | Crop | Crops either the screenshot inside the frame or the whole export. Aspect presets, exact size, snap to window edges. |
 | Eyedropper | Picks a color from the screenshot into the active tool or selection |
 
-- Each tool remembers its last style. "Remember as default" decides whether editing a selected
-  annotation also changes the tool's default.
+- Each tool remembers its last style. Editing a selected annotation changes only that
+  annotation; "Save as Default" in the Style tab makes its style the tool's default.
 - Hides render live from the source pixels. They stay correct when moved or when the frame
   changes, and the hidden pixels never appear in the export.
 

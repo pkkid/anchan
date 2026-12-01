@@ -235,6 +235,18 @@ def segmented(par, x, y, items, active=0, h=32, w=None, icons=False, labels_with
             ctext(seg, 2 + i * iw, 0, iw, h, it, 13, FG if i == active else DIM, "Medium" if i == active else "Regular")
     return seg
 
+def toast(par, cx, bottom, label, ic=None):
+    """A toast pill, bottom centered at (cx, bottom): a leading accent icon, the label and Dismiss."""
+    tw = len(label) * 13 * 0.58
+    w = 32 + (16 + 16 if ic else 0) + tw + 16 + 34 + 12
+    t = frame(par, cx - w / 2, bottom - 48, w, 48, name=f"Toast {label}", fill=POP, r=14, fx=SHADOW)
+    x = 32
+    if ic:
+        icon(t, ic, x, 16, 16, ACC); x += 32
+    vtext(t, x, 0, 48, label, 13, FG, "Medium")
+    icon(t, "close", w - 12 - 34 + 9, 16, 16, FG)
+    return t
+
 def switch(par, x, y, on=True):
     s = frame(par, x, y, 42, 24, name="Switch", fill=ACC if on else "#ffffff26", r=12)
     ell(s, 21 if on else 3, 3, 18, 18, fill="#ffffff", fx=SOFT)

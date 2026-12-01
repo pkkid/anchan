@@ -313,11 +313,6 @@ pub static KEYS: &[KeySpec] = &[
         Kind::Choice(SNAP_TOOLS),
         DefaultValue::Str("select"),
     ),
-    key(
-        "snap.remember_default",
-        Kind::Bool,
-        DefaultValue::Bool(true),
-    ),
     style_key("snap.style.pen", AnnotationKind::Pen),
     style_key("snap.style.highlighter", AnnotationKind::Highlighter),
     style_key("snap.style.line", AnnotationKind::Line),
@@ -917,6 +912,26 @@ mod tests {
             ["style", "from_newer_shade"]
         );
         assert_eq!(keys(&back["settings"]["plugin"]), ["z", "a"]);
+    }
+
+    #[test]
+    fn the_retired_remember_default_key_is_unknown_but_kept() {
+        // Shade before "Save as default" stored a `snap.remember_default` switch. An old file
+        // still loads, its tool styles still read, and the old key stays as it was.
+        let (_dir, path) = temp();
+        write(
+            &path,
+            r#"{"settings": {"snap": {"remember_default": false, "style": {"rect": {"color": {"r": 0, "g": 0, "b": 1, "a": 1}, "width": 9, "dash": "solid", "fill": null, "radius": 0}}}}, "version": 1}"#,
+        );
+        let mut c = open(&path);
+        assert!(spec("snap.remember_default").is_err());
+        assert_eq!(get(&c, "snap.style.rect")["width"].as_f64(), Some(9.0));
+        SettingsMut::of(&mut c)
+            .set("snap.tool", &json!("rect"))
+            .unwrap();
+        let back = on_disk(&path);
+        assert_eq!(back["settings"]["snap"]["remember_default"], false);
+        assert_eq!(back["settings"]["snap"]["tool"], "rect");
     }
 
     #[test]

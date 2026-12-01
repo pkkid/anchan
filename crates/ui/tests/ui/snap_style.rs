@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2};
+use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
 use shade_core::{Color, RgbaImage};
 use shade_engine::{Session, Tool};
@@ -12,6 +13,7 @@ use shade_ui::snap::style::recolor;
 use shade_ui::{Cx, Dispatcher, Run};
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
+use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{App, WIDE, app, harness, sent};
@@ -137,12 +139,64 @@ fn style_arrow_snapshot_matches() {
         "Curved",
         "Contrast outline",
         "Drop shadow",
-        "Remember as default",
+        "Save as default",
     ] {
         assert!(ui.has(label), "the arrow style shows {label:?}");
     }
     let image = ui.render().unwrap();
     assert_snapshot!("snap-style-arrow", &image);
+}
+
+#[test]
+fn save_as_default_makes_the_selection_style_the_tool_default_once() {
+    let (app, _png) = open("save-default");
+    let id = run(
+        &app,
+        "snap.annot.add",
+        json!({ "kind": "rect", "geometry": { "rect": { "x": 40, "y": 40, "width": 200, "height": 120 } } }),
+    )["id"]
+        .clone();
+    run(&app, "snap.annot.select", json!({ "ids": [id.clone()] }));
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let disabled = |ui: &TestUi<'static>| {
+        ui.get("Save as default")
+            .unwrap()
+            .accesskit_node()
+            .is_disabled()
+    };
+    assert!(
+        disabled(&ui),
+        "a fresh rectangle already has the tool's style"
+    );
+
+    // Editing the selection leaves the tool alone and offers to save.
+    run(
+        &app,
+        "snap.annot.update",
+        json!({ "ids": [id], "style": { "width": 12 } }),
+    );
+    ui.run().unwrap();
+    let tool_width = |app: &App| {
+        app.borrow()
+            .session()
+            .settings()
+            .get("snap.style.rect")
+            .unwrap()["width"]
+            .as_f64()
+    };
+    assert_eq!(tool_width(&app), Some(4.0));
+    assert!(!disabled(&ui));
+
+    ui.click("Save as default").unwrap();
+    ui.run().unwrap();
+    assert!(sent(&app, "snap.tool.style.save", Some(json!({}))));
+    assert_eq!(tool_width(&app), Some(12.0));
+    let toast = app.borrow().dispatcher().toasts().current().cloned();
+    assert_eq!(
+        toast.map(|t| (t.title, t.icon)),
+        Some(("Saved as default".to_string(), Some(Icon::Check)))
+    );
+    assert!(disabled(&ui), "saved: nothing left to save");
 }
 
 #[test]
@@ -191,10 +245,7 @@ fn with_nothing_selected_the_tab_edits_the_tool_and_saves_a_drag_once() {
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     assert!(ui.has("New annotations"));
     assert!(ui.has("Corners") && ui.has("No fill"));
-    assert!(
-        !ui.has("Remember as default"),
-        "a tool style is the default"
-    );
+    assert!(!ui.has("Save as default"), "a tool style is the default");
 
     let track = rect(&ui, "Width");
     drag(
@@ -250,21 +301,14 @@ fn choices_switches_and_colors_restyle_the_selection() {
     assert_eq!(style["line"]["outline"], true);
     let blue = serde_json::to_value(Color::from_rgba8(53, 132, 228, 255)).unwrap();
     assert_eq!(style["line"]["color"], blue);
-    // Remember as default is on, so the arrow tool follows the edit.
+    // Editing the selection leaves the arrow tool alone.
     let tool = app
         .borrow()
         .session()
         .settings()
         .get("snap.style.arrow")
         .unwrap();
-    assert_eq!(tool["heads"], "both");
-
-    ui.click("Remember as default").unwrap();
-    assert!(sent(
-        &app,
-        "settings.set",
-        Some(json!({ "key": "snap.remember_default", "value": false }))
-    ));
+    assert_eq!(tool["heads"], "end");
 
     // A custom color is sent as text; the engine parses it.
     ui.click("Custom color").unwrap();
