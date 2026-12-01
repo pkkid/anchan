@@ -9,65 +9,34 @@ use std::rc::Rc;
 use egui::{Key, Modifiers, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
-use shade_core::RgbaImage;
 use shade_engine::{ClipboardData, Fixture, Platform, Session, Tool};
 use shade_ui::snap::close::HEADING;
 use shade_ui::snap::export::ARROW_LABEL;
-use shade_ui::{Run, ShadeApp, Window};
+use shade_ui::{ShadeApp, Window};
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::{Scheme, assert_snapshot};
 
+use crate::snap_support::{TempPng, click_frames, root_commands, run, setting};
 use crate::support::{App, WIDE, harness, sent};
 
 /// The test image's size.
 const W: u32 = 320;
 const H: u32 = 200;
 
-/// A folder of its own for one test (`shade-M3.19-<tag>-<pid>`), removed on drop.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> TempDir {
-        let dir = std::env::temp_dir().join(format!("shade-M3.19-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
-    }
-
-    fn join(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// The app on a Fixture session with `shot.png` (a gradient) open, and its harness.
 struct Snap {
     app: App,
     ui: TestUi<'static>,
     fx: Fixture,
-    dir: TempDir,
+    /// `shot.png`, in a folder of its own.
+    png: TempPng,
 }
 
 impl Snap {
     /// The image open and clean.
-    fn clean(tag: &str) -> Snap {
-        let dir = TempDir::new(tag);
-        let path = dir.join("shot.png");
-        let mut px = Vec::new();
-        for y in 0..H {
-            for x in 0..W {
-                px.extend_from_slice(&[(x * 255 / W) as u8, (y * 255 / H) as u8, 160, 255]);
-            }
-        }
-        let image = RgbaImage::new(W, H, px).unwrap();
-        std::fs::write(&path, image.to_png().unwrap()).unwrap();
-
+    fn clean() -> Snap {
+        let png = TempPng::gradient("shot.png", W, H);
         let fx = Fixture::new();
         let session = Session::new()
             .unwrap()
@@ -78,14 +47,14 @@ impl Snap {
             "settings.set",
             json!({ "key": "general.style", "value": "dark" }),
         );
-        run(&app, "snap.open", json!({ "path": path.to_string_lossy() }));
+        run(&app, "snap.open", json!({ "path": png.path() }));
         let ui = harness(&app, Scheme::Dark, WIDE);
-        Snap { app, ui, fx, dir }
+        Snap { app, ui, fx, png }
     }
 
     /// The image open with an unsaved edit (a red rectangle).
-    fn dirty(tag: &str) -> Snap {
-        let mut s = Snap::clean(tag);
+    fn dirty() -> Snap {
+        let mut s = Snap::clean();
         s.edit();
         s
     }
@@ -109,12 +78,17 @@ impl Snap {
         );
     }
 
-    /// Clicks `label` and runs a fixed number of frames (a toast keeps animating).
-    fn click(&mut self, label: &str) {
-        self.ui.get(label).unwrap().click();
-        self.frames();
+    /// A file `name` beside `shot.png`.
+    fn file(&self, name: &str) -> PathBuf {
+        self.png.as_path().with_file_name(name)
     }
 
+    /// Clicks `label` and runs a fixed number of frames (a toast keeps animating).
+    fn click(&mut self, label: &str) {
+        click_frames(&mut self.ui, label);
+    }
+
+    /// Runs a fixed number of frames.
     fn frames(&mut self) {
         for _ in 0..8 {
             self.ui.step();
@@ -148,20 +122,13 @@ impl Snap {
     }
 
     fn setting(&self, key: &str) -> Value {
-        self.app.borrow().session().settings().get(key).unwrap()
-    }
-}
-
-fn run(app: &App, id: &str, params: Value) -> Value {
-    match app.borrow_mut().run(id, params) {
-        Run::Done(v) => v,
-        other => panic!("{id}: {other:?}"),
+        setting(&self.app, key)
     }
 }
 
 #[test]
 fn export_popover_matches_the_mockup() {
-    let mut s = Snap::clean("popover");
+    let mut s = Snap::clean();
     s.click(ARROW_LABEL);
     assert!(s.ui.has("Export"), "the popover is open");
     for item in [
@@ -190,7 +157,7 @@ fn export_popover_matches_the_mockup() {
 
 #[test]
 fn copy_puts_the_image_on_the_clipboard() {
-    let mut s = Snap::clean("copy");
+    let mut s = Snap::clean();
     s.click("Copy");
     assert!(sent(&s.app, "snap.copy", Some(json!({}))));
     assert_eq!(s.toast().as_deref(), Some("Copied"));
@@ -211,7 +178,7 @@ fn copy_puts_the_image_on_the_clipboard() {
 
 #[test]
 fn save_writes_the_open_file() {
-    let mut s = Snap::dirty("save");
+    let mut s = Snap::dirty();
     s.click(ARROW_LABEL);
     s.click("Save");
     assert!(sent(&s.app, "snap.save", Some(json!({}))));
@@ -220,8 +187,8 @@ fn save_writes_the_open_file() {
 
 #[test]
 fn save_as_writes_the_chosen_format_and_scale() {
-    let mut s = Snap::clean("save-as");
-    let out = s.dir.join("out");
+    let mut s = Snap::clean();
+    let out = s.file("out");
     s.fx.set_chosen_file(Some(out.clone()));
     s.click(ARROW_LABEL);
     s.click("WebP");
@@ -242,8 +209,8 @@ fn save_as_writes_the_chosen_format_and_scale() {
 
 #[test]
 fn save_as_over_a_file_asks_first() {
-    let mut s = Snap::clean("replace");
-    let out = s.dir.join("old.png");
+    let mut s = Snap::clean();
+    let out = s.file("old.png");
     std::fs::write(&out, "old").unwrap();
     s.fx.set_chosen_file(Some(out.clone()));
     s.click(ARROW_LABEL);
@@ -265,7 +232,7 @@ fn save_as_over_a_file_asks_first() {
 
 #[test]
 fn upload_needs_a_command_and_open_with_asks_the_desktop() {
-    let mut s = Snap::clean("upload");
+    let mut s = Snap::clean();
     s.click(ARROW_LABEL);
     assert!(s.ui.has("Copy as file"), "the popover is open");
     let upload = s.ui.harness().get_by_label("Upload with command…");
@@ -293,7 +260,7 @@ fn upload_needs_a_command_and_open_with_asks_the_desktop() {
 
 #[test]
 fn close_dialog_matches_the_mockup() {
-    let mut s = Snap::dirty("dialog");
+    let mut s = Snap::dirty();
     s.close();
     assert!(s.ui.has(HEADING));
     assert!(s.open(), "the window stays open while it asks");
@@ -303,7 +270,7 @@ fn close_dialog_matches_the_mockup() {
 
 #[test]
 fn ask_discard_ends_the_document_and_closes() {
-    let mut s = Snap::dirty("discard");
+    let mut s = Snap::dirty();
     s.close();
     s.click("Discard");
     assert!(sent(&s.app, "snap.new", Some(json!({}))));
@@ -316,7 +283,7 @@ fn ask_discard_ends_the_document_and_closes() {
 
 #[test]
 fn ask_copy_and_close_copies_first() {
-    let mut s = Snap::dirty("copy-close");
+    let mut s = Snap::dirty();
     s.close();
     s.click("Copy and close");
     assert!(s.copied_image());
@@ -326,7 +293,7 @@ fn ask_copy_and_close_copies_first() {
 
 #[test]
 fn ask_copy_and_close_can_become_the_default() {
-    let mut s = Snap::dirty("always");
+    let mut s = Snap::dirty();
     s.close();
     s.click("Always copy and close");
     s.click("Copy and close");
@@ -336,7 +303,7 @@ fn ask_copy_and_close_can_become_the_default() {
 
 #[test]
 fn ask_enter_picks_copy_and_close() {
-    let mut s = Snap::dirty("enter");
+    let mut s = Snap::dirty();
     s.close();
     s.ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
     s.frames();
@@ -346,8 +313,8 @@ fn ask_enter_picks_copy_and_close() {
 
 #[test]
 fn ask_save_as_writes_then_closes() {
-    let mut s = Snap::dirty("ask-save");
-    let out = s.dir.join("kept.png");
+    let mut s = Snap::dirty();
+    let out = s.file("kept.png");
     s.fx.set_chosen_file(Some(out.clone()));
     s.close();
     s.click("Save as…");
@@ -357,7 +324,7 @@ fn ask_save_as_writes_then_closes() {
 
 #[test]
 fn ask_a_dismissed_chooser_asks_again() {
-    let mut s = Snap::dirty("ask-cancel");
+    let mut s = Snap::dirty();
     s.fx.set_chosen_file(None);
     s.close();
     s.click("Save as…");
@@ -368,7 +335,7 @@ fn ask_a_dismissed_chooser_asks_again() {
 
 #[test]
 fn ask_escape_keeps_the_window_and_the_image() {
-    let mut s = Snap::dirty("escape");
+    let mut s = Snap::dirty();
     s.close();
     s.ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
     s.frames();
@@ -382,19 +349,19 @@ fn ask_escape_keeps_the_window_and_the_image() {
 #[test]
 fn ask_closes_saved_or_copied_work_without_asking() {
     // Clean: closes at once.
-    let mut s = Snap::clean("ask-clean");
+    let mut s = Snap::clean();
     s.close();
     assert!(!s.open());
 
     // Dirty but copied: closes at once.
-    let mut s = Snap::dirty("ask-copied");
+    let mut s = Snap::dirty();
     s.click("Copy");
     s.close();
     assert!(!s.ui.has(HEADING));
     assert!(!s.open());
 
     // Changed after the copy: asks.
-    let mut s = Snap::dirty("ask-changed");
+    let mut s = Snap::dirty();
     s.click("Copy");
     s.edit();
     s.close();
@@ -404,7 +371,7 @@ fn ask_closes_saved_or_copied_work_without_asking() {
 
 #[test]
 fn copy_close_behaviour_copies_without_asking() {
-    let mut s = Snap::dirty("behaviour-copy");
+    let mut s = Snap::dirty();
     s.behaviour("copy-close");
     s.close();
     assert!(!s.ui.has(HEADING));
@@ -414,7 +381,7 @@ fn copy_close_behaviour_copies_without_asking() {
 
 #[test]
 fn close_behaviour_closes_without_asking() {
-    let mut s = Snap::dirty("behaviour-close");
+    let mut s = Snap::dirty();
     s.behaviour("close");
     s.close();
     assert!(!s.ui.has(HEADING));
@@ -425,7 +392,7 @@ fn close_behaviour_closes_without_asking() {
 
 #[test]
 fn the_compositor_close_asks_too() {
-    let mut s = Snap::dirty("compositor");
+    let mut s = Snap::dirty();
     s.ui.harness()
         .input_mut()
         .viewports
@@ -434,13 +401,7 @@ fn the_compositor_close_asks_too() {
         .events
         .push(ViewportEvent::Close);
     s.ui.step();
-    let commands =
-        s.ui.harness()
-            .output()
-            .viewport_output
-            .get(&ViewportId::ROOT)
-            .map(|v| v.commands.clone())
-            .unwrap_or_default();
+    let commands = root_commands(&mut s.ui);
     assert!(
         commands.contains(&ViewportCommand::CancelClose),
         "{commands:?}"
@@ -453,7 +414,7 @@ fn the_compositor_close_asks_too() {
 
 #[test]
 fn closing_the_tool_by_command_asks_too() {
-    let mut s = Snap::dirty("app-close");
+    let mut s = Snap::dirty();
     s.app.borrow_mut().close_main();
     s.frames();
     assert!(s.ui.has(HEADING));
@@ -462,7 +423,7 @@ fn closing_the_tool_by_command_asks_too() {
 
 #[test]
 fn an_edit_while_copying_is_not_counted_as_copied() {
-    let mut s = Snap::dirty("copy-race");
+    let mut s = Snap::dirty();
     s.ui.get("Copy").unwrap().click();
     s.ui.step();
     // The copy is queued; an edit lands before its result is collected.
@@ -475,7 +436,7 @@ fn an_edit_while_copying_is_not_counted_as_copied() {
 
 #[test]
 fn copy_and_close_keeps_a_document_changed_during_the_copy() {
-    let mut s = Snap::dirty("close-race");
+    let mut s = Snap::dirty();
     s.close();
     s.ui.get("Copy and close").unwrap().click();
     s.ui.step();
@@ -488,7 +449,7 @@ fn copy_and_close_keeps_a_document_changed_during_the_copy() {
 
 #[test]
 fn always_copy_and_close_does_not_stick_after_escape() {
-    let mut s = Snap::dirty("always-reset");
+    let mut s = Snap::dirty();
     s.close();
     s.click("Always copy and close");
     s.ui.press_key(Modifiers::NONE, Key::Escape).unwrap();

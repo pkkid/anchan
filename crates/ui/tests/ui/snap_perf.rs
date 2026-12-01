@@ -9,53 +9,31 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 use serde_json::json;
 use shade_core::RgbaImage;
 use shade_engine::Tool;
-use shade_ui::Run;
 use shade_ui::snap::stage::IMAGE_LABEL;
 use shade_ui_kit::Scheme;
 use shade_ui_kit::testing::TestUi;
 
+use crate::snap_support::{TempPng, annotations, run};
 use crate::support::{App, app, harness};
 
 const W: u32 = 2560;
 const H: u32 = 1440;
 
-/// A PNG of a textured 2560 x 1440 screen in a folder of its own, removed on drop.
-struct BigPng(std::path::PathBuf);
-
-impl BigPng {
-    fn new() -> BigPng {
-        let dir = std::env::temp_dir().join(format!("shade-snap-perf-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("perf.png");
-        let mut px = Vec::with_capacity((W * H * 4) as usize);
-        for y in 0..H {
-            for x in 0..W {
-                px.extend_from_slice(&[
-                    (x % 251) as u8,
-                    (y % 241) as u8,
-                    ((x ^ y) % 256) as u8,
-                    255,
-                ]);
-            }
-        }
-        let image = RgbaImage::new(W, H, px).unwrap();
-        std::fs::write(&path, image.to_png().unwrap()).unwrap();
-        BigPng(path)
-    }
-}
-
-impl Drop for BigPng {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        if let Some(dir) = self.0.parent() {
-            let _ = std::fs::remove_dir(dir);
+/// A PNG of a textured 2560 x 1440 screen.
+fn big_png() -> TempPng {
+    let mut px = Vec::with_capacity((W * H * 4) as usize);
+    for y in 0..H {
+        for x in 0..W {
+            px.extend_from_slice(&[(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 256) as u8, 255]);
         }
     }
+    TempPng::new("perf.png", &RgbaImage::new(W, H, px).unwrap())
 }
 
-fn editor(png: &BigPng) -> (App, TestUi<'static>) {
+/// The app with the big capture open, framed and annotated, in a 1920 x 1080 window.
+fn editor(png: &TempPng) -> (App, TestUi<'static>) {
     let app = app(Scheme::Dark, Tool::Snap);
-    let path = png.0.to_string_lossy();
+    let path = png.path();
     for (id, params) in [
         ("snap.open", json!({ "path": path })),
         (
@@ -81,8 +59,7 @@ fn editor(png: &BigPng) -> (App, TestUi<'static>) {
             json!({"kind": "hide", "geometry": {"rect": {"x": 2000, "y": 1000, "width": 300, "height": 200}}, "style": {"mode": "blur"}}),
         ),
     ] {
-        let run = app.borrow_mut().run(id, params);
-        assert!(matches!(run, Run::Done(_)), "{id}: {run:?}");
+        run(&app, id, params);
     }
     let ui = harness(&app, Scheme::Dark, Vec2::new(1920.0, 1080.0));
     (app, ui)
@@ -138,7 +115,7 @@ fn median(mut times: Vec<Duration>) -> Duration {
 
 #[test]
 fn snap_perf_drag_frames_through_the_ui() {
-    let png = BigPng::new();
+    let png = big_png();
     let (app, mut ui) = editor(&png);
     let n = if cfg!(debug_assertions) { 10 } else { 40 };
     let profile = if cfg!(debug_assertions) {
@@ -154,12 +131,7 @@ fn snap_perf_drag_frames_through_the_ui() {
 
     // Moving it with the select tool: an edit per frame.
     ui.press_key(Modifiers::NONE, Key::V).unwrap();
-    let r = app.borrow().session().snap().to_json()["annotations"]
-        .as_array()
-        .unwrap()
-        .last()
-        .unwrap()["shape"]["rect"]
-        .clone();
+    let r = annotations(&app).last().unwrap()["shape"]["rect"].clone();
     let (x, y) = (
         r["x"].as_f64().unwrap() as f32 + 2.0,
         r["y"].as_f64().unwrap() as f32 + 2.0,

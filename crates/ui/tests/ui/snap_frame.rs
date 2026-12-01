@@ -2,64 +2,34 @@
 //! step, the background, gradient and aspect controls, and saving, applying, replacing,
 //! deleting and defaulting Looks.
 
-use std::path::PathBuf;
-
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
+use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_core::{Color, RgbaImage};
+use shade_core::Color;
 use shade_engine::Tool;
-use shade_ui::Run;
 use shade_ui::snap::frame::GRADIENTS;
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::{Scheme, assert_snapshot};
 
+use crate::snap_support::{TempPng, drag, press, rect, run, sent_params, setting, snap_state};
 use crate::support::{App, WIDE, app, harness, sent};
-
-/// A PNG on disk for `snap.open`, removed on drop.
-struct TempPng(PathBuf);
-
-impl TempPng {
-    fn new(tag: &str) -> TempPng {
-        // A folder per process keeps the file name (the window title) the same every run.
-        let dir = std::env::temp_dir().join(format!("shade-M3.18-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{tag}.png"));
-        let image = RgbaImage::filled(640, 400, Color::from_rgba8(60, 70, 90, 255)).unwrap();
-        std::fs::write(&path, image.to_png().unwrap()).unwrap();
-        TempPng(path)
-    }
-}
-
-impl Drop for TempPng {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        if let Some(dir) = self.0.parent() {
-            let _ = std::fs::remove_dir(dir);
-        }
-    }
-}
-
-/// Runs a command on the app and returns its result.
-fn run(app: &App, id: &str, params: Value) -> Value {
-    match app.borrow_mut().run(id, params) {
-        Run::Done(v) => v,
-        other => panic!("{id}: {other:?}"),
-    }
-}
 
 /// An app with an open 640 × 400 image.
 fn open(tag: &str) -> (App, TempPng) {
     let app = app(Scheme::Dark, Tool::Snap);
-    let png = TempPng::new(tag);
-    let path = png.0.to_string_lossy().into_owned();
-    run(&app, "snap.open", json!({ "path": path }));
+    let png = TempPng::filled(
+        &format!("{tag}.png"),
+        640,
+        400,
+        Color::from_rgba8(60, 70, 90, 255),
+    );
+    run(&app, "snap.open", json!({ "path": png.path() }));
     (app, png)
 }
 
 /// The document's frame.
 fn frame(app: &App) -> Value {
-    run(app, "snap.inspect", json!({}))["frame"].clone()
+    snap_state(app)["frame"].clone()
 }
 
 /// Tall enough to show the whole Frame tab without scrolling, as the mockup does.
@@ -99,30 +69,6 @@ fn save_look(app: &App, name: &str) {
     );
 }
 
-/// Presses or releases `button` at `at`.
-fn press(ui: &mut TestUi<'static>, at: Pos2, button: PointerButton, pressed: bool) {
-    ui.harness().event(Event::PointerButton {
-        pos: at,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-/// Drags from `from` to `to` over several frames.
-fn drag(ui: &mut TestUi<'static>, from: Pos2, to: Pos2) {
-    ui.harness().hover_at(from);
-    press(ui, from, PointerButton::Primary, true);
-    ui.step();
-    for k in 1..=6 {
-        ui.harness().hover_at(from + (to - from) * (k as f32 / 6.0));
-        ui.step();
-    }
-    press(ui, to, PointerButton::Primary, false);
-    ui.step();
-    ui.run().unwrap();
-}
-
 /// Right-clicks the widget labelled `label`.
 fn right_click(ui: &mut TestUi<'static>, label: &str) {
     let at = rect(ui, label).center();
@@ -130,21 +76,6 @@ fn right_click(ui: &mut TestUi<'static>, label: &str) {
     press(ui, at, PointerButton::Secondary, true);
     press(ui, at, PointerButton::Secondary, false);
     ui.run().unwrap();
-}
-
-/// The rect of the widget labelled `label`.
-fn rect(ui: &TestUi<'static>, label: &str) -> Rect {
-    ui.get(label).unwrap().rect()
-}
-
-/// The params of every `id` the app sent.
-fn sent_params(app: &App, id: &str) -> Vec<Value> {
-    app.borrow()
-        .dispatcher()
-        .sent()
-        .filter(|(i, _)| *i == id)
-        .map(|(_, p)| p.clone())
-        .collect()
 }
 
 /// The saved Looks' names.
@@ -161,24 +92,23 @@ fn look_names(app: &App) -> Vec<String> {
 fn frame_snapshot_matches() {
     let (app, _png) = open("snapshot");
     // The mockup's four Looks: Sunset, Night, Paper and Ocean.
-    run(
-        &app,
-        "snap.frame.background.set",
-        json!({ "kind": "solid", "color": Color::from_rgba8(36, 40, 52, 255) }),
-    );
-    save_look(&app, "Night");
-    run(
-        &app,
-        "snap.frame.background.set",
-        json!({ "kind": "solid", "color": Color::from_rgba8(240, 240, 240, 255) }),
-    );
-    save_look(&app, "Paper");
-    run(
-        &app,
-        "snap.frame.background.set",
-        json!({ "kind": "gradient", "gradient": GRADIENTS[1].gradient() }),
-    );
-    save_look(&app, "Ocean");
+    for (name, background) in [
+        (
+            "Night",
+            json!({ "kind": "solid", "color": Color::from_rgba8(36, 40, 52, 255) }),
+        ),
+        (
+            "Paper",
+            json!({ "kind": "solid", "color": Color::from_rgba8(240, 240, 240, 255) }),
+        ),
+        (
+            "Ocean",
+            json!({ "kind": "gradient", "gradient": GRADIENTS[1].gradient() }),
+        ),
+    ] {
+        run(&app, "snap.frame.background.set", background);
+        save_look(&app, name);
+    }
     mockup_frame(&app);
     save_look(&app, "Sunset");
     run(
@@ -329,13 +259,7 @@ fn delete_asks_first_and_the_default_is_picked_here() {
     // The default Look from the dropdown.
     ui.click("Default Look").unwrap();
     ui.click("Sunset").unwrap();
-    let get = |app: &App| {
-        app.borrow()
-            .session()
-            .settings()
-            .get("snap.default_look")
-            .unwrap()
-    };
+    let get = |app: &App| setting(app, "snap.default_look");
     assert_eq!(get(&app), json!("Sunset"));
     assert!(ui.has("Look: Sunset, default"));
 

@@ -10,52 +10,21 @@ use base64::Engine as _;
 use egui::{DroppedFile, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
-use shade_core::RgbaImage;
 use shade_engine::Tool;
-use shade_ui::Run;
 use shade_ui::snap::stage::IMAGE_LABEL;
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::{Scheme, assert_snapshot};
 
+use crate::snap_support::{TempPng, annotations, run, setting, snap_state};
 use crate::support::{App, WIDE, app, harness, sent};
 
 /// The test image's size.
 const W: u32 = 320;
 const H: u32 = 200;
 
-/// A PNG on disk, `<tag>.png` in a folder of its own (so the window title, which is the file
-/// name, is the same on every run), removed on drop.
-struct TempPng(PathBuf);
-
-impl TempPng {
-    /// A `W` x `H` gradient, so a misplaced annotation shows in the fingerprint.
-    fn new(tag: &str) -> TempPng {
-        let dir = std::env::temp_dir().join(format!("shade-M3.16-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{tag}.png"));
-        let mut px = Vec::new();
-        for y in 0..H {
-            for x in 0..W {
-                px.extend_from_slice(&[(x * 255 / W) as u8, (y * 255 / H) as u8, 160, 255]);
-            }
-        }
-        let image = RgbaImage::new(W, H, px).unwrap();
-        std::fs::write(&path, image.to_png().unwrap()).unwrap();
-        TempPng(path)
-    }
-
-    fn path(&self) -> String {
-        self.0.to_string_lossy().into_owned()
-    }
-}
-
-impl Drop for TempPng {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        if let Some(dir) = self.0.parent() {
-            let _ = std::fs::remove_dir(dir);
-        }
-    }
+/// The test image, `<tag>.png`.
+fn png(tag: &str) -> TempPng {
+    TempPng::gradient(&format!("{tag}.png"), W, H)
 }
 
 /// A file dropped on the window. Only its path is read.
@@ -72,14 +41,18 @@ impl DroppedFile for Dropped {
     }
 }
 
+/// Drops `png` on the window and lets the UI settle.
+fn drop_file(ui: &mut TestUi<'_>, png: &TempPng) {
+    let file = Dropped(png.as_path().to_path_buf());
+    ui.harness().input_mut().dropped_files.push(Arc::new(file));
+    ui.run().unwrap();
+}
+
 /// The app with the test image open and its harness, settled.
 fn editor(tag: &str) -> (App, TestUi<'static>, TempPng) {
     let app = app(Scheme::Dark, Tool::Snap);
-    let png = TempPng::new(tag);
-    let run = app
-        .borrow_mut()
-        .run("snap.open", json!({ "path": png.path() }));
-    assert!(matches!(run, Run::Done(_)), "{run:?}");
+    let png = png(tag);
+    run(&app, "snap.open", json!({ "path": png.path() }));
     let ui = harness(&app, Scheme::Dark, WIDE);
     (app, ui, png)
 }
@@ -108,9 +81,8 @@ fn button(pos: Pos2, pressed: bool) -> Event {
     }
 }
 
-/// A primary drag between two document positions, in a few moves.
-fn drag(ui: &mut TestUi<'_>, from: (f32, f32), to: (f32, f32)) {
-    let (a, b) = (at(ui, from.0, from.1), at(ui, to.0, to.1));
+/// A primary drag between two screen points, in a few moves.
+fn drag_between(ui: &mut TestUi<'_>, a: Pos2, b: Pos2) {
     frames(
         ui,
         vec![
@@ -124,21 +96,57 @@ fn drag(ui: &mut TestUi<'_>, from: (f32, f32), to: (f32, f32)) {
     );
 }
 
-fn annotations(app: &App) -> Vec<Value> {
-    let state = app.borrow().session().snap().to_json();
-    state["annotations"].as_array().cloned().unwrap_or_default()
+/// A primary drag between two document positions.
+fn drag(ui: &mut TestUi<'_>, from: (f32, f32), to: (f32, f32)) {
+    let (a, b) = (at(ui, from.0, from.1), at(ui, to.0, to.1));
+    drag_between(ui, a, b);
 }
 
+/// A primary click at document position `(x, y)`.
+fn click_at(ui: &mut TestUi<'_>, x: f32, y: f32) {
+    let p = at(ui, x, y);
+    frames(
+        ui,
+        vec![Event::PointerMoved(p), button(p, true), button(p, false)],
+    );
+}
+
+/// The active tool.
 fn tool(app: &App) -> Value {
-    app.borrow().session().settings().get("snap.tool").unwrap()
+    setting(app, "snap.tool")
+}
+
+/// The selected annotations' ids.
+fn selection(app: &App) -> Value {
+    snap_state(app)["selection"].clone()
+}
+
+/// The width of the image on the stage, in points.
+fn image_width(ui: &TestUi<'_>) -> f32 {
+    ui.get(IMAGE_LABEL).unwrap().rect().width()
+}
+
+/// Whether any node's label starts with `prefix`; with `toggled`, whether that node is.
+fn node_with(ui: &mut TestUi<'_>, prefix: &str) -> Option<bool> {
+    ui.harness()
+        .query_all_by(|n| n.label().is_some_and(|l| l.starts_with(prefix)))
+        .next()
+        .map(|n| n.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+}
+
+/// The stage's preview pixels now.
+fn preview_pixels(app: &App) -> Vec<u8> {
+    app.borrow()
+        .session()
+        .snap_preview()
+        .unwrap()
+        .pixels()
+        .to_vec()
 }
 
 /// The document as `snap.render` draws it at 1x.
 fn rendered(app: &App) -> tiny_skia::Pixmap {
-    let out = match app.borrow_mut().run("snap.render", json!({})) {
-        Run::Done(v) => v,
-        other => panic!("snap.render: {other:?}"),
-    };
+    let out = run(app, "snap.render", json!({}));
     let png = base64::engine::general_purpose::STANDARD
         .decode(out["png"].as_str().unwrap())
         .unwrap();
@@ -148,11 +156,7 @@ fn rendered(app: &App) -> tiny_skia::Pixmap {
 #[test]
 fn drawing_an_arrow_and_a_rectangle_then_undo_renders_the_arrow() {
     let (app, mut ui, _png) = editor("draw");
-    assert_eq!(
-        ui.get(IMAGE_LABEL).unwrap().rect().width(),
-        W as f32,
-        "a small image fits at 1:1"
-    );
+    assert_eq!(image_width(&ui), W as f32, "a small image fits at 1:1");
 
     ui.press_key(Modifiers::NONE, Key::A).unwrap();
     assert_eq!(tool(&app), json!("arrow"), "the A key picks the arrow");
@@ -195,8 +199,7 @@ fn a_select_drag_moves_as_one_step_and_delete_removes_the_selection() {
     assert_eq!(moved[0]["shape"]["start"], json!({ "x": 70.0, "y": 60.0 }));
     assert_eq!(moved[0]["shape"]["end"], json!({ "x": 230.0, "y": 140.0 }));
     let id = moved[0]["id"].clone();
-    let selection = app.borrow().session().snap().to_json()["selection"].clone();
-    assert_eq!(selection, json!([id]));
+    assert_eq!(selection(&app), json!([id]));
     assert!(ui.has(IMAGE_LABEL));
 
     ui.press_key(Modifiers::NONE, Key::Delete).unwrap();
@@ -246,12 +249,15 @@ fn a_drag_uploads_only_what_changed_and_shows_what_a_full_upload_shows() {
 #[test]
 fn the_osd_and_ctrl_wheel_zoom_and_fit_brings_it_back() {
     let (app, mut ui, png) = editor("zoom");
-    let width = |ui: &TestUi<'_>| ui.get(IMAGE_LABEL).unwrap().rect().width();
-    assert_eq!(width(&ui), W as f32);
+    assert_eq!(image_width(&ui), W as f32);
     assert!(ui.has("100%"), "the zoom shows beside the OSD");
 
     ui.click("Zoom in").unwrap();
-    assert!((width(&ui) - W as f32 * 1.25).abs() < 0.5, "{}", width(&ui));
+    assert!(
+        (image_width(&ui) - W as f32 * 1.25).abs() < 0.5,
+        "{}",
+        image_width(&ui)
+    );
     assert!(ui.has("125%"));
 
     let over = at(&ui, 100.0, 100.0);
@@ -271,19 +277,19 @@ fn the_osd_and_ctrl_wheel_zoom_and_fit_brings_it_back() {
         Modifiers::CTRL,
     );
     ui.run().unwrap();
-    assert!(width(&ui) > W as f32 * 1.25 + 1.0, "Ctrl+wheel zooms in");
+    assert!(
+        image_width(&ui) > W as f32 * 1.25 + 1.0,
+        "Ctrl+wheel zooms in"
+    );
 
     ui.click("Fit").unwrap();
-    assert_eq!(width(&ui), W as f32);
+    assert_eq!(image_width(&ui), W as f32);
 
     // Opening the same file again is a new document: it comes back at Fit.
     ui.click("Zoom in").unwrap();
-    let reopen = app
-        .borrow_mut()
-        .run("snap.open", json!({ "path": png.path() }));
-    assert!(matches!(reopen, Run::Done(_)), "{reopen:?}");
+    run(&app, "snap.open", json!({ "path": png.path() }));
     ui.run().unwrap();
-    assert_eq!(width(&ui), W as f32, "a reopened image fits");
+    assert_eq!(image_width(&ui), W as f32, "a reopened image fits");
 }
 
 #[test]
@@ -347,16 +353,16 @@ fn a_secondary_press_mid_drag_does_not_lose_the_release() {
 #[test]
 fn cropping_shows_apply_and_reset_in_the_osd() {
     let (app, mut ui, _png) = editor("crop");
-    let crop = app.borrow_mut().run(
+    run(
+        &app,
         "snap.crop.set",
         json!({ "target": "shot", "rect": { "x": 20, "y": 10, "width": 240, "height": 160 } }),
     );
-    assert!(matches!(crop, Run::Done(_)), "{crop:?}");
     ui.press_key(Modifiers::NONE, Key::C).unwrap();
     assert_eq!(tool(&app), json!("crop"));
     ui.run().unwrap();
     assert_eq!(
-        ui.get(IMAGE_LABEL).unwrap().rect().width(),
+        image_width(&ui),
         240.0,
         "the stage shows the cropped render"
     );
@@ -380,10 +386,9 @@ fn cropping_shows_apply_and_reset_in_the_osd() {
 
     ui.click("Reset").unwrap();
     assert!(sent(&app, "snap.crop.reset", None));
-    let state = app.borrow().session().snap().to_json();
-    assert_eq!(state["crop"]["shot"], Value::Null);
+    assert_eq!(snap_state(&app)["crop"]["shot"], Value::Null);
     ui.run().unwrap();
-    assert_eq!(ui.get(IMAGE_LABEL).unwrap().rect().width(), W as f32);
+    assert_eq!(image_width(&ui), W as f32);
 
     ui.press_key(Modifiers::NONE, Key::V).unwrap();
     assert!(!ui.has("Apply"), "Apply and Reset show only while cropping");
@@ -394,25 +399,24 @@ fn a_dropped_file_opens_on_the_start_screen_and_over_an_image() {
     let app = app(Scheme::Dark, Tool::Snap);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     assert!(ui.has("Take a screenshot"));
-    let png = TempPng::new("drop");
-    ui.harness()
-        .input_mut()
-        .dropped_files
-        .push(Arc::new(Dropped(png.0.clone())));
-    ui.run().unwrap();
-    assert!(sent(&app, "snap.open", Some(json!({ "path": png.path() }))));
+    let open_path = |app: &App| app.borrow().session().snap().path().map(Path::to_path_buf);
+    let first = png("drop");
+    drop_file(&mut ui, &first);
+    assert!(sent(
+        &app,
+        "snap.open",
+        Some(json!({ "path": first.path() }))
+    ));
     assert!(ui.has(IMAGE_LABEL), "the image is on the stage");
-    let path = app.borrow().session().snap().path().map(Path::to_path_buf);
-    assert_eq!(path, Some(png.0.clone()));
+    assert_eq!(open_path(&app).as_deref(), Some(first.as_path()));
 
-    let other = TempPng::new("drop-again");
-    ui.harness()
-        .input_mut()
-        .dropped_files
-        .push(Arc::new(Dropped(other.0.clone())));
-    ui.run().unwrap();
-    let path = app.borrow().session().snap().path().map(Path::to_path_buf);
-    assert_eq!(path, Some(other.0.clone()), "a drop replaces the image");
+    let other = png("drop-again");
+    drop_file(&mut ui, &other);
+    assert_eq!(
+        open_path(&app).as_deref(),
+        Some(other.as_path()),
+        "a drop replaces the image"
+    );
 }
 
 #[test]
@@ -420,17 +424,16 @@ fn ctrl_v_pastes_the_clipboard_image() {
     let (app, mut ui, _png) = editor("paste");
     // Put the image on the Fixture clipboard the way the user would: Copy.
     let copy = app.borrow_mut().run("snap.copy", json!({}));
-    assert!(matches!(copy, Run::Started(_)), "{copy:?}");
+    assert!(matches!(copy, shade_ui::Run::Started(_)), "{copy:?}");
     ui.run().unwrap();
-    let new = app.borrow_mut().run("snap.new", json!({}));
-    assert!(matches!(new, Run::Done(_)), "{new:?}");
+    run(&app, "snap.new", json!({}));
     ui.run().unwrap();
     assert!(ui.has("Take a screenshot"));
 
     ui.press_key(Modifiers::CTRL, Key::V).unwrap();
     ui.run().unwrap();
     assert!(sent(&app, "snap.paste", None));
-    let state = app.borrow().session().snap().to_json();
+    let state = snap_state(&app);
     assert_eq!(
         (state["width"].clone(), state["height"].clone()),
         (json!(W), json!(H))
@@ -444,11 +447,7 @@ fn typing_with_the_text_tool_adds_shifted_text_and_draws_the_caret() {
     let (app, mut ui, _png) = editor("text");
     ui.press_key(Modifiers::NONE, Key::T).unwrap();
     assert_eq!(tool(&app), json!("text"));
-    let p = at(&ui, 40.0, 60.0);
-    frames(
-        &mut ui,
-        vec![Event::PointerMoved(p), button(p, true), button(p, false)],
-    );
+    click_at(&mut ui, 40.0, 60.0);
     // Characters come from text events: capitals, spaces and punctuation, and tool letters
     // (v is select) insert instead of switching tools.
     frames(&mut ui, vec![Event::Text("Hi v!".into())]);
@@ -523,17 +522,8 @@ fn the_eyedropper_picks_for_the_previous_tool_and_returns_to_it() {
     ui.press_key(Modifiers::NONE, Key::I).unwrap();
     assert_eq!(tool(&app), json!("eyedropper"));
     // The gradient at (160, 100) is (127, 127, 160).
-    let p = at(&ui, 160.5, 100.5);
-    frames(
-        &mut ui,
-        vec![Event::PointerMoved(p), button(p, true), button(p, false)],
-    );
-    let pen = app
-        .borrow()
-        .session()
-        .settings()
-        .get("snap.style.pen")
-        .unwrap();
+    click_at(&mut ui, 160.5, 100.5);
+    let pen = setting(&app, "snap.style.pen");
     let want = json!([
         (160 * 255 / W) as f64 / 255.0,
         (100 * 255 / H) as f64 / 255.0,
@@ -560,7 +550,7 @@ fn the_osd_crops_the_whole_export_with_the_image_target() {
     ui.run().unwrap();
     drag(&mut ui, (20.0, 10.0), (220.0, 150.0));
     ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
-    let state = app.borrow().session().snap().to_json();
+    let state = snap_state(&app);
     assert_eq!(state["crop"]["shot"], Value::Null, "{state}");
     assert_eq!(
         state["crop"]["image"],
@@ -574,9 +564,8 @@ fn the_osd_crops_the_whole_export_with_the_image_target() {
     ui.run().unwrap();
     drag(&mut ui, (10.0, 10.0), (110.0, 60.0));
     ui.click("Apply").unwrap();
-    let state = app.borrow().session().snap().to_json();
     assert_eq!(
-        state["crop"]["shot"],
+        snap_state(&app)["crop"]["shot"],
         json!({ "x": 10, "y": 10, "width": 100, "height": 50 })
     );
 }
@@ -584,15 +573,9 @@ fn the_osd_crops_the_whole_export_with_the_image_target() {
 #[test]
 fn the_image_target_crops_in_export_pixels_with_a_padded_frame() {
     let (app, mut ui, _png) = editor("crop-padded");
-    let pad = app
-        .borrow_mut()
-        .run("snap.frame.padding.set", json!({ "percent": 10 }));
-    assert!(matches!(pad, Run::Done(_)), "{pad:?}");
+    run(&app, "snap.frame.padding.set", json!({ "percent": 10 }));
     // Where the source's top left lands in the export at 1x.
-    let out = match app.borrow_mut().run("snap.render", json!({})) {
-        Run::Done(v) => v,
-        other => panic!("snap.render: {other:?}"),
-    };
+    let out = run(&app, "snap.render", json!({}));
     let (e, f) = (
         out["transform"][4].as_f64().unwrap(),
         out["transform"][5].as_f64().unwrap(),
@@ -608,19 +591,9 @@ fn the_image_target_crops_in_export_pixels_with_a_padded_frame() {
     let rect = ui.get(IMAGE_LABEL).unwrap().rect();
     let k = rect.width() / out["width"].as_f64().unwrap() as f32;
     let export = |x: f32, y: f32| rect.min + Vec2::new(x, y) * k;
-    let (a, b) = (export(10.0, 10.0), export(110.0, 60.0));
-    frames(
-        &mut ui,
-        vec![
-            Event::PointerMoved(a),
-            button(a, true),
-            Event::PointerMoved(a + (b - a) * 0.5),
-            Event::PointerMoved(b),
-            button(b, false),
-        ],
-    );
+    drag_between(&mut ui, export(10.0, 10.0), export(110.0, 60.0));
     ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
-    let state = app.borrow().session().snap().to_json();
+    let state = snap_state(&app);
     assert_eq!(
         state["crop"]["image"],
         json!({ "x": 10, "y": 10, "width": 100, "height": 50 }),
@@ -635,10 +608,7 @@ fn a_rotated_document_crops_the_screenshot_only() {
     ui.run().unwrap();
     ui.click("Crop the whole export").unwrap();
     ui.run().unwrap();
-    let turn = app
-        .borrow_mut()
-        .run("snap.rotate", json!({ "quarter_turns": 1 }));
-    assert!(matches!(turn, Run::Done(_)), "{turn:?}");
+    run(&app, "snap.rotate", json!({ "quarter_turns": 1 }));
     ui.run().unwrap();
     assert!(
         !ui.has("Crop the whole export"),
@@ -646,47 +616,18 @@ fn a_rotated_document_crops_the_screenshot_only() {
     );
     assert!(ui.has("Apply") && ui.has("Reset"));
     let rect = ui.get(IMAGE_LABEL).unwrap().rect();
-    let (a, b) = (
+    drag_between(
+        &mut ui,
         rect.min + Vec2::splat(10.0),
         rect.min + Vec2::new(110.0, 60.0),
     );
-    frames(
-        &mut ui,
-        vec![
-            Event::PointerMoved(a),
-            button(a, true),
-            Event::PointerMoved(b),
-            button(b, false),
-        ],
-    );
     ui.press_key(Modifiers::NONE, Key::Enter).unwrap();
-    let state = app.borrow().session().snap().to_json();
+    let state = snap_state(&app);
     assert_eq!(state["crop"]["image"], Value::Null, "{state}");
     assert!(
         state["crop"]["shot"].is_object(),
         "the screenshot crops: {state}"
     );
-}
-
-/// A primary click at document position `(x, y)`.
-fn click_at(ui: &mut TestUi<'_>, x: f32, y: f32) {
-    let p = at(ui, x, y);
-    frames(
-        ui,
-        vec![Event::PointerMoved(p), button(p, true), button(p, false)],
-    );
-}
-
-/// Whether any node's label starts with `prefix`.
-fn shows(ui: &mut TestUi<'_>, prefix: &str) -> bool {
-    ui.harness()
-        .query_all_by(|n| n.label().is_some_and(|l| l.starts_with(prefix)))
-        .next()
-        .is_some()
-}
-
-fn selection(app: &App) -> Value {
-    app.borrow().session().snap().to_json()["selection"].clone()
 }
 
 #[test]
@@ -711,7 +652,7 @@ fn a_click_on_the_stage_shows_the_shape_in_style_or_highlights_its_layer() {
     assert!(!ui.has("Frame tab"));
     assert!(ui.has("1 selected"));
     assert!(
-        shows(&mut ui, "Corners"),
+        node_with(&mut ui, "Corners").is_some(),
         "the rectangle's own style rows show"
     );
 
@@ -730,20 +671,16 @@ fn a_click_on_the_stage_shows_the_shape_in_style_or_highlights_its_layer() {
     click_at(&mut ui, 40.0, 25.0);
     assert_eq!(selection(&app), json!([arrow]));
     assert!(ui.has("Layers tab"), "Layers stays open");
-    let row = |ui: &mut TestUi<'_>, prefix: &str| {
-        let node = ui
-            .harness()
-            .query_all_by(|n| n.label().is_some_and(|l| l.starts_with(prefix)))
-            .next()
-            .unwrap();
-        node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
-    };
-    assert!(row(&mut ui, "Arrow,"), "the arrow row is highlighted");
-    assert!(!row(&mut ui, "Rectangle,"));
+    assert_eq!(
+        node_with(&mut ui, "Arrow,"),
+        Some(true),
+        "the arrow row is highlighted"
+    );
+    assert_eq!(node_with(&mut ui, "Rectangle,"), Some(false));
     // Style stays put too.
     ui.click("Style").unwrap();
     click_at(&mut ui, 180.0, 115.0);
-    assert!(ui.has("Style tab") && shows(&mut ui, "Corners"));
+    assert!(ui.has("Style tab") && node_with(&mut ui, "Corners").is_some());
 }
 
 #[test]
@@ -778,27 +715,17 @@ fn deleting_the_top_badge_then_clicking_shows_its_number_again() {
     assert!(ui.render().unwrap().data() == partial.data());
 }
 
-/// The stage's preview pixels now.
-fn preview_pixels(app: &App) -> Vec<u8> {
-    app.borrow()
-        .session()
-        .snap_preview()
-        .unwrap()
-        .pixels()
-        .to_vec()
-}
-
 #[test]
 fn the_shape_being_drawn_shows_as_it_will_be_added_in_the_frame_that_drew_it() {
     let (app, mut ui, _png) = editor("draft");
     // A shape under the others, for the highlighter to tint and the hide to blur.
     ui.press_key(Modifiers::NONE, Key::R).unwrap();
     drag(&mut ui, (60.0, 50.0), (200.0, 140.0));
-    let run = app.borrow_mut().run(
+    run(
+        &app,
         "snap.tool.style.set",
         json!({ "tool": "hide", "style": { "mode": "blur" } }),
     );
-    assert!(matches!(run, Run::Done(_)), "{run:?}");
     for (key, what) in [
         (Key::A, "arrow"),
         (Key::L, "line"),

@@ -1,63 +1,58 @@
 //! The Snap Style and Layers tabs: snapshots against the mockups, a width drag as one undo
 //! step, tool styles, choices and colors, and selecting, reordering and deleting in Layers.
 
-use std::path::PathBuf;
-
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_core::{Color, RgbaImage};
+use shade_core::Color;
 use shade_engine::{Session, Tool};
 use shade_ui::snap::layers::drop_index;
 use shade_ui::snap::style::recolor;
-use shade_ui::{Cx, Dispatcher, Run};
+use shade_ui::{Cx, Dispatcher};
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
+use crate::snap_support::{
+    TempPng, annotations, drag, press, rect, run, sent_params, setting, snap_state,
+};
 use crate::support::{App, WIDE, app, harness, sent};
-
-/// A PNG on disk for `snap.open`, removed on drop.
-struct TempPng(PathBuf);
-
-impl TempPng {
-    fn new(tag: &str) -> TempPng {
-        // A folder per process keeps the file name (the window title) the same every run.
-        let dir = std::env::temp_dir().join(format!("shade-M3.17-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{tag}.png"));
-        let image = RgbaImage::filled(640, 400, Color::from_rgba8(60, 70, 90, 255)).unwrap();
-        std::fs::write(&path, image.to_png().unwrap()).unwrap();
-        TempPng(path)
-    }
-}
-
-impl Drop for TempPng {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        // Removed once the last test of this process is done with it.
-        if let Some(dir) = self.0.parent() {
-            let _ = std::fs::remove_dir(dir);
-        }
-    }
-}
-
-/// Runs a command on the app and returns its result.
-fn run(app: &App, id: &str, params: Value) -> Value {
-    match app.borrow_mut().run(id, params) {
-        Run::Done(v) => v,
-        other => panic!("{id}: {other:?}"),
-    }
-}
 
 /// An app with an open 640 × 400 image.
 fn open(tag: &str) -> (App, TempPng) {
     let app = app(Scheme::Dark, Tool::Snap);
-    let png = TempPng::new(tag);
-    let path = png.0.to_string_lossy().into_owned();
-    run(&app, "snap.open", json!({ "path": path }));
+    let png = TempPng::filled(
+        &format!("{tag}.png"),
+        640,
+        400,
+        Color::from_rgba8(60, 70, 90, 255),
+    );
+    run(&app, "snap.open", json!({ "path": png.path() }));
     (app, png)
+}
+
+/// An app with the mockup's arrow (see [`arrow`]) open and selected, and its harness.
+fn arrow_selected(tag: &str) -> (App, TempPng, TestUi<'static>, Value) {
+    let (app, png) = open(tag);
+    let id = arrow(&app);
+    run(&app, "snap.annot.select", json!({ "ids": [id.clone()] }));
+    let ui = harness(&app, Scheme::Dark, WIDE);
+    (app, png, ui, id)
+}
+
+/// Where the Width slider's knob sits at `width` (of 1..=40).
+fn width_knob(ui: &TestUi<'_>, width: f32) -> Pos2 {
+    let track = rect(ui, "Width");
+    Pos2::new(
+        track.min.x + 10.0 + (track.width() - 20.0) * ((width - 1.0) / 39.0),
+        track.center().y,
+    )
+}
+
+/// The selected arrow's line width.
+fn arrow_width(app: &App) -> Option<f64> {
+    annotations(app)[0]["shape"]["style"]["line"]["width"].as_f64()
 }
 
 /// Adds an annotation and returns its id.
@@ -78,59 +73,9 @@ fn arrow(app: &App) -> Value {
     )
 }
 
-/// The annotations of the document, bottom first.
-fn annotations(app: &App) -> Vec<Value> {
-    run(app, "snap.inspect", json!({}))["annotations"]
-        .as_array()
-        .cloned()
-        .unwrap()
-}
-
-/// Presses or releases the primary button at `at`.
-fn press(ui: &mut TestUi<'static>, at: Pos2, pressed: bool) {
-    ui.harness().event(Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-/// Drags from `from` to `to` over several frames.
-fn drag(ui: &mut TestUi<'static>, from: Pos2, to: Pos2) {
-    ui.harness().hover_at(from);
-    press(ui, from, true);
-    ui.step();
-    for k in 1..=6 {
-        ui.harness().hover_at(from + (to - from) * (k as f32 / 6.0));
-        ui.step();
-    }
-    press(ui, to, false);
-    ui.step();
-    ui.run().unwrap();
-}
-
-/// The rect of the widget labelled `label`.
-fn rect(ui: &TestUi<'static>, label: &str) -> Rect {
-    ui.get(label).unwrap().rect()
-}
-
-/// The params of every `id` the app sent.
-fn sent_params(app: &App, id: &str) -> Vec<Value> {
-    app.borrow()
-        .dispatcher()
-        .sent()
-        .filter(|(i, _)| *i == id)
-        .map(|(_, p)| p.clone())
-        .collect()
-}
-
 #[test]
 fn style_arrow_snapshot_matches() {
-    let (app, _png) = open("snapshot");
-    let id = arrow(&app);
-    run(&app, "snap.annot.select", json!({ "ids": [id] }));
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let (_app, _png, mut ui, _) = arrow_selected("snapshot");
     for label in [
         "Style tab",
         "Width",
@@ -150,12 +95,10 @@ fn style_arrow_snapshot_matches() {
 #[test]
 fn save_as_default_makes_the_selection_style_the_tool_default_once() {
     let (app, _png) = open("save-default");
-    let id = run(
+    let id = add(
         &app,
-        "snap.annot.add",
         json!({ "kind": "rect", "geometry": { "rect": { "x": 40, "y": 40, "width": 200, "height": 120 } } }),
-    )["id"]
-        .clone();
+    );
     run(&app, "snap.annot.select", json!({ "ids": [id.clone()] }));
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     let disabled = |ui: &TestUi<'static>| {
@@ -176,14 +119,7 @@ fn save_as_default_makes_the_selection_style_the_tool_default_once() {
         json!({ "ids": [id], "style": { "width": 12 } }),
     );
     ui.run().unwrap();
-    let tool_width = |app: &App| {
-        app.borrow()
-            .session()
-            .settings()
-            .get("snap.style.rect")
-            .unwrap()["width"]
-            .as_f64()
-    };
+    let tool_width = |app: &App| setting(app, "snap.style.rect")["width"].as_f64();
     assert_eq!(tool_width(&app), Some(4.0));
     assert!(!disabled(&ui));
 
@@ -201,16 +137,10 @@ fn save_as_default_makes_the_selection_style_the_tool_default_once() {
 
 #[test]
 fn a_width_drag_on_the_selection_is_one_undo_step() {
-    let (app, _png) = open("width");
-    let id = arrow(&app);
-    run(&app, "snap.annot.select", json!({ "ids": [id.clone()] }));
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let (app, _png, mut ui, _) = arrow_selected("width");
     let track = rect(&ui, "Width");
-    // The knob sits at 5 px of 1..=40; drag it most of the way right.
-    let knob = Pos2::new(
-        track.min.x + 10.0 + (track.width() - 20.0) * (4.0 / 39.0),
-        track.center().y,
-    );
+    // Drag the knob from 5 px most of the way right.
+    let knob = width_knob(&ui, 5.0);
     drag(&mut ui, knob, Pos2::new(track.max.x - 30.0, knob.y));
 
     let updates = sent_params(&app, "snap.annot.update");
@@ -224,11 +154,10 @@ fn a_width_drag_on_the_selection_is_one_undo_step() {
         keys.iter().all(|k| *k == keys[0]),
         "one coalesce key: {keys:?}"
     );
-    let width = |app: &App| annotations(app)[0]["shape"]["style"]["line"]["width"].as_f64();
-    assert!(width(&app).unwrap() > 30.0, "{:?}", width(&app));
+    assert!(arrow_width(&app).unwrap() > 30.0, "{:?}", arrow_width(&app));
 
     run(&app, "snap.undo", json!({}));
-    assert_eq!(width(&app), Some(5.0), "one undo puts the width back");
+    assert_eq!(arrow_width(&app), Some(5.0), "one undo puts the width back");
     assert_eq!(annotations(&app).len(), 1, "and keeps the arrow");
 
     // A second drag is its own step.
@@ -248,49 +177,24 @@ fn with_nothing_selected_the_tab_edits_the_tool_and_saves_a_drag_once() {
     assert!(!ui.has("Save as default"), "a tool style is the default");
 
     let track = rect(&ui, "Width");
-    drag(
-        &mut ui,
-        Pos2::new(
-            track.min.x + 10.0 + (track.width() - 20.0) * (3.0 / 39.0),
-            track.center().y,
-        ),
-        Pos2::new(track.center().x, track.center().y),
-    );
+    let knob = width_knob(&ui, 4.0);
+    drag(&mut ui, knob, track.center());
     let sets = sent_params(&app, "snap.tool.style.set");
     assert_eq!(sets.len(), 1, "saved once, on release: {sets:?}");
     assert_eq!(sets[0]["tool"], "rect");
-    let saved = app
-        .borrow()
-        .session()
-        .settings()
-        .get("snap.style.rect")
-        .unwrap();
+    let saved = setting(&app, "snap.style.rect");
     assert!(saved["width"].as_f64().unwrap() > 10.0, "{saved}");
 
     ui.click("Dashed").unwrap();
-    let style = app
-        .borrow()
-        .session()
-        .settings()
-        .get("snap.style.rect")
-        .unwrap();
-    assert_eq!(style["dash"], "dashed");
+    assert_eq!(setting(&app, "snap.style.rect")["dash"], "dashed");
     ui.click("Blue fill").unwrap();
-    let style = app
-        .borrow()
-        .session()
-        .settings()
-        .get("snap.style.rect")
-        .unwrap();
+    let style = setting(&app, "snap.style.rect");
     assert!(style["fill"].is_object(), "{style}");
 }
 
 #[test]
 fn choices_switches_and_colors_restyle_the_selection() {
-    let (app, _png) = open("choices");
-    let id = arrow(&app);
-    run(&app, "snap.annot.select", json!({ "ids": [id.clone()] }));
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let (app, _png, mut ui, _) = arrow_selected("choices");
     ui.click("Both").unwrap();
     ui.click("Elbow").unwrap();
     ui.click("Contrast outline").unwrap();
@@ -302,13 +206,7 @@ fn choices_switches_and_colors_restyle_the_selection() {
     let blue = serde_json::to_value(Color::from_rgba8(53, 132, 228, 255)).unwrap();
     assert_eq!(style["line"]["color"], blue);
     // Editing the selection leaves the arrow tool alone.
-    let tool = app
-        .borrow()
-        .session()
-        .settings()
-        .get("snap.style.arrow")
-        .unwrap();
-    assert_eq!(tool["heads"], "end");
+    assert_eq!(setting(&app, "snap.style.arrow")["heads"], "end");
 
     // A custom color is sent as text; the engine parses it.
     ui.click("Custom color").unwrap();
@@ -473,7 +371,7 @@ fn layers_select_bring_forward_and_delete() {
         .event(Event::ModifiersChanged(Modifiers::COMMAND));
     ui.click("Rectangle, 3 px").unwrap();
     ui.harness().event(Event::ModifiersChanged(Modifiers::NONE));
-    let selection = run(&app, "snap.inspect", json!({}))["selection"].clone();
+    let selection = snap_state(&app)["selection"].clone();
     assert_eq!(selection, json!([ids[3], ids[2]]));
 
     ui.click("Bring forward").unwrap();
@@ -509,17 +407,11 @@ fn drop_index_counts_from_the_bottom_among_the_others() {
 
 #[test]
 fn a_release_that_moves_in_the_same_frame_commits_where_it_lands() {
-    let (app, _png) = open("release");
-    let id = arrow(&app);
-    run(&app, "snap.annot.select", json!({ "ids": [id] }));
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let (app, _png, mut ui, _) = arrow_selected("release");
     let track = rect(&ui, "Width");
-    let knob = Pos2::new(
-        track.min.x + 10.0 + (track.width() - 20.0) * (4.0 / 39.0),
-        track.center().y,
-    );
+    let knob = width_knob(&ui, 5.0);
     ui.harness().hover_at(knob);
-    press(&mut ui, knob, true);
+    press(&mut ui, knob, PointerButton::Primary, true);
     ui.step();
     for k in 1..=3 {
         ui.harness()
@@ -529,12 +421,10 @@ fn a_release_that_moves_in_the_same_frame_commits_where_it_lands() {
     // The last move and the release arrive together, at the far end.
     let end = Pos2::new(track.max.x, knob.y);
     ui.harness().hover_at(end);
-    press(&mut ui, end, false);
+    press(&mut ui, end, PointerButton::Primary, false);
     ui.step();
     ui.run().unwrap();
-    let width = annotations(&app)[0]["shape"]["style"]["line"]["width"].as_f64();
-    assert_eq!(width, Some(40.0), "the release position wins");
+    assert_eq!(arrow_width(&app), Some(40.0), "the release position wins");
     run(&app, "snap.undo", json!({}));
-    let width = annotations(&app)[0]["shape"]["style"]["line"]["width"].as_f64();
-    assert_eq!(width, Some(5.0), "still one undo step");
+    assert_eq!(arrow_width(&app), Some(5.0), "still one undo step");
 }

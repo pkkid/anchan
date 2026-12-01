@@ -2,65 +2,30 @@
 //! window around a capture, the defaults in the inspector, Open), and the editor slots once a
 //! document is open.
 
-use std::path::PathBuf;
-
-use egui::{ViewportCommand, ViewportId};
+use egui::ViewportCommand;
 use egui_kittest::kittest::NodeT;
-use serde_json::json;
-use shade_core::{Color, RgbaImage};
+use serde_json::{Value, json};
+use shade_core::Color;
 use shade_engine::Tool;
 use shade_ui::snap::{RAIL, open_dialog};
-use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::{Scheme, assert_snapshot};
 
+use crate::snap_support::{TempPng, click_frames, root_commands, run, sent_params, setting};
 use crate::support::{App, WIDE, app, harness, sent};
 
-/// The viewport commands the last frame sent to the main window.
-fn root_commands(ui: &mut TestUi<'static>) -> Vec<ViewportCommand> {
-    ui.harness()
-        .output()
-        .viewport_output
-        .get(&ViewportId::ROOT)
-        .map(|v| v.commands.clone())
-        .unwrap_or_default()
-}
-
-/// Clicks `label` and runs a fixed number of frames: a failed capture's toast keeps
-/// animating, so the UI does not settle.
-fn click(ui: &mut TestUi<'static>, label: &str) {
-    ui.get(label).unwrap().click();
-    for _ in 0..8 {
-        ui.step();
-    }
-}
-
 /// The last `snap.capture` params sent.
-fn last_capture(app: &App) -> Option<serde_json::Value> {
-    app.borrow()
-        .dispatcher()
-        .sent()
-        .filter(|(id, _)| *id == "snap.capture")
-        .last()
-        .map(|(_, p)| p.clone())
+fn last_capture(app: &App) -> Option<Value> {
+    sent_params(app, "snap.capture").pop()
 }
 
-/// A PNG on disk for `snap.open`, removed on drop.
-struct TempPng(PathBuf);
-
-impl TempPng {
-    fn new(tag: &str) -> TempPng {
-        let path =
-            std::env::temp_dir().join(format!("shade-M3.15-{tag}-{}.png", std::process::id()));
-        let image = RgbaImage::filled(64, 48, Color::from_rgba8(200, 40, 40, 255)).unwrap();
-        std::fs::write(&path, image.to_png().unwrap()).unwrap();
-        TempPng(path)
-    }
-}
-
-impl Drop for TempPng {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
+/// A 64 × 48 image, `<tag>.png`.
+fn png(tag: &str) -> TempPng {
+    TempPng::filled(
+        &format!("{tag}.png"),
+        64,
+        48,
+        Color::from_rgba8(200, 40, 40, 255),
+    )
 }
 
 #[test]
@@ -105,7 +70,7 @@ fn each_card_sends_its_mode_with_the_options() {
     let app = app(Scheme::Dark, Tool::Snap);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     for (card, mode) in [("Area", "area"), ("Window", "window"), ("Screen", "screen")] {
-        click(&mut ui, card);
+        click_frames(&mut ui, card);
         assert_eq!(
             last_capture(&app),
             Some(json!({ "mode": mode, "delay_ms": 0, "pointer": false })),
@@ -114,8 +79,8 @@ fn each_card_sends_its_mode_with_the_options() {
     }
 
     for (segment, ms) in [("3s", 3000), ("5s", 5000), ("10s", 10000)] {
-        click(&mut ui, segment);
-        click(&mut ui, "Area");
+        click_frames(&mut ui, segment);
+        click_frames(&mut ui, "Area");
         assert_eq!(
             last_capture(&app),
             Some(json!({ "mode": "area", "delay_ms": ms, "pointer": false })),
@@ -123,9 +88,9 @@ fn each_card_sends_its_mode_with_the_options() {
         );
     }
 
-    click(&mut ui, "0s");
-    click(&mut ui, "Include pointer");
-    click(&mut ui, "Screen");
+    click_frames(&mut ui, "0s");
+    click_frames(&mut ui, "Include pointer");
+    click_frames(&mut ui, "Screen");
     assert_eq!(
         last_capture(&app),
         Some(json!({ "mode": "screen", "delay_ms": 0, "pointer": true }))
@@ -144,7 +109,7 @@ fn the_cards_fit_the_narrowest_window() {
             "{card}: {rect:?}"
         );
     }
-    click(&mut ui, "Screen");
+    click_frames(&mut ui, "Screen");
     assert_eq!(
         last_capture(&app),
         Some(json!({ "mode": "screen", "delay_ms": 0, "pointer": false }))
@@ -198,46 +163,39 @@ fn the_window_hides_before_the_capture_and_comes_back_after() {
 fn the_inspector_switches_set_the_after_capture_settings() {
     let app = app(Scheme::Dark, Tool::Snap);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
-    // Defaults: copy on, save off, open the editor on.
-    ui.click("Copy to clipboard on capture").unwrap();
-    assert!(sent(
-        &app,
-        "settings.set",
-        Some(json!({ "key": "snap.after_capture.copy", "value": false }))
-    ));
-    ui.click("Save to Pictures/Screenshots").unwrap();
-    assert!(sent(
-        &app,
-        "settings.set",
-        Some(json!({ "key": "snap.after_capture.save", "value": true }))
-    ));
-    ui.click("Open editor after capture").unwrap();
-    assert!(sent(
-        &app,
-        "settings.set",
-        Some(json!({ "key": "snap.after_capture.open_editor", "value": false }))
-    ));
-    let settings = app.borrow();
-    let get = |k: &str| settings.session().settings().get(k).unwrap();
-    assert_eq!(get("snap.after_capture.copy"), json!(false));
-    assert_eq!(get("snap.after_capture.save"), json!(true));
-    assert_eq!(get("snap.after_capture.open_editor"), json!(false));
+    // Defaults: copy on, save off, open the editor on; each click flips one.
+    for (label, key, value) in [
+        (
+            "Copy to clipboard on capture",
+            "snap.after_capture.copy",
+            false,
+        ),
+        (
+            "Save to Pictures/Screenshots",
+            "snap.after_capture.save",
+            true,
+        ),
+        (
+            "Open editor after capture",
+            "snap.after_capture.open_editor",
+            false,
+        ),
+    ] {
+        ui.click(label).unwrap();
+        let set = json!({ "key": key, "value": value });
+        assert!(sent(&app, "settings.set", Some(set)), "{label}");
+        assert_eq!(setting(&app, key), json!(value), "{label}");
+    }
 }
 
 #[test]
 fn a_look_card_sets_the_default_look() {
     let app = app(Scheme::Dark, Tool::Snap);
-    let png = TempPng::new("look");
-    let path = png.0.to_string_lossy().into_owned();
+    let png = png("look");
     // Save a Look from an open document, then go back to the start screen.
-    for (id, params) in [
-        ("snap.open", json!({ "path": path })),
-        ("snap.look.save", json!({ "name": "Night" })),
-        ("snap.new", json!({})),
-    ] {
-        let run = app.borrow_mut().run(id, params);
-        assert!(matches!(run, shade_ui::Run::Done(_)), "{id}: {run:?}");
-    }
+    run(&app, "snap.open", json!({ "path": png.path() }));
+    run(&app, "snap.look.save", json!({ "name": "Night" }));
+    run(&app, "snap.new", json!({}));
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     ui.click("Look: Night").unwrap();
     assert!(sent(
@@ -268,15 +226,13 @@ fn open_asks_for_a_file_and_a_cancel_changes_nothing() {
 #[test]
 fn an_open_document_shows_the_editor_slots() {
     let app = app(Scheme::Dark, Tool::Snap);
-    let png = TempPng::new("editor");
-    let path = png.0.to_string_lossy().into_owned();
-    let run = app.borrow_mut().run("snap.open", json!({ "path": path }));
-    assert!(matches!(run, shade_ui::Run::Done(_)), "{run:?}");
+    let png = png("editor");
+    run(&app, "snap.open", json!({ "path": png.path() }));
     let mut ui = harness(&app, Scheme::Dark, WIDE);
 
-    let name = png.0.file_name().unwrap().to_string_lossy().into_owned();
+    let name = "editor.png";
     for label in [
-        name.as_str(),
+        name,
         "New capture",
         "Open",
         "Style",
@@ -287,7 +243,7 @@ fn an_open_document_shows_the_editor_slots() {
     ] {
         assert!(ui.has(label), "the editor shows {label:?}");
     }
-    let subtitle = ui.get(&name).unwrap().accesskit_node().description();
+    let subtitle = ui.get(name).unwrap().accesskit_node().description();
     assert_eq!(
         subtitle.as_deref(),
         Some("64 × 48"),
@@ -309,10 +265,7 @@ fn an_open_document_shows_the_editor_slots() {
         "snap.tool.set",
         Some(json!({ "tool": "arrow" }))
     ));
-    assert_eq!(
-        app.borrow().session().settings().get("snap.tool").unwrap(),
-        json!("arrow")
-    );
+    assert_eq!(setting(&app, "snap.tool"), json!("arrow"));
 
     ui.click("New capture").unwrap();
     assert!(sent(&app, "snap.new", None));

@@ -6,6 +6,9 @@
 #[path = "ui/support.rs"]
 mod support;
 
+#[path = "ui/snap_support.rs"]
+mod snap_support;
+
 #[path = "ui/shell.rs"]
 mod shell;
 

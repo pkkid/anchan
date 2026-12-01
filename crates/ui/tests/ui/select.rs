@@ -55,8 +55,7 @@ fn rect(x: i32, y: i32, width: u32, height: u32) -> PixelRect {
     }
 }
 
-/// The selector alone, filling a window, on a session with an open area selection. `on` is
-/// the monitor the window shows.
+/// The selector alone, filling a window, on a session with an open selection.
 struct Alone {
     shared: Rc<RefCell<(Session, Dispatcher)>>,
 }
@@ -73,6 +72,8 @@ impl Alone {
         }
     }
 
+    /// The harness drawing the selector in a `size` window on monitor `on` (`None` while it is
+    /// not known yet).
     fn ui(&self, size: Vec2, on: Option<Found>) -> TestUi<'static> {
         let shared = Rc::clone(&self.shared);
         let tokens = Tokens::adwaita(Scheme::Dark, ADWAITA_BLUE);
@@ -92,6 +93,7 @@ impl Alone {
         .unwrap()
     }
 
+    /// The rects of every `snap.select.commit` sent.
     fn committed(&self) -> Vec<Value> {
         self.shared
             .borrow()
@@ -102,6 +104,7 @@ impl Alone {
             .collect()
     }
 
+    /// The Snap document's image, once a commit made one.
     fn document(&self) -> Option<RgbaImage> {
         let guard = self.shared.borrow();
         guard
@@ -112,12 +115,30 @@ impl Alone {
     }
 }
 
+/// The selector in `area` mode on one [`SCREEN`]-sized monitor.
+fn area_selector() -> (Fixture, Alone, TestUi<'static>) {
+    let fx = Fixture::with_screen(screen());
+    let alone = Alone::new(&fx, "area");
+    let ui = alone.ui(SCREEN, None);
+    (fx, alone, ui)
+}
+
+/// The right one of [`two_monitors`].
+fn right() -> Option<Found> {
+    Some(Found {
+        index: 1,
+        force: None,
+    })
+}
+
+/// Presses `key` `times` times.
 fn press(ui: &mut TestUi, modifiers: Modifiers, key: Key, times: usize) {
     for _ in 0..times {
         ui.press_key(modifiers, key).unwrap();
     }
 }
 
+/// Presses or releases the primary button at `pos`, then lets the UI settle.
 fn button(ui: &mut TestUi, pos: Pos2, pressed: bool) {
     ui.harness().event(Event::PointerButton {
         pos,
@@ -143,9 +164,7 @@ fn drag(ui: &mut TestUi, from: Pos2, to: Pos2) {
 
 #[test]
 fn a_drag_selects_and_enter_captures_exactly_those_pixels() {
-    let fx = Fixture::with_screen(screen());
-    let alone = Alone::new(&fx, "area");
-    let mut ui = alone.ui(SCREEN, None);
+    let (_fx, alone, mut ui) = area_selector();
     assert!(ui.has(LABEL));
     drag(&mut ui, pos2(100.0, 80.0), pos2(300.0, 200.0));
     assert!(ui.has("200 \u{d7} 120"), "the size readout");
@@ -162,9 +181,7 @@ fn a_drag_selects_and_enter_captures_exactly_those_pixels() {
 
 #[test]
 fn arrows_move_the_selection_and_it_stays_on_the_monitor() {
-    let fx = Fixture::with_screen(screen());
-    let alone = Alone::new(&fx, "area");
-    let mut ui = alone.ui(SCREEN, None);
+    let (_fx, alone, mut ui) = area_selector();
     drag(&mut ui, pos2(300.0, 200.0), pos2(100.0, 80.0));
     press(&mut ui, Modifiers::NONE, Key::ArrowRight, 3);
     press(&mut ui, Modifiers::SHIFT, Key::ArrowDown, 2);
@@ -175,9 +192,7 @@ fn arrows_move_the_selection_and_it_stays_on_the_monitor() {
 
 #[test]
 fn handles_resize_and_the_inside_moves() {
-    let fx = Fixture::with_screen(screen());
-    let alone = Alone::new(&fx, "area");
-    let mut ui = alone.ui(SCREEN, None);
+    let (_fx, alone, mut ui) = area_selector();
     drag(&mut ui, pos2(100.0, 100.0), pos2(300.0, 200.0));
     // The bottom-right handle out by 40 x 20, then the whole thing left by 50.
     drag(&mut ui, pos2(300.0, 200.0), pos2(340.0, 220.0));
@@ -189,9 +204,7 @@ fn handles_resize_and_the_inside_moves() {
 
 #[test]
 fn a_double_click_inside_captures() {
-    let fx = Fixture::with_screen(screen());
-    let alone = Alone::new(&fx, "area");
-    let mut ui = alone.ui(SCREEN, None);
+    let (_fx, alone, mut ui) = area_selector();
     drag(&mut ui, pos2(100.0, 100.0), pos2(300.0, 200.0));
     let inside = pos2(200.0, 150.0);
     ui.harness().event(Event::PointerMoved(inside));
@@ -214,9 +227,7 @@ fn a_double_click_inside_captures() {
 
 #[test]
 fn a_click_outside_clears_and_enter_without_a_selection_does_nothing() {
-    let fx = Fixture::with_screen(screen());
-    let alone = Alone::new(&fx, "area");
-    let mut ui = alone.ui(SCREEN, None);
+    let (_fx, alone, mut ui) = area_selector();
     drag(&mut ui, pos2(100.0, 100.0), pos2(200.0, 200.0));
     button(&mut ui, pos2(700.0, 500.0), true);
     button(&mut ui, pos2(700.0, 500.0), false);
@@ -226,8 +237,8 @@ fn a_click_outside_clears_and_enter_without_a_selection_does_nothing() {
     assert!(alone.shared.borrow().0.selection().is_some(), "still open");
 }
 
+/// Makes [`screen`] two 480 × 600 monitors side by side at 1x, DP-1 and DP-2.
 fn two_monitors(fx: &Fixture) {
-    // The screen image is two 480 x 600 monitors side by side at 1x.
     fx.set_monitors(
         ["DP-1", "DP-2"]
             .into_iter()
@@ -249,11 +260,7 @@ fn on_the_second_monitor_the_selection_is_in_desktop_pixels() {
     let fx = Fixture::with_screen(screen());
     two_monitors(&fx);
     let alone = Alone::new(&fx, "area");
-    let right = Some(Found {
-        index: 1,
-        force: None,
-    });
-    let mut ui = alone.ui(Vec2::new(480.0, 600.0), right);
+    let mut ui = alone.ui(Vec2::new(480.0, 600.0), right());
     drag(&mut ui, pos2(10.0, 20.0), pos2(110.0, 70.0));
     // Off the monitor's edge: kept on it.
     press(&mut ui, Modifiers::SHIFT, Key::ArrowRight, 100);
@@ -273,11 +280,7 @@ fn screen_mode_captures_the_current_monitor_at_once() {
     }
     assert!(alone.committed().is_empty());
     drop(waiting);
-    let right = Some(Found {
-        index: 1,
-        force: None,
-    });
-    let mut ui = alone.ui(Vec2::new(480.0, 600.0), right);
+    let mut ui = alone.ui(Vec2::new(480.0, 600.0), right());
     ui.run().unwrap();
     assert_eq!(alone.committed(), [json!(rect(480, 0, 480, 600))]);
     assert_eq!(alone.document(), screen().crop(rect(480, 0, 480, 600)));
@@ -335,9 +338,7 @@ fn the_app_takes_a_screen_capture_of_the_named_monitor_only() {
 
 #[test]
 fn snapshot_with_a_selection() {
-    let fx = Fixture::with_screen(screen());
-    let alone = Alone::new(&fx, "area");
-    let mut ui = alone.ui(SCREEN, None);
+    let (_fx, _alone, mut ui) = area_selector();
     drag(&mut ui, pos2(140.0, 70.0), pos2(500.0, 300.0));
     ui.harness().event(Event::PointerMoved(pos2(500.0, 300.0)));
     ui.run().unwrap();
