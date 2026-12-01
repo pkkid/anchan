@@ -12,7 +12,9 @@
 //! - says which rectangle changed since the last preview, so the UI uploads only that.
 //!
 //! The pixels are the premultiplied form of what `snap.render` and `snap.export` give at the
-//! same scale: the same [`shade_render::Renderer`] code draws them.
+//! same scale: the same [`shade_render::Renderer`] code draws them. A `draft` (the shape being
+//! drawn) arrives here already added to a copy of the document, so it is drawn and diffed as
+//! any annotation is.
 
 use std::fmt;
 

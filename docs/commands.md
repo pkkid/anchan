@@ -109,7 +109,7 @@ changes fail with `io` until it is fixed.
 | `snap.copy` | Copy image | `{ as_file?: bool }` | S | Dp | available |
 | `snap.upload` | Upload with command | `{}` | S | H | available |
 | `snap.open_with` | Open with | `{}` | S | Dp | available |
-| `snap.render` | Render preview | `{ scale?, path?, preview? }` | Q | H | available |
+| `snap.render` | Render preview | `{ scale?, path?, preview?, draft? }` | Q | H | available |
 | `snap.inspect` | Describe document | `{}` | Q | H | available |
 | `snap.undo` / `snap.redo` | Undo / Redo | `{}` | W | H | available |
 | `snap.crop.set` | Crop | `{ target: shot \| image, rect?, aspect? }` | W | H | available |
@@ -156,6 +156,11 @@ changes fail with `io` until it is fixed.
   another size or there was none. It reuses the frame, shadow and screenshot while only the
   annotations (other than redacts) change, so a drag redraws only them. The pixels are those of
   a plain `snap.render`, premultiplied. It cannot take `path`.
+- `snap.render` with `draft` (a shape as an annotation's `shape` in `snap.inspect`, such as
+  `{ kind: arrow, start, end, style }`) draws it on top of the annotations, exactly as
+  `snap.annot.add` would add it, without changing the document, its history or `dirty`. The
+  stage passes the shape a drag is drawing, so it looks as it will once added. A draft is
+  checked as an annotation is (`bad_params`).
 - `snap.export` writes PNG, JPEG or WebP (`format`, else from the extension: `.png`, `.jpg`,
   `.jpeg`, `.webp`). PNG and WebP are lossless with alpha; JPEG (`quality` 1 to 100, default
   90) is laid over white. WebP is at most 16384 px a side, JPEG 65535. Replacing a file

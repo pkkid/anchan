@@ -308,3 +308,127 @@ fn the_preview_gives_the_pixels_of_snap_render_through_every_kind_of_edit() {
     );
     assert!(s.execute("snap.render", json!({"preview": true})).is_err());
 }
+
+/// `pixels` (straight alpha) premultiplied, as the preview keeps them.
+fn premultiplied(image: &RgbaImage) -> Vec<u8> {
+    image
+        .pixels()
+        .chunks(4)
+        .flat_map(|px| {
+            let m = |c: u8| ((u16::from(c) * u16::from(px[3]) + 127) / 255) as u8;
+            [m(px[0]), m(px[1]), m(px[2]), px[3]]
+        })
+        .collect()
+}
+
+#[test]
+fn a_draft_previews_exactly_the_annotation_it_becomes() {
+    let fixture = Fixture::with_screen({
+        let mut px = Vec::new();
+        for y in 0..90u32 {
+            for x in 0..160u32 {
+                px.extend_from_slice(&[(x * 3) as u8, (y * 5) as u8, ((x * y) % 256) as u8, 255]);
+            }
+        }
+        RgbaImage::new(160, 90, px).unwrap()
+    });
+    let mut s = Session::new()
+        .unwrap()
+        .with_platform(Platform::fixture(&fixture));
+    run(&mut s, "snap.capture", json!({ "mode": "screen" }));
+    run(&mut s, "snap.frame.padding.set", json!({ "percent": 8 }));
+    // Something under the drafts, for the hides to blur and the highlighter to tint.
+    run(
+        &mut s,
+        "snap.annot.add",
+        json!({"kind": "rect", "geometry": {"rect": {"x": 20, "y": 20, "width": 60, "height": 40}}, "style": {"fill": "#33cc33"}}),
+    );
+    run(
+        &mut s,
+        "snap.annot.add",
+        json!({"kind": "number", "geometry": {"center": {"x": 120, "y": 20}}}),
+    );
+    let pen: Vec<Value> = (0..30)
+        .map(|i| json!({"x": 10.0 + f64::from(i) * 4.0, "y": 60.0 + (f64::from(i) / 3.0).sin() * 15.0}))
+        .collect();
+    let drafts = [
+        json!({"kind": "arrow", "geometry": {"start": {"x": 10, "y": 80}, "end": {"x": 140, "y": 15}}, "style": {"width": 6}}),
+        json!({"kind": "arrow", "geometry": {"start": {"x": 10, "y": 10}, "end": {"x": 140, "y": 70}, "control": {"x": 30, "y": 70}}, "style": {"path": "curved", "heads": "both"}}),
+        json!({"kind": "line", "geometry": {"start": {"x": 15, "y": 15}, "end": {"x": 130, "y": 75}}, "style": {"width": 12}}),
+        json!({"kind": "pen", "geometry": {"points": pen.clone()}}),
+        json!({"kind": "highlighter", "geometry": {"points": pen}}),
+        json!({"kind": "oval", "geometry": {"rect": {"x": 40, "y": 10, "width": 70, "height": 50}}}),
+        json!({"kind": "hide", "geometry": {"rect": {"x": 30, "y": 25, "width": 50, "height": 30}}, "style": {"mode": "blur"}}),
+        json!({"kind": "hide", "geometry": {"rect": {"x": 30, "y": 25, "width": 50, "height": 30}}, "style": {"mode": "pixelate", "shape": "ellipse"}}),
+        json!({"kind": "hide", "geometry": {"rect": {"x": 30, "y": 25, "width": 50, "height": 30}}, "style": {"mode": "redact"}}),
+        json!({"kind": "number", "geometry": {"center": {"x": 80, "y": 45}}}),
+        json!({"kind": "text", "geometry": {"origin": {"x": 20, "y": 30}}, "text": "Draft"}),
+    ];
+    for scale in [1.0, 0.5, 1.75] {
+        let plain = run(
+            &mut s,
+            "snap.render",
+            json!({ "scale": scale, "preview": true }),
+        );
+        let plain_pixels = s.snap_preview().unwrap().pixels().to_vec();
+        for params in &drafts {
+            let what = format!("{} at {scale}", params["kind"]);
+            let state = run(&mut s, "snap.annot.add", params.clone());
+            let shape = state["annotations"].as_array().unwrap().last().unwrap()["shape"].clone();
+            let added = png_render(&mut s, scale);
+            run(&mut s, "snap.undo", json!({}));
+            let before = run(&mut s, "snap.inspect", json!({}));
+
+            // A plain render with the draft is the render with the annotation added.
+            let out = run(
+                &mut s,
+                "snap.render",
+                json!({ "scale": scale, "draft": shape }),
+            );
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(out["png"].as_str().unwrap())
+                .unwrap();
+            assert!(
+                RgbaImage::from_png(&bytes).unwrap().pixels() == added.pixels(),
+                "{what}: render"
+            );
+
+            // So is the preview, premultiplied, and `changed` covers the draft.
+            let out = run(
+                &mut s,
+                "snap.render",
+                json!({ "scale": scale, "preview": true, "draft": shape }),
+            );
+            let p = s.snap_preview().unwrap();
+            assert!(
+                p.pixels() == premultiplied(&added).as_slice(),
+                "{what}: preview"
+            );
+            assert!(
+                out["changed"]["width"].as_u64().unwrap() > 0,
+                "{what}: changed"
+            );
+
+            // Neither touched the document or its history; without the draft it is gone.
+            assert_eq!(run(&mut s, "snap.inspect", json!({})), before, "{what}");
+            let out = run(
+                &mut s,
+                "snap.render",
+                json!({ "scale": scale, "preview": true }),
+            );
+            assert_eq!(out["width"], plain["width"]);
+            assert!(
+                s.snap_preview().unwrap().pixels() == plain_pixels.as_slice(),
+                "{what}: gone"
+            );
+        }
+    }
+    // A draft is checked as an annotation is.
+    assert!(
+        s.execute(
+            "snap.render",
+            json!({"preview": true, "draft": {"kind": "rect", "rect": {"x": 1}}})
+        )
+        .is_err()
+    );
+}

@@ -54,7 +54,8 @@ pub enum DisplayItem {
         /// What the crop keeps.
         keep: Rect,
     },
-    /// An annotation being drawn, not yet in the document. The UI draws it with the renderer.
+    /// An annotation being drawn, not yet in the document. The UI renders it with the
+    /// document (`snap.render`'s `draft`), so it looks exactly as it will once added.
     Preview(Box<Shape>),
     /// Text being edited in place: the UI lays out `text` with its fonts and draws the caret
     /// and selection over it.

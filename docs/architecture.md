@@ -175,7 +175,9 @@ pub struct CommandSpec {
     works in CI.
   - `Window` commands need the UI. Headless they answer `unsupported`.
 - **Pure view state** stays in the UI and is not a command: zoom, panel sizes, which tab is
-  open, hover.
+  open, hover. The shape a drag is drawing is view state too: the canvas holds it and the
+  stage passes it to each `snap.render` as `draft`, so it is never on the session, in the
+  document or in history.
 - **The UI is thin.** If a screen needs data or an action that no command provides, add the
   command first.
 
@@ -366,7 +368,14 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   scale stay the same, and draws only the annotations on a copy of it
   (`Renderer::render_on`) for each edit. Its premultiplied pixels stay on the session for the
   UI (`Session::snap_preview`, no PNG), with the box that changed since the last one, so the
-  stage uploads only that part of its texture.
+  stage uploads only that part of its texture. The renderer keeps each blur and pixelate
+  patch while renders reuse one base, so a hide that did not change is not blurred again.
+- The shape being drawn (the canvas's `DisplayItem::Preview`) is rendered, not sketched by the
+  UI: the stage passes it as the preview's `draft`, which the engine adds on top of a copy of
+  the document as `snap.annot.add` would. It looks exactly as it will once added (caps, arrow
+  heads, highlighter blending, hides over what is under them), and the changed box covers
+  where it was and where it is. The Snap screen routes each frame's input to the canvas
+  before the stage renders, so a frame shows its own edits.
 - Building blocks:
 
   | Need | Crate |

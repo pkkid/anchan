@@ -101,6 +101,8 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
   annotation; "Save as Default" in the Style tab makes its style the tool's default.
 - Hides render live from the source pixels. They stay correct when moved or when the frame
   changes, and the hidden pixels never appear in the export.
+- A shape looks final while it is being drawn: arrow heads, line caps, the highlighter's
+  blending and a hide's effect show during the drag, exactly as they will once it is added.
 
 ### Frame
 

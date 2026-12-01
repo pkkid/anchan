@@ -777,3 +777,81 @@ fn deleting_the_top_badge_then_clicking_shows_its_number_again() {
     ui.click("Fit").unwrap();
     assert!(ui.render().unwrap().data() == partial.data());
 }
+
+/// The stage's preview pixels now.
+fn preview_pixels(app: &App) -> Vec<u8> {
+    app.borrow()
+        .session()
+        .snap_preview()
+        .unwrap()
+        .pixels()
+        .to_vec()
+}
+
+#[test]
+fn the_shape_being_drawn_shows_as_it_will_be_added_in_the_frame_that_drew_it() {
+    let (app, mut ui, _png) = editor("draft");
+    // A shape under the others, for the highlighter to tint and the hide to blur.
+    ui.press_key(Modifiers::NONE, Key::R).unwrap();
+    drag(&mut ui, (60.0, 50.0), (200.0, 140.0));
+    let run = app.borrow_mut().run(
+        "snap.tool.style.set",
+        json!({ "tool": "hide", "style": { "mode": "blur" } }),
+    );
+    assert!(matches!(run, Run::Done(_)), "{run:?}");
+    for (key, what) in [
+        (Key::A, "arrow"),
+        (Key::L, "line"),
+        (Key::H, "highlighter"),
+        (Key::B, "hide"),
+    ] {
+        ui.press_key(Modifiers::NONE, key).unwrap();
+        let count = annotations(&app).len();
+        let untouched = preview_pixels(&app);
+        let (a, b) = (at(&ui, 40.0, 40.0), at(&ui, 230.0, 160.0));
+        // One frame per event and no settling: each frame must show its own move.
+        for event in [
+            Event::PointerMoved(a),
+            button(a, true),
+            Event::PointerMoved(a + (b - a) * 0.5),
+            Event::PointerMoved(b),
+        ] {
+            ui.harness().input_mut().events.push(event);
+            ui.step();
+        }
+        let drawing = preview_pixels(&app);
+        assert_eq!(
+            annotations(&app).len(),
+            count,
+            "{what}: nothing is added mid-drag"
+        );
+        assert!(drawing != untouched, "{what}: the shape being drawn shows");
+        ui.harness().input_mut().events.push(button(b, false));
+        ui.step();
+        ui.run().unwrap();
+        assert_eq!(
+            annotations(&app).len(),
+            count + 1,
+            "{what}: added on release"
+        );
+        assert!(
+            preview_pixels(&app) == drawing,
+            "{what}: the last frame of the drag is exactly the added shape"
+        );
+        // Esc mid-drag drops the shape and its pixels.
+        ui.harness().input_mut().events.push(button(a, true));
+        ui.step();
+        ui.harness().input_mut().events.push(Event::PointerMoved(b));
+        ui.step();
+        let added = annotations(&app);
+        ui.press_key(Modifiers::NONE, Key::Escape).unwrap();
+        ui.harness().input_mut().events.push(button(b, false));
+        ui.step();
+        ui.run().unwrap();
+        assert_eq!(annotations(&app), added, "{what}: Esc adds nothing");
+        assert!(
+            preview_pixels(&app) == drawing,
+            "{what}: Esc leaves no trace"
+        );
+    }
+}

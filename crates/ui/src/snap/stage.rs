@@ -5,7 +5,9 @@
 //! The preview is a texture of `snap.render` at the zoom times the screen's pixel density
 //! (capped at [`MAX_TEXTURE_SIDE`]), rendered again only when the document or that scale
 //! changes. It asks for the render with `preview`, so the pixels stay on the session
-//! (`Session::snap_preview`, no PNG round trip), and uploads only the box that changed. The render's `transform` maps source pixels onto it, and [`StageView::map`] carries
+//! (`Session::snap_preview`, no PNG round trip), and uploads only the box that changed. The
+//! shape being drawn goes in as the render's `draft` ([`super::overlay::Canvas::draft`]), so it
+//! looks exactly as it will once added: caps, arrow heads, highlighter blending and hides. The render's `transform` maps source pixels onto it, and [`StageView::map`] carries
 //! that on to the screen, so [`super::overlay`] can place handles and turn pointer positions
 //! into document coordinates, whatever the crop, rotation and frame.
 //!
@@ -24,7 +26,7 @@ use serde_json::{Value, json};
 use shade_canvas::Pos;
 use shade_core::Point;
 use shade_core::geometry::PixelRect;
-use shade_doc::{CropTarget, Document, Op};
+use shade_doc::{CropTarget, Document, Op, Shape as DocShape};
 use shade_engine::preview::Preview as Shown;
 use shade_ui_kit::widgets::Icon;
 use shade_ui_kit::widgets::pill::{OsdButton, OsdPill, ValuePill};
@@ -102,6 +104,8 @@ impl DocMap {
 struct Preview {
     /// The document it shows. Documents share their pixels behind `Arc`, so this is cheap.
     doc: Document,
+    /// The shape being drawn that it shows on top (`snap.render`'s `draft`).
+    draft: Option<DocShape>,
     /// The `snap.render` scale.
     scale: f64,
     texture: TextureHandle,
@@ -207,13 +211,14 @@ pub fn export_area(cx: &Cx) -> Option<shade_core::Rect> {
 
 /// Draws the image and the OSD.
 pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
+    let draft = view.map.and_then(|m| view.canvas.draft(cx, m.zoom()));
     view.image_rect = None;
     view.map = None;
     let stage = ui.max_rect();
     let ctx = ui.ctx().clone();
 
     zoom_input(&ctx, ui, stage, view);
-    refresh(&ctx, cx, view, stage);
+    refresh(&ctx, cx, view, stage, draft);
 
     if let Some(p) = &view.preview {
         let zoom = view.current_zoom();
@@ -278,8 +283,9 @@ fn zoom_input(ctx: &Context, ui: &Ui, stage: Rect, view: &mut StageView) {
     }
 }
 
-/// Renders the preview again when the document or the wanted scale changed.
-fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
+/// Renders the preview again when the document, the shape being drawn (`draft`) or the
+/// wanted scale changed.
+fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect, draft: Option<DocShape>) {
     let Some(doc) = cx.session().snap().document() else {
         view.preview = None;
         return;
@@ -294,7 +300,11 @@ fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     if replaced {
         view.set_zoom(None, stage, stage.center());
     }
-    let same_doc = !replaced && view.preview.as_ref().is_some_and(|p| p.doc == *doc);
+    let same_doc = !replaced
+        && view
+            .preview
+            .as_ref()
+            .is_some_and(|p| p.doc == *doc && p.draft == draft);
     let doc = doc.clone();
     // The framed size at 1x: from the last render, or the source size for a first guess.
     let base = view.preview.as_ref().map_or_else(
@@ -313,10 +323,11 @@ fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     if same_doc && scale_ok {
         return;
     }
-    if cx
-        .query("snap.render", json!({ "scale": want, "preview": true }))
-        .is_err()
-    {
+    let mut params = json!({ "scale": want, "preview": true });
+    if let Some(shape) = &draft {
+        params["draft"] = json!(shape);
+    }
+    if cx.query("snap.render", params).is_err() {
         return;
     }
     let Some(shown) = cx.session().snap_preview() else {
@@ -355,6 +366,7 @@ fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     view.fit = fit(stage, base);
     view.preview = Some(Preview {
         doc,
+        draft,
         scale,
         texture,
         transform,

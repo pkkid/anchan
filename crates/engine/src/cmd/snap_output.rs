@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shade_core::{Error, ErrorCode, RgbaImage};
+use shade_doc::{Annotation, Document, Op, Shape};
 use shade_fs::Version;
 use shade_platform::ClipboardData;
 use shade_render::codec::{self, Format};
@@ -119,6 +120,11 @@ struct RenderParams {
     /// For in-process callers; not with `path`. Default false.
     #[serde(default)]
     preview: bool,
+    /// A shape being drawn, as an annotation's `shape` (`snap.inspect`): drawn on top of the
+    /// annotations as `snap.annot.add` would add it, without changing the document or its
+    /// history. The canvas passes the shape a drag is drawing. Default none.
+    #[serde(default)]
+    draft: Option<Shape>,
 }
 
 /// An output format, as commands name it.
@@ -175,25 +181,47 @@ struct CopyParams {
 
 /// The open document rendered at `scale`.
 pub(crate) fn rendered(session: &Session, scale: f64) -> Result<RgbaImage, Error> {
-    let doc = session
+    output::render(&mut Renderer::new(), open_document(session)?, scale)
+}
+
+fn open_document(session: &Session) -> Result<&Document, Error> {
+    session
         .snap()
         .document()
-        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))?;
-    output::render(&mut Renderer::new(), doc, scale)
+        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))
+}
+
+/// `doc` with `draft` added on top, as `snap.annot.add` adds a new annotation: a copy, so
+/// the document and its history stay as they are.
+fn with_draft(doc: &Document, draft: Shape) -> Result<Document, Error> {
+    let mut doc = doc.clone();
+    let id = doc
+        .next_annotation_id()
+        .ok_or_else(|| Error::bad_params("this document has run out of annotation ids"))?;
+    let index = doc.annotations().len();
+    doc.apply(Op::Add {
+        index,
+        annotation: Annotation { id, shape: draft },
+    })?;
+    Ok(doc)
 }
 
 fn render(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: RenderParams = parse(params)?;
     let scale = p.scale.unwrap_or(1.0);
     if p.preview {
-        return preview(session, scale, p.path.is_some());
+        return preview(session, scale, p.path.is_some(), p.draft);
     }
-    let image = rendered(session, scale)?;
-    let place = session
-        .snap()
-        .document()
-        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))
-        .and_then(|doc| output::placement(doc, scale))?;
+    let drafted = match p.draft {
+        Some(draft) => Some(with_draft(open_document(session)?, draft)?),
+        None => None,
+    };
+    let doc = match &drafted {
+        Some(doc) => doc,
+        None => open_document(session)?,
+    };
+    let image = output::render(&mut Renderer::new(), doc, scale)?;
+    let place = output::placement(doc, scale)?;
     let png = codec::encode(&image, Format::Png, None)?;
     let mut out = json!({
         "width": image.width(),
@@ -226,7 +254,12 @@ fn render(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 }
 
 /// `snap.render` with `preview`: render into the session's preview cache.
-fn preview(session: &mut Session, scale: f64, with_path: bool) -> Result<Value, CmdError> {
+fn preview(
+    session: &mut Session,
+    scale: f64,
+    with_path: bool,
+    draft: Option<Shape>,
+) -> Result<Value, CmdError> {
     if with_path {
         return Err(Error::bad_params("preview does not write a file; drop `path`"));
     }
@@ -234,7 +267,8 @@ fn preview(session: &mut Session, scale: f64, with_path: bool) -> Result<Value, 
     let doc = snap
         .document()
         .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))?;
-    let shown = cache.render(doc, scale)?;
+    let drafted = draft.map(|d| with_draft(doc, d)).transpose()?;
+    let shown = cache.render(drafted.as_ref().unwrap_or(doc), scale)?;
     Ok(json!({
         "width": shown.width(),
         "height": shown.height(),

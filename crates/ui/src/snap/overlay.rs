@@ -1,10 +1,8 @@
-//! The canvas over the Snap image: selection outlines and handles, guides, the crop dim and the
-//! shape being drawn, and the pointer and key input that becomes `canvas` gestures and
-//! commands.
+//! The canvas over the Snap image: selection outlines and handles, guides and the crop dim, and
+//! the pointer and key input that becomes `canvas` gestures and commands.
 //!
-//! [`show`] runs right after [`super::stage::show`] in the same stage area, with the
-//! [`StageView`] it filled. Each egui event becomes one `shade_canvas` [`Input`] in document
-//! coordinates (through [`StageView::map`]); the controller sees a [`Context`] built fresh from
+//! It works in the stage area with the [`StageView`] that [`super::stage::show`] fills. Each
+//! egui event becomes one `shade_canvas` [`Input`] in document coordinates (through [`StageView::map`]); the controller sees a [`Context`] built fresh from
 //! the session for that event, and its commands run through [`Cx::run`] before the next event,
 //! so a drag sees its own edits. Then the controller's display list is drawn on top.
 //!
@@ -16,6 +14,10 @@
 //! - With the text tool, characters come from egui's text events (shifted by the layout, with
 //!   spaces and punctuation), not its key presses; Ctrl shortcuts still come from the keys.
 //!
+//! [`input`] runs before [`super::stage::show`] and [`show`] after it, so the render of each
+//! frame already has that frame's edits. The shape being drawn ([`Canvas::draft`]) is not
+//! drawn here: the stage renders it with the document, exactly as it will look once added.
+//!
 //! For the tools that draw nothing, [`Context::style`] carries their options instead of a
 //! style: the crop gets [`CropSetup`] (its target, aspect, the export's box for the image target
 //! and window edges), and the eyedropper gets the tool active before it and that tool's style.
@@ -25,15 +27,15 @@
 
 use egui::text::{CCursor, LayoutJob};
 use egui::{
-    Align, Color32, CornerRadius, Event, FontFamily, FontId, ImeEvent, Key as EKey, MouseWheelUnit,
-    PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, TextFormat, Ui, Vec2, pos2,
+    Align, Color32, Event, FontFamily, FontId, ImeEvent, Key as EKey, MouseWheelUnit,
+    PointerButton, Pos2, Rect, Shape, Stroke, TextFormat, Ui, Vec2, pos2,
 };
 use serde_json::{Value, json};
 use shade_canvas::display::{GuideKind, OutlinePath, OutlineRole, TextEdit};
 use shade_canvas::{
     Button, Context, Controller, DisplayItem, Input, Key, Modifiers, Output, ToolId, View, tools,
 };
-use shade_core::{Color, Point};
+use shade_core::Color;
 use shade_doc::style::TextAlign;
 use shade_doc::{Aspect, CropTarget, Shape as DocShape};
 use shade_ui_kit::Tokens;
@@ -147,6 +149,21 @@ impl Canvas {
         out.handled
     }
 
+    /// The shape being drawn, not yet in the document ([`DisplayItem::Preview`]): the stage
+    /// renders it with the document through `snap.render`'s `draft`, so it looks exactly as
+    /// it will once added. `zoom` is screen points per document pixel.
+    pub fn draft(&mut self, cx: &Cx, zoom: f64) -> Option<DocShape> {
+        let (tool, style) = self.options(cx);
+        let controller = &self.controller;
+        let list = with_context(cx, View::new(zoom, 0.0, 0.0), tool, style.as_ref(), |ctx| {
+            controller.display(ctx)
+        })?;
+        list.items.into_iter().find_map(|item| match item {
+            DisplayItem::Preview(shape) => Some(*shape),
+            _ => None,
+        })
+    }
+
     /// The crop's Apply: Enter, as the crop tool takes it (docs/ux-guidelines.md §7, Crop).
     pub fn apply_crop(&mut self, cx: &mut Cx, map: Option<DocMap>) {
         let _ = self.send(
@@ -227,14 +244,24 @@ fn run(cx: &mut Cx, out: &Output) {
     }
 }
 
-/// Draws the canvas overlays and routes their input.
-pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
+/// Routes this frame's input to the canvas, before [`super::stage::show`] renders, so the
+/// render shows the edits it makes. Positions map through the last frame's
+/// [`StageView::map`]: the image the user pointed at.
+pub fn input(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
     let Some(map) = view.map else {
         return;
     };
     let stage = ui.max_rect();
     view.canvas.crop.area = super::stage::export_area(cx);
     route_input(ui, cx, view, map, stage);
+}
+
+/// Draws the canvas overlays, after [`super::stage::show`].
+pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
+    let Some(map) = view.map else {
+        return;
+    };
+    let stage = ui.max_rect();
     let view_zoom = View::new(map.zoom(), 0.0, 0.0);
     let (tool, style) = view.canvas.options(cx);
     let controller = &view.canvas.controller;
@@ -503,7 +530,8 @@ fn draw(painter: &egui::Painter, t: &Tokens, map: &DocMap, item: &DisplayItem) {
             painter.line_segment([map.to_screen(g.from), map.to_screen(g.to)], stroke);
         }
         DisplayItem::CropDim { bounds, keep } => crop_dim(painter, t, map, *bounds, *keep),
-        DisplayItem::Preview(shape) => preview(painter, t, map, shape),
+        // The stage renders it with the document (`Canvas::draft`).
+        DisplayItem::Preview(_) => {}
         DisplayItem::TextEdit(edit) => text_edit(painter, t, map, edit),
     }
 }
@@ -619,84 +647,10 @@ fn crop_dim(
     }
 }
 
-/// Draws the shape being drawn, before it is in the document. The committed annotation is
-/// drawn by the renderer; this is a close sketch of it in its color and width.
-fn preview(painter: &egui::Painter, t: &Tokens, map: &DocMap, shape: &DocShape) {
-    let z = map.zoom() as f32;
-    let poly = |ps: &[Point]| -> Vec<Pos2> { ps.iter().map(|p| map.to_screen(*p)).collect() };
-    match shape {
-        DocShape::Pen { points, style } => {
-            let stroke = Stroke::new(style.width.get() as f32 * z, color32(style.color));
-            painter.add(Shape::line(poly(points.as_slice()), stroke));
-        }
-        DocShape::Highlighter { points, style } => {
-            let color = color32(style.color).gamma_multiply(0.5);
-            let stroke = Stroke::new(style.width.get() as f32 * z, color);
-            painter.add(Shape::line(poly(points.as_slice()), stroke));
-        }
-        DocShape::Line { start, end, style } => {
-            let stroke = Stroke::new(style.width.get() as f32 * z, color32(style.color));
-            painter.line_segment([map.to_screen(*start), map.to_screen(*end)], stroke);
-        }
-        DocShape::Arrow {
-            start,
-            end,
-            control,
-            style,
-        } => {
-            let path = shade_canvas::hit::arrow_path(*start, *end, *control, style.path);
-            let width = style.line.width.get() as f32 * z;
-            let color = color32(style.line.color);
-            let points = poly(&path);
-            painter.add(Shape::line(points.clone(), Stroke::new(width, color)));
-            if let [.., before, tip] = points.as_slice() {
-                let dir = (*tip - *before).normalized();
-                let side = dir.rot90();
-                let len = (width * 3.0).max(8.0);
-                let back = *tip - dir * len;
-                painter.add(Shape::convex_polygon(
-                    vec![*tip, back + side * len * 0.5, back - side * len * 0.5],
-                    color,
-                    Stroke::NONE,
-                ));
-            }
-        }
-        DocShape::Rect { rect, style } => {
-            let r = map.rect(*rect);
-            let radius =
-                CornerRadius::same((style.radius.get() as f32 * z).clamp(0.0, 255.0) as u8);
-            if let Some(fill) = style.fill {
-                painter.rect_filled(r, radius, color32(fill));
-            }
-            let stroke = Stroke::new(style.width.get() as f32 * z, color32(style.color));
-            painter.rect_stroke(r, radius, stroke, StrokeKind::Middle);
-        }
-        DocShape::Oval { rect, style } => {
-            let r = map.rect(*rect);
-            let fill = style.fill.map_or(Color32::TRANSPARENT, color32);
-            let stroke = Stroke::new(style.width.get() as f32 * z, color32(style.color));
-            painter.add(Shape::ellipse_filled(r.center(), r.size() / 2.0, fill));
-            painter.add(Shape::ellipse_stroke(r.center(), r.size() / 2.0, stroke));
-        }
-        other => {
-            // Text, numbers and hides: their box, until their tools land (M3.14).
-            let r = map.rect(shade_canvas::hit::bounds(
-                other,
-                &shade_canvas::hit::Estimate,
-            ));
-            painter.rect_stroke(
-                r,
-                0.0,
-                Stroke::new(1.0, t.colors.accent_bg),
-                StrokeKind::Middle,
-            );
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shade_core::Point;
 
     #[test]
     fn letters_and_editing_keys_map_onto_canvas_keys() {

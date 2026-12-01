@@ -10,7 +10,7 @@
 //! | Module | Called as | Area it gets |
 //! |---|---|---|
 //! | [`stage`] | `stage::show(ui, cx, &mut view)` | The stage (margins applied), with an image |
-//! | [`overlay`] | `overlay::show(ui, cx, &mut view)` | The same stage, after [`stage`]: canvas handles and input |
+//! | [`overlay`] | `overlay::input` / `overlay::show(ui, cx, &mut view)` | The same stage: canvas input before [`stage`], handles after it |
 //! | [`style`] | `style::show(ui, cx)` | The inspector's scroll area, Style tab |
 //! | [`looks`] | `looks::show(ui, cx)` | The inspector's scroll area, Frame tab: the Looks, on top |
 //! | [`frame`] | `frame::show(ui, cx)` | The Frame tab, under [`looks`] |
@@ -291,6 +291,9 @@ impl Screen for SnapScreen {
 
     fn stage(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.editing {
+            // Input first, so this frame's render already shows its edits and the shape it
+            // draws (a stage drawn before them would show each one a frame late).
+            overlay::input(ui, cx, &mut self.view);
             stage::show(ui, cx, &mut self.view);
             overlay::show(ui, cx, &mut self.view);
             if self.view.canvas.take_released() && !cx.session().snap().selection().is_empty() {
