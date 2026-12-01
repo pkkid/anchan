@@ -10,7 +10,7 @@ use shade_core::AnnotationId;
 use shade_doc::style::TextStyle;
 use shade_doc::{Op, Shape, Text};
 
-use crate::misc_tools::{CTRL, NONE, Rig, SHIFT, cmd, p, pt};
+use crate::support::{CTRL, NONE, Rig, SHIFT, cmd, p, pt};
 
 fn edit(rig: &Rig) -> Option<TextEdit> {
     let list = rig.display();
@@ -212,7 +212,7 @@ fn control_characters_are_dropped_and_the_wheel_sizes_the_font() {
     assert!(out.is_empty() && handled);
     let (out, handled) = rig.key(Key::Tab, NONE);
     assert!(out.is_empty() && !handled);
-    let (out, handled) = rig.wheel(-1.0);
+    let (out, handled) = rig.wheel(-1.0, NONE);
     assert!(handled);
     assert_eq!(
         out,

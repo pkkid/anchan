@@ -92,9 +92,8 @@ returned `{ id, params }` commands through `Session::execute`, and draws
   core geometry.
 
 Test it alone with `cargo test -p shade-canvas`. `tests/canvas/hit.rs` probes every kind's
-stroke, fill and handles; `tests/canvas/snapping.rs` covers the constraints; `tests/canvas/select.rs`,
-`tests/canvas/draw.rs`, `text.rs`, `crop.rs` and `misc_tools.rs` (number, hide,
-eyedropper) drive the tools with synthetic events and assert the exact commands
-and display list; the controller's
-drag, Esc and hostile-event tests sit beside it in `src/controller.rs`, driven by a small
-probe tool.
+stroke, fill and handles; `tests/canvas/snapping.rs` covers the constraints;
+`tests/canvas/select.rs`, `draw.rs`, `text.rs`, `crop.rs` and `misc_tools.rs` (number, hide,
+eyedropper) drive the tools with synthetic events through the session stand-in in
+`support.rs` and assert the exact commands and display list. The controller's drag, Esc and
+hostile-event tests sit beside it in `src/controller.rs`, driven by a small probe tool.

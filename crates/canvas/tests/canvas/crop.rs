@@ -9,7 +9,7 @@ use shade_canvas::{Input, Key, ToolId};
 use shade_core::{PixelRect, Rect};
 use shade_doc::CropTarget;
 
-use crate::misc_tools::{NONE, Rig, SHIFT, cmd, pt, rect};
+use crate::support::{NONE, Rig, SHIFT, cmd, pt, rect};
 
 fn dim(rig: &Rig) -> Option<(Rect, Rect)> {
     rig.display().items.iter().find_map(|i| match i {

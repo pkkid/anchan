@@ -1,277 +1,15 @@
 //! The number, hide and eyedropper tools, driven by synthetic events through a `Controller`
-//! built with `tools::factory`, plus the session stand-in the text and crop tests share.
+//! built with `tools::factory`.
 #![cfg(test)]
 
 use serde_json::{Value, json};
-use shade_canvas::display::DisplayItem;
 use shade_canvas::tools::{self, wheel_size};
-use shade_canvas::{
-    Button, Command, Context, Controller, DisplayList, Input, Key, Modifiers, Pos, ToolId, View,
-};
-use shade_core::{AnnotationId, Color, PixelRect, Point, Rect, RgbaImage};
-use shade_doc::style::{HideMode, HideStyle, NumberStyle, ShapeStyle, StrokeStyle, TextStyle};
-use shade_doc::{Annotation, CropTarget, Document, Op, Shape, Text};
+use shade_canvas::{Key, ToolId};
+use shade_core::{AnnotationId, Color, RgbaImage};
+use shade_doc::Shape;
+use shade_doc::style::{HideMode, ShapeStyle, StrokeStyle};
 
-pub(crate) fn pt(x: f64, y: f64) -> Point {
-    Point::new(x, y).unwrap()
-}
-
-pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
-    Rect::new(x, y, w, h).unwrap()
-}
-
-pub(crate) const NONE: Modifiers = Modifiers::NONE;
-pub(crate) const SHIFT: Modifiers = Modifiers::SHIFT;
-pub(crate) const CTRL: Modifiers = Modifiers::CTRL;
-
-/// A session stand-in: the document, the selection, the tool and its style or options, as
-/// the UI keeps them. With `apply` on, it runs the commands the canvas sends the way the
-/// engine would (enough of them for these tools), so a test can type and see the document
-/// follow.
-pub(crate) struct Rig {
-    pub doc: Document,
-    pub selection: Vec<AnnotationId>,
-    pub tool: ToolId,
-    pub style: Option<Value>,
-    pub view: View,
-    pub ctl: Controller,
-    pub apply: bool,
-    /// Every command sent, as JSON.
-    pub sent: Vec<Value>,
-}
-
-impl Rig {
-    pub fn new(tool: ToolId) -> Rig {
-        Rig::with_image(tool, RgbaImage::filled(400, 300, Color::BLACK).unwrap())
-    }
-
-    pub fn with_image(tool: ToolId, image: RgbaImage) -> Rig {
-        let mut rig = Rig {
-            doc: Document::new(image).unwrap(),
-            selection: Vec::new(),
-            tool,
-            style: None,
-            view: View::default(),
-            ctl: Controller::new(tools::factory),
-            apply: true,
-            sent: Vec::new(),
-        };
-        // The controller builds the active tool on its first event.
-        rig.run(Input::PointerLeave);
-        rig
-    }
-
-    pub fn ctx(&self) -> Context<'_> {
-        context(
-            &self.doc,
-            &self.selection,
-            self.tool,
-            self.view,
-            self.style.as_ref(),
-        )
-    }
-
-    pub fn run(&mut self, input: Input) -> (Vec<Value>, bool) {
-        let ctx = context(
-            &self.doc,
-            &self.selection,
-            self.tool,
-            self.view,
-            self.style.as_ref(),
-        );
-        let out = self.ctl.handle(&ctx, input);
-        for c in &out.commands {
-            self.exec(c);
-        }
-        let json: Vec<Value> = out.commands.iter().map(as_json).collect();
-        self.sent.extend(json.iter().cloned());
-        (json, out.handled)
-    }
-
-    /// Runs one command as the engine would, for the commands these tools send.
-    fn exec(&mut self, c: &Command) {
-        let p = &c.params;
-        match c.id {
-            "snap.tool.set" => {
-                self.tool = ToolId::from_name(p["tool"].as_str().unwrap()).unwrap();
-            }
-            "snap.annot.select" => {
-                self.selection = serde_json::from_value(p["ids"].clone()).unwrap();
-            }
-            _ if !self.apply => {}
-            "snap.annot.add" => {
-                let id = self.doc.next_annotation_id().unwrap();
-                let g = &p["geometry"];
-                let shape = match p["kind"].as_str().unwrap() {
-                    "text" => Shape::Text {
-                        origin: serde_json::from_value(g["origin"].clone()).unwrap(),
-                        text: Text::new(p["text"].as_str().unwrap()).unwrap(),
-                        style: TextStyle::default(),
-                    },
-                    "number" => Shape::Number {
-                        center: serde_json::from_value(g["center"].clone()).unwrap(),
-                        style: NumberStyle::default(),
-                    },
-                    "hide" => Shape::Hide {
-                        rect: serde_json::from_value(g["rect"].clone()).unwrap(),
-                        style: HideStyle::default(),
-                    },
-                    other => panic!("the rig does not add {other}"),
-                };
-                let index = self.doc.annotations().len();
-                self.doc
-                    .apply(Op::Add {
-                        index,
-                        annotation: Annotation { id, shape },
-                    })
-                    .unwrap();
-            }
-            "snap.annot.update" if p.get("text").is_some() => {
-                let ids: Vec<AnnotationId> = serde_json::from_value(p["ids"].clone()).unwrap();
-                let mut a = self.doc.annotation(ids[0]).unwrap().clone();
-                if let Shape::Text { text, .. } = &mut a.shape {
-                    *text = Text::new(p["text"].as_str().unwrap()).unwrap();
-                }
-                self.doc.apply(Op::Update { annotation: a }).unwrap();
-            }
-            "snap.annot.delete" => {
-                let ids: Vec<AnnotationId> = serde_json::from_value(p["ids"].clone()).unwrap();
-                self.selection.retain(|s| !ids.contains(s));
-                self.doc.apply(Op::Delete { ids }).unwrap();
-            }
-            "snap.crop.set" => {
-                let target: CropTarget = serde_json::from_value(p["target"].clone()).unwrap();
-                let rect: PixelRect = serde_json::from_value(p["rect"].clone()).unwrap();
-                self.doc
-                    .apply(Op::Crop {
-                        target,
-                        rect: Some(rect),
-                    })
-                    .unwrap();
-            }
-            _ => {}
-        }
-    }
-
-    pub fn down(&mut self, x: f64, y: f64, mods: Modifiers) -> Vec<Value> {
-        self.run(Input::PointerDown {
-            pos: Pos::new(x, y),
-            button: Button::Primary,
-            mods,
-        })
-        .0
-    }
-
-    pub fn mv(&mut self, x: f64, y: f64, mods: Modifiers) -> Vec<Value> {
-        self.run(Input::PointerMove {
-            pos: Pos::new(x, y),
-            mods,
-        })
-        .0
-    }
-
-    pub fn up(&mut self, x: f64, y: f64, mods: Modifiers) -> Vec<Value> {
-        self.run(Input::PointerUp {
-            pos: Pos::new(x, y),
-            button: Button::Primary,
-            mods,
-        })
-        .0
-    }
-
-    pub fn click(&mut self, x: f64, y: f64) -> Vec<Value> {
-        let mut out = self.down(x, y, NONE);
-        out.extend(self.up(x, y, NONE));
-        out
-    }
-
-    pub fn drag(&mut self, from: (f64, f64), to: (f64, f64), mods: Modifiers) -> Vec<Value> {
-        let mut out = self.down(from.0, from.1, mods);
-        out.extend(self.mv(to.0, to.1, mods));
-        out.extend(self.up(to.0, to.1, mods));
-        out
-    }
-
-    pub fn key(&mut self, key: Key, mods: Modifiers) -> (Vec<Value>, bool) {
-        self.run(Input::Key { key, mods })
-    }
-
-    pub fn typed(&mut self, s: &str) -> Vec<Value> {
-        let mut out = Vec::new();
-        for c in s.chars() {
-            let key = if c == '\n' { Key::Enter } else { Key::Char(c) };
-            out.extend(self.key(key, NONE).0);
-        }
-        out
-    }
-
-    pub fn wheel(&mut self, dy: f64) -> (Vec<Value>, bool) {
-        self.run(Input::Wheel {
-            pos: Pos::new(10.0, 10.0),
-            dx: 0.0,
-            dy,
-            mods: NONE,
-        })
-    }
-
-    pub fn display(&self) -> DisplayList {
-        self.ctl.display(&self.ctx())
-    }
-
-    /// The one preview shape in the display list, if any.
-    pub fn preview(&self) -> Option<Shape> {
-        let list = self.display();
-        let mut previews = list.items.iter().filter_map(|i| match i {
-            DisplayItem::Preview(s) => Some((**s).clone()),
-            _ => None,
-        });
-        let first = previews.next();
-        assert!(previews.next().is_none(), "at most one preview");
-        first
-    }
-
-    pub fn add_shape(&mut self, shape: Shape) -> AnnotationId {
-        let id = self.doc.next_annotation_id().unwrap();
-        let index = self.doc.annotations().len();
-        self.doc
-            .apply(Op::Add {
-                index,
-                annotation: Annotation { id, shape },
-            })
-            .unwrap();
-        id
-    }
-}
-
-fn context<'a>(
-    doc: &'a Document,
-    selection: &'a [AnnotationId],
-    tool: ToolId,
-    view: View,
-    style: Option<&'a Value>,
-) -> Context<'a> {
-    let ctx = Context::new(doc, selection, tool).with_view(view);
-    match style {
-        Some(s) => ctx.with_style(s),
-        None => ctx,
-    }
-}
-
-pub(crate) fn as_json(c: &Command) -> Value {
-    json!({ "id": c.id, "params": c.params })
-}
-
-pub(crate) fn cmd(id: &str, params: Value) -> Value {
-    json!({ "id": id, "params": params })
-}
-
-pub(crate) fn p(x: f64, y: f64) -> Value {
-    json!({ "x": x, "y": y })
-}
-
-pub(crate) fn r(x: f64, y: f64, w: f64, h: f64) -> Value {
-    json!({ "x": x, "y": y, "width": w, "height": h })
-}
+use crate::support::{ALT, CTRL, NONE, Rig, SHIFT, cmd, p, pt, r, rect};
 
 fn color(c: Color) -> Value {
     serde_json::to_value(c).unwrap()
@@ -320,7 +58,7 @@ fn esc_mid_press_places_no_number() {
 #[test]
 fn the_wheel_sizes_the_number_badge() {
     let mut rig = Rig::new(ToolId::Number);
-    let (out, handled) = rig.wheel(1.0);
+    let (out, handled) = rig.wheel(1.0, NONE);
     assert!(handled);
     let next = wheel_size(32.0, 1.0, 1.0, 2048.0);
     assert_eq!(next, 37.0);
@@ -334,7 +72,7 @@ fn the_wheel_sizes_the_number_badge() {
     rig.style = Some(
         json!({ "color": color(Color::BLACK), "text_color": color(Color::WHITE), "size": 2048.0 }),
     );
-    let (out, handled) = rig.wheel(1.0);
+    let (out, handled) = rig.wheel(1.0, NONE);
     assert!(
         out.is_empty() && handled,
         "at the largest size nothing changes"
@@ -383,7 +121,7 @@ fn hide_shift_squares_and_alt_draws_from_the_center() {
         out[0]["params"]["geometry"]["rect"],
         r(100.0, 100.0, 40.0, 40.0)
     );
-    let out = rig.drag((100.0, 100.0), (140.0, 120.0), Modifiers::ALT);
+    let out = rig.drag((100.0, 100.0), (140.0, 120.0), ALT);
     assert_eq!(
         out[0]["params"]["geometry"]["rect"],
         r(60.0, 80.0, 80.0, 40.0)

@@ -10,9 +10,7 @@ use shade_core::geometry::MAX_COORD;
 use shade_core::testing::proptest_cases;
 use shade_core::{Point, Rect};
 
-fn pt(x: f64, y: f64) -> Point {
-    Point::new(x, y).unwrap()
-}
+use crate::support::pt;
 
 fn close(a: Point, b: Point) -> bool {
     (a.x() - b.x()).abs() < 1e-9 && (a.y() - b.y()).abs() < 1e-9

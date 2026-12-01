@@ -12,5 +12,7 @@ mod misc_tools;
 mod select;
 #[path = "canvas/snapping.rs"]
 mod snapping;
+#[path = "canvas/support.rs"]
+mod support;
 #[path = "canvas/text.rs"]
 mod text;

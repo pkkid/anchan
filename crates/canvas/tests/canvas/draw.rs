@@ -2,165 +2,23 @@
 //! `tools::factory`: the exact commands each tool and modifier sends, and the preview it shows.
 #![cfg(test)]
 
-use std::sync::LazyLock;
-
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use shade_canvas::display::DisplayItem;
 use shade_canvas::snapping::{ANGLE_STEP_DEGREES, snap_angle};
+use shade_canvas::tools::DrawKind;
 use shade_canvas::tools::draw::wheel_width;
-use shade_canvas::tools::{self, DrawKind};
-use shade_canvas::{
-    Button, Command, Context, Controller, DisplayList, Input, Key, Modifiers, Pos, ToolId, View,
-};
+use shade_canvas::{Input, Key, Modifiers, ToolId, View};
 use shade_core::testing::proptest_cases;
-use shade_core::{AnnotationId, Color, Point, Rect, RgbaImage};
+use shade_core::{Point, Rect};
 use shade_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
-use shade_doc::{Document, Points, Shape};
+use shade_doc::{Points, Shape};
 
-fn pt(x: f64, y: f64) -> Point {
-    Point::new(x, y).unwrap()
-}
-
-/// The empty 400x300 document every rig starts from, made once: making one encodes its image.
-static BLANK: LazyLock<Document> =
-    LazyLock::new(|| Document::new(RgbaImage::filled(400, 300, Color::BLACK).unwrap()).unwrap());
-
-/// A session stand-in: the document, the selection, the tool and its style, as the UI would
-/// keep them, with `snap.tool.set` and `snap.annot.select` applied as they go by.
-struct Rig {
-    doc: Document,
-    selection: Vec<AnnotationId>,
-    tool: ToolId,
-    style: Option<Value>,
-    view: View,
-    ctl: Controller,
-}
-
-impl Rig {
-    fn new(tool: ToolId) -> Rig {
-        Rig {
-            doc: BLANK.clone(),
-            selection: Vec::new(),
-            tool,
-            style: None,
-            view: View::default(),
-            ctl: Controller::new(tools::factory),
-        }
-    }
-
-    fn ctx(&self) -> Context<'_> {
-        context(
-            &self.doc,
-            &self.selection,
-            self.tool,
-            self.view,
-            self.style.as_ref(),
-        )
-    }
-
-    fn run(&mut self, input: Input) -> (Vec<Value>, bool) {
-        let ctx = context(
-            &self.doc,
-            &self.selection,
-            self.tool,
-            self.view,
-            self.style.as_ref(),
-        );
-        let out = self.ctl.handle(&ctx, input);
-        for c in &out.commands {
-            if c.id == "snap.tool.set" {
-                self.tool = ToolId::from_name(c.params["tool"].as_str().unwrap()).unwrap();
-            }
-        }
-        (out.commands.iter().map(as_json).collect(), out.handled)
-    }
-
-    fn down(&mut self, x: f64, y: f64, mods: Modifiers) -> Vec<Value> {
-        self.run(Input::PointerDown {
-            pos: Pos::new(x, y),
-            button: Button::Primary,
-            mods,
-        })
-        .0
-    }
-
-    fn mv(&mut self, x: f64, y: f64, mods: Modifiers) -> Vec<Value> {
-        self.run(Input::PointerMove {
-            pos: Pos::new(x, y),
-            mods,
-        })
-        .0
-    }
-
-    fn up(&mut self, x: f64, y: f64, mods: Modifiers) -> Vec<Value> {
-        self.run(Input::PointerUp {
-            pos: Pos::new(x, y),
-            button: Button::Primary,
-            mods,
-        })
-        .0
-    }
-
-    fn wheel(&mut self, dy: f64, mods: Modifiers) -> (Vec<Value>, bool) {
-        self.run(Input::Wheel {
-            pos: Pos::new(10.0, 10.0),
-            dx: 0.0,
-            dy,
-            mods,
-        })
-    }
-
-    fn display(&self) -> DisplayList {
-        self.ctl.display(&self.ctx())
-    }
-
-    /// The one preview shape in the display list, if any.
-    fn preview(&self) -> Option<Shape> {
-        let list = self.display();
-        let mut previews = list.items.iter().filter_map(|i| match i {
-            DisplayItem::Preview(s) => Some((**s).clone()),
-            _ => None,
-        });
-        let first = previews.next();
-        assert!(previews.next().is_none(), "at most one preview");
-        first
-    }
-}
-
-fn context<'a>(
-    doc: &'a Document,
-    selection: &'a [AnnotationId],
-    tool: ToolId,
-    view: View,
-    style: Option<&'a Value>,
-) -> Context<'a> {
-    let ctx = Context::new(doc, selection, tool).with_view(view);
-    match style {
-        Some(s) => ctx.with_style(s),
-        None => ctx,
-    }
-}
-
-fn as_json(c: &Command) -> Value {
-    json!({ "id": c.id, "params": c.params })
-}
+use crate::support::{ALT, NONE, Rig, SHIFT, p, pt, r};
 
 fn add(kind: &str, geometry: Value) -> Value {
     json!({ "id": "snap.annot.add", "params": { "kind": kind, "geometry": geometry } })
 }
 
-fn p(x: f64, y: f64) -> Value {
-    json!({ "x": x, "y": y })
-}
-
-fn r(x: f64, y: f64, w: f64, h: f64) -> Value {
-    json!({ "x": x, "y": y, "width": w, "height": h })
-}
-
-const NONE: Modifiers = Modifiers::NONE;
-const SHIFT: Modifiers = Modifiers::SHIFT;
-const ALT: Modifiers = Modifiers::ALT;
 const SHIFT_ALT: Modifiers = Modifiers {
     shift: true,
     ctrl: false,
@@ -168,9 +26,9 @@ const SHIFT_ALT: Modifiers = Modifiers {
 };
 
 #[test]
-fn the_factory_builds_each_drawing_tool_and_idles_the_rest() {
+fn drawing_kinds_map_onto_their_tools() {
+    // The factory itself is covered in misc_tools.
     for id in ToolId::ALL {
-        assert_eq!(tools::factory(id).id(), id);
         assert_eq!(
             DrawKind::of(id).map(|k| k.tool()),
             DrawKind::of(id).map(|_| id)
@@ -193,7 +51,7 @@ fn the_factory_builds_each_drawing_tool_and_idles_the_rest() {
 
 #[test]
 fn a_pen_drag_previews_the_stroke_and_adds_it_once_on_release() {
-    let mut rig = Rig::new(ToolId::Pen);
+    let mut rig = Rig::dry(ToolId::Pen);
     assert!(rig.down(10.0, 10.0, NONE).is_empty());
     assert!(rig.mv(20.0, 10.0, NONE).is_empty());
     // A repeated point is not recorded twice.
@@ -220,7 +78,7 @@ fn a_pen_drag_previews_the_stroke_and_adds_it_once_on_release() {
 #[test]
 fn a_pen_or_highlighter_click_leaves_a_dot() {
     for (tool, kind) in [(ToolId::Pen, "pen"), (ToolId::Highlighter, "highlighter")] {
-        let mut rig = Rig::new(tool);
+        let mut rig = Rig::dry(tool);
         rig.down(50.0, 60.0, NONE);
         assert_eq!(
             rig.up(50.0, 60.0, NONE),
@@ -231,7 +89,7 @@ fn a_pen_or_highlighter_click_leaves_a_dot() {
 
 #[test]
 fn shift_draws_a_straight_highlighter_line_from_the_first_point() {
-    let mut rig = Rig::new(ToolId::Highlighter);
+    let mut rig = Rig::dry(ToolId::Highlighter);
     rig.down(10.0, 10.0, NONE);
     rig.mv(15.0, 30.0, NONE);
     rig.mv(40.0, 25.0, SHIFT);
@@ -268,7 +126,7 @@ fn shift_draws_a_straight_highlighter_line_from_the_first_point() {
 #[test]
 fn shift_snaps_a_line_and_an_arrow_to_fifteen_degrees() {
     for (tool, kind) in [(ToolId::Line, "line"), (ToolId::Arrow, "arrow")] {
-        let mut rig = Rig::new(tool);
+        let mut rig = Rig::dry(tool);
         rig.down(100.0, 100.0, NONE);
         rig.mv(200.0, 110.0, NONE);
         let free = rig.preview().unwrap();
@@ -305,7 +163,7 @@ fn shift_snaps_a_line_and_an_arrow_to_fifteen_degrees() {
 #[test]
 fn a_click_with_a_shape_tool_adds_nothing() {
     for tool in [ToolId::Line, ToolId::Arrow, ToolId::Rect, ToolId::Oval] {
-        let mut rig = Rig::new(tool);
+        let mut rig = Rig::dry(tool);
         rig.down(50.0, 50.0, NONE);
         // Inside the 3 px drag threshold.
         rig.mv(52.0, 51.0, NONE);
@@ -316,7 +174,7 @@ fn a_click_with_a_shape_tool_adds_nothing() {
 
 #[test]
 fn the_preview_uses_the_tool_style_from_the_context() {
-    let mut rig = Rig::new(ToolId::Arrow);
+    let mut rig = Rig::dry(ToolId::Arrow);
     let style = ArrowStyle {
         line: LineStyle {
             width: StrokeWidth::new(9.0).unwrap(),
@@ -354,7 +212,7 @@ fn rectangles_and_ovals_follow_shift_and_alt() {
             (SHIFT_ALT, r(40.0, 40.0, 120.0, 120.0)),
         ];
         for (mods, rect) in cases {
-            let mut rig = Rig::new(tool);
+            let mut rig = Rig::dry(tool);
             rig.down(100.0, 100.0, NONE);
             rig.mv(160.0, 130.0, mods);
             let want: Rect = serde_json::from_value(rect.clone()).unwrap();
@@ -373,7 +231,7 @@ fn rectangles_and_ovals_follow_shift_and_alt() {
             );
         }
         // Dragging up and left spans the same box.
-        let mut rig = Rig::new(tool);
+        let mut rig = Rig::dry(tool);
         rig.down(160.0, 130.0, NONE);
         assert_eq!(
             rig.up(100.0, 100.0, NONE),
@@ -387,7 +245,7 @@ fn rectangles_and_ovals_follow_shift_and_alt() {
 
 #[test]
 fn esc_or_a_tool_switch_mid_drag_drops_the_shape() {
-    let mut rig = Rig::new(ToolId::Rect);
+    let mut rig = Rig::dry(ToolId::Rect);
     rig.down(10.0, 10.0, NONE);
     rig.mv(80.0, 80.0, NONE);
     assert!(rig.preview().is_some());
@@ -410,7 +268,7 @@ fn esc_or_a_tool_switch_mid_drag_drops_the_shape() {
 
 #[test]
 fn the_wheel_changes_the_tool_width() {
-    let mut rig = Rig::new(ToolId::Pen);
+    let mut rig = Rig::dry(ToolId::Pen);
     let set = |tool: &str, width: f64| json!({ "id": "snap.tool.style.set", "params": { "tool": tool, "style": { "width": width } } });
     // 4 px * 1.15 = 4.6, to the half pixel 4.5; 4 / 1.15 = 3.48, to 3.5.
     assert_eq!(rig.wheel(1.0, NONE), (vec![set("pen", 4.5)], true));
@@ -419,7 +277,7 @@ fn the_wheel_changes_the_tool_width() {
     assert_eq!(rig.wheel(1.0, Modifiers::CTRL), (vec![], false));
     assert_eq!(rig.wheel(0.0, NONE), (vec![], false));
     // It reads the current width from the context, and stops at the limits.
-    let mut rig = Rig::new(ToolId::Rect);
+    let mut rig = Rig::dry(ToolId::Rect);
     let style = ShapeStyle {
         width: StrokeWidth::new(StrokeWidth::MAX).unwrap(),
         ..ShapeStyle::default()
@@ -428,9 +286,9 @@ fn the_wheel_changes_the_tool_width() {
     assert_eq!(rig.wheel(1.0, NONE), (vec![], true));
     assert_eq!(rig.wheel(-1.0, NONE), (vec![set("rect", 445.0)], true));
     // An arrow's width lives in its line; the flat key reaches it.
-    let mut rig = Rig::new(ToolId::Arrow);
+    let mut rig = Rig::dry(ToolId::Arrow);
     assert_eq!(rig.wheel(1.0, NONE), (vec![set("arrow", 4.5)], true));
-    let mut rig = Rig::new(ToolId::Highlighter);
+    let mut rig = Rig::dry(ToolId::Highlighter);
     assert_eq!(rig.wheel(1.0, NONE), (vec![set("highlighter", 23.0)], true));
 }
 
@@ -447,7 +305,7 @@ fn wheel_widths_step_by_at_least_half_a_pixel_and_stay_in_range() {
 #[test]
 fn drawing_works_at_any_zoom() {
     // At 4x the 3 screen px threshold is 0.75 document px.
-    let mut rig = Rig::new(ToolId::Line);
+    let mut rig = Rig::dry(ToolId::Line);
     rig.view = View::new(4.0);
     rig.down(10.0, 10.0, NONE);
     assert_eq!(
@@ -507,7 +365,7 @@ proptest! {
         tool in prop::sample::select(DrawKind::ALL.map(|k| k.tool()).to_vec()),
         events in prop::collection::vec(event(), 1..40),
     ) {
-        let mut rig = Rig::new(tool);
+        let mut rig = Rig::dry(tool);
         for ev in events {
             let cmds = match ev {
                 Ev::Down(x, y, m) => rig.down(x, y, m),

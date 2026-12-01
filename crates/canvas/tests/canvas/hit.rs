@@ -11,31 +11,14 @@ use shade_canvas::hit::{Estimate, Part, arrow_path, bounds, hit_annotation, hit_
 use shade_canvas::{Context, Controller, ToolId, View};
 use shade_core::geometry::MAX_COORD;
 use shade_core::testing::proptest_cases;
-use shade_core::{AnnotationId, Color, Point, Rect, RgbaImage};
+use shade_core::{Color, Point, Rect, RgbaImage};
 use shade_doc::style::{
     ArrowHeads, ArrowPath, ArrowStyle, HideShape, HideStyle, LineStyle, NumberStyle, Px,
     ShapeStyle, StrokeStyle, StrokeWidth, TextStyle,
 };
-use shade_doc::{Annotation, Document, Op, Points, Shape, Text};
+use shade_doc::{Document, Points, Shape, Text};
 
-fn pt(x: f64, y: f64) -> Point {
-    Point::new(x, y).unwrap()
-}
-
-fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
-    Rect::new(x, y, w, h).unwrap()
-}
-
-fn id(n: u64) -> AnnotationId {
-    AnnotationId::new(n).unwrap()
-}
-
-fn filled() -> ShapeStyle {
-    ShapeStyle {
-        fill: Some(Color::WHITE),
-        ..ShapeStyle::default()
-    }
-}
+use crate::support::{filled, id, pt, rect, with_shapes};
 
 /// One annotation of every kind, far enough apart that none overlap. Widths are 4 px except
 /// the 20 px highlighter.
@@ -89,19 +72,7 @@ static BLANK: LazyLock<Document> =
     LazyLock::new(|| Document::new(RgbaImage::filled(400, 400, Color::BLACK).unwrap()).unwrap());
 
 fn doc_with(shapes: Vec<Shape>) -> Document {
-    let mut doc = BLANK.clone();
-    for (i, shape) in shapes.into_iter().enumerate() {
-        let annotation = Annotation {
-            id: id(i as u64 + 1),
-            shape,
-        };
-        doc.apply(Op::Add {
-            index: i,
-            annotation,
-        })
-        .unwrap();
-    }
-    doc
+    with_shapes(BLANK.clone(), shapes)
 }
 
 fn doc() -> Document {
