@@ -1,3 +1,5 @@
+//! Moving files to a freedesktop.org or folder trash.
+
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -11,7 +13,7 @@ fn clock() -> ManualClock {
 
 #[test]
 fn trashing_moves_the_file_and_records_where_it_came_from() {
-    let tmp = TempDir::new("m1.2-trash").unwrap();
+    let tmp = TempDir::new("fs-trash").unwrap();
     let trash_dir = tmp.path().join("Trash");
     let source = tmp.path().join("shot 1.png");
     fs::write(&source, b"pixels").unwrap();
@@ -35,7 +37,7 @@ fn trashing_moves_the_file_and_records_where_it_came_from() {
 
 #[test]
 fn name_clashes_get_numbered() {
-    let tmp = TempDir::new("m1.2-clash").unwrap();
+    let tmp = TempDir::new("fs-clash").unwrap();
     let trash_dir = tmp.path().join("Trash");
     let trash = Trash::freedesktop(&trash_dir);
     let source = tmp.path().join("a.png");
@@ -53,7 +55,7 @@ fn name_clashes_get_numbered() {
 
 #[test]
 fn directories_can_be_trashed() {
-    let tmp = TempDir::new("m1.2-trash-dir").unwrap();
+    let tmp = TempDir::new("fs-trash-dir").unwrap();
     let dir = tmp.path().join("shots");
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("x"), b"x").unwrap();
@@ -66,7 +68,7 @@ fn directories_can_be_trashed() {
 
 #[test]
 fn a_folder_trash_takes_files_too() {
-    let tmp = TempDir::new("m1.2-folder").unwrap();
+    let tmp = TempDir::new("fs-folder").unwrap();
     let trash = Trash::folder(tmp.path().join(".Trash"));
     let source = tmp.path().join("a.png");
     fs::write(&source, b"1").unwrap();
@@ -80,7 +82,7 @@ fn a_folder_trash_takes_files_too() {
 
 #[test]
 fn missing_files_are_not_found_and_nothing_is_written() {
-    let tmp = TempDir::new("m1.2-trash-missing").unwrap();
+    let tmp = TempDir::new("fs-trash-missing").unwrap();
     let trash_dir = tmp.path().join("Trash");
     let err = Trash::freedesktop(&trash_dir)
         .trash(&tmp.path().join("nope"), &clock())
@@ -97,7 +99,7 @@ fn the_user_trash_is_found_without_touching_it() {
 
 #[test]
 fn an_orphan_already_in_the_trash_is_never_replaced() {
-    let tmp = TempDir::new("m1.2-orphan").unwrap();
+    let tmp = TempDir::new("fs-orphan").unwrap();
     let trash_dir = tmp.path().join("Trash");
     fs::create_dir_all(trash_dir.join("files")).unwrap();
     fs::write(trash_dir.join("files").join("a.png"), b"orphan").unwrap();
@@ -120,7 +122,7 @@ fn an_orphan_already_in_the_trash_is_never_replaced() {
 fn the_recorded_path_and_trash_dirs_are_the_real_private_ones() {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    let tmp = TempDir::new("m1.2-symparent").unwrap();
+    let tmp = TempDir::new("fs-symparent").unwrap();
     let real = tmp.path().join("real");
     fs::create_dir(&real).unwrap();
     symlink(&real, tmp.path().join("link")).unwrap();

@@ -4,7 +4,7 @@
 use std::io::Cursor;
 
 use crate::geometry::PixelRect;
-use crate::{Color, Error, ErrorCode};
+use crate::{Color, Error};
 
 /// The most pixels one image may hold: 2^28, a 16384 x 16384 screen. Larger headers are
 /// rejected before anything is allocated.
@@ -174,12 +174,13 @@ fn bad_png(e: png::DecodingError) -> Error {
 }
 
 fn encode_err(e: png::EncodingError) -> Error {
-    Error::new(ErrorCode::Internal, format!("PNG encoding failed: {e}"))
+    Error::internal(format!("PNG encoding failed: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ErrorCode;
 
     fn png_of(color: png::ColorType, depth: png::BitDepth, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();

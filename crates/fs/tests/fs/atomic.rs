@@ -1,3 +1,5 @@
+//! Versioned reads and atomic, compare-before-replace writes.
+
 use std::fs;
 
 use shade_core::ErrorCode;
@@ -6,7 +8,7 @@ use shade_fs::{Version, read, read_limited, version, write};
 
 #[test]
 fn write_then_read_round_trips() {
-    let tmp = TempDir::new("m1.2-rt").unwrap();
+    let tmp = TempDir::new("fs-rt").unwrap();
     let path = tmp.path().join("a.json");
     assert_eq!(version(&path).unwrap(), Version::Absent);
     let v1 = write(&path, b"one", &Version::Absent).unwrap();
@@ -20,7 +22,7 @@ fn write_then_read_round_trips() {
 
 #[test]
 fn a_file_changed_on_disk_is_not_overwritten() {
-    let tmp = TempDir::new("m1.2-changed").unwrap();
+    let tmp = TempDir::new("fs-changed").unwrap();
     let path = tmp.path().join("a.json");
     let seen = write(&path, b"mine", &Version::Absent).unwrap();
     fs::write(&path, b"someone else's edit").unwrap();
@@ -42,7 +44,7 @@ fn a_file_changed_on_disk_is_not_overwritten() {
 
 #[test]
 fn a_deleted_file_is_not_recreated_from_a_stale_version() {
-    let tmp = TempDir::new("m1.2-deleted").unwrap();
+    let tmp = TempDir::new("fs-deleted").unwrap();
     let path = tmp.path().join("a.json");
     let seen = write(&path, b"mine", &Version::Absent).unwrap();
     fs::remove_file(&path).unwrap();
@@ -52,7 +54,7 @@ fn a_deleted_file_is_not_recreated_from_a_stale_version() {
 
 #[test]
 fn creating_refuses_to_clobber_an_existing_file() {
-    let tmp = TempDir::new("m1.2-create").unwrap();
+    let tmp = TempDir::new("fs-create").unwrap();
     let path = tmp.path().join("a.json");
     fs::write(&path, b"already here").unwrap();
     assert!(write(&path, b"new", &Version::Absent).is_err());
@@ -61,7 +63,7 @@ fn creating_refuses_to_clobber_an_existing_file() {
 
 #[test]
 fn errors_carry_useful_codes() {
-    let tmp = TempDir::new("m1.2-codes").unwrap();
+    let tmp = TempDir::new("fs-codes").unwrap();
     let missing = tmp.path().join("missing");
     assert_eq!(read(&missing).unwrap_err().code, ErrorCode::NotFound);
     let no_dir = tmp.path().join("no").join("such").join("file");
@@ -83,7 +85,7 @@ fn errors_carry_useful_codes() {
 fn permissions_survive_and_symlinks_are_followed() {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    let tmp = TempDir::new("m1.2-perms").unwrap();
+    let tmp = TempDir::new("fs-perms").unwrap();
     let real = tmp.path().join("real.json");
     let link = tmp.path().join("link.json");
     let v = write(&real, b"one", &Version::Absent).unwrap();
@@ -105,7 +107,7 @@ fn permissions_survive_and_symlinks_are_followed() {
 #[test]
 #[ignore = "heavy: hashes a 257 MiB file"]
 fn files_above_the_read_limit_can_still_be_saved_over() {
-    let tmp = TempDir::new("m1.2-big").unwrap();
+    let tmp = TempDir::new("fs-big").unwrap();
     let path = tmp.path().join("big.bin");
     let file = fs::File::create(&path).unwrap();
     // Sparse, so it costs no disk space.

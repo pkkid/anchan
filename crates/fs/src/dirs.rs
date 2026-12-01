@@ -2,12 +2,12 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use shade_core::app::{APP_ID, APP_NAME, BIN_NAME};
 use shade_core::{Error, ErrorCode, Result};
 
-use crate::atomic::create_dir_all;
+use crate::utc::Utc;
 
 /// Overrides the data dir when set to an absolute path. For tests and portable installs.
 pub const DATA_DIR_ENV: &str = "SHADE_DATA_DIR";
@@ -101,37 +101,29 @@ impl AppDirs {
         platform: Platform,
         env: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Self> {
-        // Relative values are ignored, as the XDG spec asks for its own variables.
-        let abs = |key: &str| env(key).map(PathBuf::from).filter(|p| p.is_absolute());
-        let home = || {
-            abs("HOME")
-                .ok_or_else(|| Error::new(ErrorCode::Unsupported, "no home directory is set"))
-        };
-        let (data_override, config_override) = (abs(DATA_DIR_ENV), abs(CONFIG_DIR_ENV));
+        let (data_override, config_override) =
+            (abs_var(&env, DATA_DIR_ENV), abs_var(&env, CONFIG_DIR_ENV));
         if let (Some(data), Some(config)) = (data_override.clone(), config_override.clone()) {
             return Ok(AppDirs::new(data, config));
         }
         let (data, config) = match platform {
             Platform::Linux => {
-                let data = match abs("XDG_DATA_HOME") {
+                let data = xdg_data_home(&env)?;
+                let config = match abs_var(&env, "XDG_CONFIG_HOME") {
                     Some(p) => p,
-                    None => home()?.join(".local").join("share"),
-                };
-                let config = match abs("XDG_CONFIG_HOME") {
-                    Some(p) => p,
-                    None => home()?.join(".config"),
+                    None => home(&env)?.join(".config"),
                 };
                 (data.join(BIN_NAME), config.join(BIN_NAME))
             }
             Platform::MacOs => {
-                let dir = home()?
+                let dir = home(&env)?
                     .join("Library")
                     .join("Application Support")
                     .join(APP_ID);
                 (dir.clone(), dir)
             }
             Platform::Windows => {
-                let base = abs("APPDATA")
+                let base = abs_var(&env, "APPDATA")
                     .ok_or_else(|| Error::new(ErrorCode::Unsupported, "APPDATA is not set"))?
                     .join(APP_NAME);
                 (base.join("data"), base.join("config"))
@@ -173,11 +165,25 @@ impl AppDirs {
     pub fn screenshots_dir(&self) -> Option<PathBuf> {
         self.pictures.as_ref().map(|p| p.join(SCREENSHOTS_FOLDER))
     }
+}
 
-    /// Create the data, config and backups dirs if they are missing.
-    pub fn ensure(&self) -> Result<()> {
-        create_dir_all(&self.data)?;
-        create_dir_all(&self.backups_dir())
+/// The variable `key` read through `env` as a path, if it is absolute. Relative values are
+/// ignored, as the XDG spec asks for its own variables.
+pub(crate) fn abs_var(env: &impl Fn(&str) -> Option<OsString>, key: &str) -> Option<PathBuf> {
+    env(key).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// `$HOME`, or an `unsupported` error when it is not set.
+pub(crate) fn home(env: &impl Fn(&str) -> Option<OsString>) -> Result<PathBuf> {
+    abs_var(env, "HOME")
+        .ok_or_else(|| Error::new(ErrorCode::Unsupported, "no home directory is set"))
+}
+
+/// `$XDG_DATA_HOME`, else `~/.local/share`.
+pub(crate) fn xdg_data_home(env: &impl Fn(&str) -> Option<OsString>) -> Result<PathBuf> {
+    match abs_var(env, "XDG_DATA_HOME") {
+        Some(p) => Ok(p),
+        None => Ok(home(env)?.join(".local").join("share")),
     }
 }
 
@@ -191,7 +197,7 @@ pub(crate) fn resolve_pictures(
     env: impl Fn(&str) -> Option<OsString>,
     read: impl Fn(&Path) -> Option<String>,
 ) -> Option<PathBuf> {
-    let abs = |key: &str| env(key).map(PathBuf::from).filter(|p| p.is_absolute());
+    let abs = |key: &str| abs_var(&env, key);
     if let Some(p) = abs(PICTURES_DIR_ENV) {
         return Some(p);
     }
@@ -234,18 +240,10 @@ fn xdg_pictures(text: &str, home: &Path) -> Option<PathBuf> {
 /// The file name Snap gives a new screenshot taken at `time`, in UTC:
 /// `Screenshot 2026-11-29 14-03-22.<ext>`.
 pub fn screenshot_file_name(time: SystemTime, ext: &str) -> String {
-    let secs = time
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let days = i64::try_from(secs / 86_400).unwrap_or(0);
-    let rem = secs % 86_400;
-    let (y, m, d) = crate::trash::civil_from_days(days);
+    let t = Utc::of(time);
     format!(
-        "Screenshot {y:04}-{m:02}-{d:02} {:02}-{:02}-{:02}.{ext}",
-        rem / 3600,
-        (rem % 3600) / 60,
-        rem % 60
+        "Screenshot {:04}-{:02}-{:02} {:02}-{:02}-{:02}.{ext}",
+        t.year, t.month, t.day, t.hour, t.minute, t.second
     )
 }
 
@@ -255,12 +253,17 @@ mod tests {
 
     use super::*;
 
-    fn resolve(platform: Platform, vars: &[(&str, &str)]) -> Result<AppDirs> {
+    /// An environment holding exactly `vars`.
+    fn env_of(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
         let map: HashMap<String, OsString> = vars
             .iter()
             .map(|(k, v)| ((*k).to_owned(), OsString::from(v)))
             .collect();
-        AppDirs::resolve(platform, |key| map.get(key).cloned())
+        move |key| map.get(key).cloned()
+    }
+
+    fn resolve(platform: Platform, vars: &[(&str, &str)]) -> Result<AppDirs> {
+        AppDirs::resolve(platform, env_of(vars))
     }
 
     #[cfg(unix)]
@@ -329,7 +332,7 @@ mod tests {
 
     #[test]
     fn overrides_win_and_missing_home_is_unsupported() {
-        let tmp = crate::testing::TempDir::new("m1.2-dirs").unwrap();
+        let tmp = crate::testing::TempDir::new("fs-dirs").unwrap();
         let data = tmp.path().join("data");
         let config = tmp.path().join("config");
         let data_s = data.to_string_lossy().into_owned();
@@ -359,18 +362,10 @@ mod tests {
     }
 
     fn pictures(platform: Platform, vars: &[(&str, &str)], file: Option<&str>) -> Option<PathBuf> {
-        let map: HashMap<String, OsString> = vars
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), OsString::from(v)))
-            .collect();
-        resolve_pictures(
-            platform,
-            |key| map.get(key).cloned(),
-            |path| {
-                assert!(path.ends_with("user-dirs.dirs"), "{}", path.display());
-                file.map(str::to_owned)
-            },
-        )
+        resolve_pictures(platform, env_of(vars), |path| {
+            assert!(path.ends_with("user-dirs.dirs"), "{}", path.display());
+            file.map(str::to_owned)
+        })
     }
 
     #[cfg(unix)]
@@ -424,17 +419,5 @@ mod tests {
             Some(PathBuf::from("/c/u/Pictures"))
         );
         assert_eq!(pictures(Platform::Windows, &[("HOME", "/h")], None), None);
-    }
-
-    #[test]
-    fn ensure_creates_every_dir() {
-        let tmp = crate::testing::TempDir::new("m1.2-ensure").unwrap();
-        let dirs = AppDirs::new(tmp.path().join("data"), tmp.path().join("config"));
-        dirs.ensure().unwrap();
-        dirs.ensure().unwrap();
-        assert!(dirs.data_dir().is_dir());
-        assert!(dirs.backups_dir().is_dir());
-        assert_eq!(dirs.backups_dir(), dirs.config_dir().join("backups"));
-        assert!(dirs.config_dir().is_dir());
     }
 }

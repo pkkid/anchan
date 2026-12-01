@@ -20,6 +20,7 @@ mod dirs;
 mod hash;
 pub mod testing;
 mod trash;
+mod utc;
 
 pub use atomic::{
     Contents, DEFAULT_READ_LIMIT, create_dir_all, read, read_limited, version, write, write_private,

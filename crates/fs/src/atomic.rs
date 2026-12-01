@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn an_interrupted_write_keeps_the_old_content_and_cleans_up() {
         for step in STEPS {
-            let tmp = TempDir::new("m1.2-fault").unwrap();
+            let tmp = TempDir::new("fs-fault").unwrap();
             let path = tmp.path().join("palette.json");
             let old = write(&path, b"old content", &Version::Absent).unwrap();
 
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn a_crash_mid_write_never_leaves_a_torn_file() {
         for step in STEPS {
-            let tmp = TempDir::new("m1.2-crash").unwrap();
+            let tmp = TempDir::new("fs-crash").unwrap();
             let path = tmp.path().join("palette.json");
             let old = write(&path, b"old content", &Version::Absent).unwrap();
 
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_crash_before_the_rename_leaves_only_a_temp_file() {
-        let tmp = TempDir::new("m1.2-crash-temp").unwrap();
+        let tmp = TempDir::new("fs-crash-temp").unwrap();
         let path = tmp.path().join("a.txt");
         arm(Step::BeforeRename, Kind::Crash);
         assert!(write(&path, b"x", &Version::Absent).is_err());
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn faults_fire_once() {
-        let tmp = TempDir::new("m1.2-fault-once").unwrap();
+        let tmp = TempDir::new("fs-fault-once").unwrap();
         let path = tmp.path().join("a.txt");
         arm(Step::BeforeRename, Kind::Error);
         assert!(write(&path, b"x", &Version::Absent).is_err());

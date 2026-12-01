@@ -9,15 +9,15 @@
 //! A file is only ever renamed, never copied and deleted, so a trash that cannot take it in one
 //! rename (for example across volumes) fails and leaves the file where it was.
 
+use shade_core::{Clock, Error, ErrorCode, Result};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
-use shade_core::{Clock, Error, ErrorCode, Result};
-
+use crate::dirs::{home, xdg_data_home};
 use crate::io_error;
+use crate::utc::Utc;
 
 /// Where deleted files go.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,26 +45,14 @@ impl Trash {
     /// Linux uses `$XDG_DATA_HOME/Trash` (`~/.local/share/Trash`) plus per-volume trash dirs,
     /// macOS `~/.Trash`. On Windows every [`Trash::trash`] call fails with `unsupported`.
     pub fn for_user() -> Result<Self> {
-        let abs = |key: &str| {
-            std::env::var_os(key)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-        };
-        let home = || {
-            abs("HOME")
-                .ok_or_else(|| Error::new(ErrorCode::Unsupported, "no home directory is set"))
-        };
+        let env = |key: &str| std::env::var_os(key);
         let kind = if cfg!(windows) {
             Kind::Unsupported
         } else if cfg!(target_os = "macos") {
-            Kind::Folder(home()?.join(".Trash"))
+            Kind::Folder(home(&env)?.join(".Trash"))
         } else {
-            let data = match abs("XDG_DATA_HOME") {
-                Some(p) => p,
-                None => home()?.join(".local").join("share"),
-            };
             Kind::Freedesktop {
-                home: data.join("Trash"),
+                home: xdg_data_home(&env)?.join("Trash"),
                 topdirs: true,
             }
         };
@@ -189,22 +177,18 @@ fn topdir(source: &Path, dev: u64) -> PathBuf {
 fn topdir_trash(top: &Path, uid: u32) -> Result<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 
+    let mkdir = |dir: &Path| match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e),
+        _ => Ok(()),
+    };
     let make = |dir: &Path| -> io::Result<()> {
-        match fs::DirBuilder::new().mode(0o700).create(dir) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-            _ => {}
-        }
+        mkdir(dir)?;
         let m = fs::symlink_metadata(dir)?;
         if !m.is_dir() || m.uid() != uid {
             return Err(io::Error::other("not a trash directory we own"));
         }
-        for sub in ["files", "info"] {
-            match fs::DirBuilder::new().mode(0o700).create(dir.join(sub)) {
-                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-                _ => {}
-            }
-        }
-        Ok(())
+        mkdir(&dir.join("files"))?;
+        mkdir(&dir.join("info"))
     };
 
     let shared = top.join(".Trash");
@@ -393,43 +377,16 @@ fn os_bytes(s: &OsStr) -> Vec<u8> {
 /// with native dependencies on Windows and macOS, so Shade writes UTC; desktops that show the
 /// date show it shifted by the UTC offset, and nothing else depends on it.
 fn deletion_date(clock: &dyn Clock) -> String {
-    let secs = clock
-        .now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let days = i64::try_from(secs / 86_400).unwrap_or(0);
-    let rem = secs % 86_400;
-    let (y, m, d) = civil_from_days(days);
+    let t = Utc::of(clock.now());
     format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}",
-        rem / 3600,
-        (rem % 3600) / 60,
-        rem % 60
-    )
-}
-
-/// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's algorithm).
-pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    (
-        y,
-        u32::try_from(m).unwrap_or(1),
-        u32::try_from(d).unwrap_or(1),
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        t.year, t.month, t.day, t.hour, t.minute, t.second
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use shade_core::ManualClock;
 
@@ -478,7 +435,7 @@ mod tests {
 
         #[test]
         fn a_sticky_shared_trash_gets_a_per_user_dir() {
-            let tmp = TempDir::new("m1.2-topdir-shared").unwrap();
+            let tmp = TempDir::new("fs-topdir-shared").unwrap();
             let shared = tmp.path().join(".Trash");
             fs::create_dir(&shared).unwrap();
             fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777)).unwrap();
@@ -492,7 +449,7 @@ mod tests {
 
         #[test]
         fn a_shared_trash_without_the_sticky_bit_is_skipped() {
-            let tmp = TempDir::new("m1.2-topdir-nosticky").unwrap();
+            let tmp = TempDir::new("fs-topdir-nosticky").unwrap();
             fs::create_dir(tmp.path().join(".Trash")).unwrap();
             let me = uid(tmp.path());
             let dir = topdir_trash(tmp.path(), me).unwrap();
@@ -501,7 +458,7 @@ mod tests {
 
         #[test]
         fn a_symlinked_trash_is_refused() {
-            let tmp = TempDir::new("m1.2-topdir-symlink").unwrap();
+            let tmp = TempDir::new("fs-topdir-symlink").unwrap();
             let elsewhere = tmp.path().join("elsewhere");
             fs::create_dir(&elsewhere).unwrap();
             let me = uid(tmp.path());
@@ -514,7 +471,7 @@ mod tests {
 
         #[test]
         fn the_topdir_is_the_highest_ancestor_on_the_device() {
-            let tmp = TempDir::new("m1.2-topdir-walk").unwrap();
+            let tmp = TempDir::new("fs-topdir-walk").unwrap();
             let file = tmp.path().join("a").join("b.txt");
             fs::create_dir(tmp.path().join("a")).unwrap();
             fs::write(&file, b"x").unwrap();

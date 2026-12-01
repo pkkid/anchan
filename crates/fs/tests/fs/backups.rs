@@ -1,3 +1,5 @@
+//! Rolling backups.
+
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -7,7 +9,7 @@ use shade_fs::{Backups, Version, read, write};
 
 #[test]
 fn backups_rotate_keeping_the_newest() {
-    let tmp = TempDir::new("m1.2-rotate").unwrap();
+    let tmp = TempDir::new("fs-rotate").unwrap();
     let source = tmp.path().join("blue.json");
     let backups = Backups::new(tmp.path().join("backups"), 3);
     let clock = ManualClock::new(UNIX_EPOCH + Duration::from_secs(1_700_000_000));
@@ -27,7 +29,7 @@ fn backups_rotate_keeping_the_newest() {
 
 #[test]
 fn unchanged_or_missing_files_make_no_backup() {
-    let tmp = TempDir::new("m1.2-unchanged").unwrap();
+    let tmp = TempDir::new("fs-unchanged").unwrap();
     let source = tmp.path().join("blue.json");
     let backups = Backups::new(tmp.path().join("backups"), 2);
     let clock = ManualClock::new(UNIX_EPOCH);
@@ -42,7 +44,7 @@ fn unchanged_or_missing_files_make_no_backup() {
 
 #[test]
 fn copies_in_the_same_millisecond_or_after_a_clock_jump_back_keep_their_order() {
-    let tmp = TempDir::new("m1.2-sametime").unwrap();
+    let tmp = TempDir::new("fs-sametime").unwrap();
     let source = tmp.path().join("blue.json");
     let other = tmp.path().join("red.json");
     let backups = Backups::new(tmp.path().join("backups"), 10);

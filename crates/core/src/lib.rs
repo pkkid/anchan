@@ -1,4 +1,5 @@
-//! Shared ids, geometry (f64, physical px plus scale factor), color types and errors.
+//! Shared ids, geometry (f64, physical px plus scale factor), arrow paths, the color and RGBA
+//! image types, a testable clock and errors.
 //!
 //! This is the vocabulary every other Shade crate builds on. It has no I/O and no platform
 //! code; [`RgbaImage`] decodes and encodes PNG in memory only. Every value type checks its

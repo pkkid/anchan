@@ -63,8 +63,8 @@ mod tests {
 
     #[test]
     fn temp_dirs_are_unique_and_removed() {
-        let a = TempDir::new("m1.2-testing").unwrap();
-        let b = TempDir::new("m1.2-testing").unwrap();
+        let a = TempDir::new("fs-testing").unwrap();
+        let b = TempDir::new("fs-testing").unwrap();
         assert_ne!(a.path(), b.path());
         std::fs::write(a.path().join("f"), b"x").unwrap();
         let kept = a.path().to_path_buf();
