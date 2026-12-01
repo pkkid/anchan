@@ -9,23 +9,7 @@ use shade_ui::kit::testing::TestUi;
 use shade_ui::{Run, egui};
 use shade_ui_kit::{Scheme, assert_snapshot};
 
-use crate::support::{App, WIDE, app, harness, sent};
-
-/// Runs a command the way the UI does and returns its result.
-fn run(app: &App, id: &str, params: Value) -> Value {
-    match app.borrow_mut().run(id, params) {
-        Run::Done(v) => v,
-        other => panic!("{id}: {other:?}"),
-    }
-}
-
-/// Runs frames until queued commands (`pick.copy` waits a frame) have run.
-fn settle(ui: &mut TestUi<'_>) {
-    for _ in 0..4 {
-        ui.step();
-    }
-    ui.run().unwrap();
-}
+use crate::support::{App, WIDE, app, harness, run, sent, settle};
 
 /// Every format id with the current color written in it.
 fn formats(app: &App) -> Vec<(String, String, String)> {

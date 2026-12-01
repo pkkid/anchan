@@ -720,6 +720,7 @@ mod tests {
             count: 0,
             active: false,
             auto: false,
+            colors: Vec::new(),
         }
     }
 

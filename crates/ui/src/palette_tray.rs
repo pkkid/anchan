@@ -8,7 +8,8 @@
 //! the active palette (`palette.color.add`), with a toast whose Undo runs `palette.undo`. A
 //! color dropped on the strip is added the same way.
 //!
-//! The read helpers here ([`list`], [`get`]) are shared with the palettes library.
+//! The read helpers here ([`list`], [`active`], [`get`], [`current_hex`]) and [`add_color`]
+//! are shared with the palettes library, the mini picker, the loupe and the ruler settings.
 
 use egui::{Align, Layout, Rect, RichText, ScrollArea, Stroke, Ui, UiBuilder, Vec2, pos2};
 use serde_json::{Value, json};
@@ -37,6 +38,8 @@ pub(crate) struct Summary {
     pub active: bool,
     /// The automatic "Picked today" palette.
     pub auto: bool,
+    /// Its colors' hex values.
+    pub colors: Vec<String>,
 }
 
 /// A color of a palette, from `palette.get`.
@@ -57,7 +60,7 @@ pub(crate) struct PaletteData {
 
 /// The palettes `palette.list` keeps for `query` (all of them without one), in order.
 pub(crate) fn list(cx: &mut Cx, query: Option<&str>) -> Vec<Summary> {
-    let params = match query.filter(|q| !q.trim().is_empty()) {
+    let params = match query.map(str::trim).filter(|q| !q.is_empty()) {
         Some(q) => json!({ "query": q }),
         None => json!({}),
     };
@@ -75,11 +78,26 @@ pub(crate) fn list(cx: &mut Cx, query: Option<&str>) -> Vec<Summary> {
                         count: p.get("count").and_then(Value::as_u64).unwrap_or(0) as usize,
                         active: p.get("active").and_then(Value::as_bool).unwrap_or(false),
                         auto: p.get("auto").is_some_and(|a| !a.is_null()),
+                        colors: p
+                            .get("colors")
+                            .and_then(Value::as_array)
+                            .map(|c| {
+                                c.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_owned)
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                     })
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The active palette, if there is one.
+pub(crate) fn active(cx: &mut Cx) -> Option<Summary> {
+    list(cx, None).into_iter().find(|p| p.active)
 }
 
 /// The palette named `name`, with its colors.

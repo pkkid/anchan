@@ -22,14 +22,13 @@ use egui::{
     Align, CornerRadius, Layout, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, UiBuilder,
     Vec2, ViewportCommand, WidgetInfo, WindowLevel,
 };
-use serde_json::{Value, json};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{
     Button, ButtonLayout, HeaderBar, Icon, Segmented, WindowButton, headerbar, menu as kit_menu,
     window,
 };
 
-use crate::dispatch::{Cx, Run, Ticket};
+use crate::dispatch::{Cx, Ticket};
 
 /// The window's size in points.
 pub const SIZE: Vec2 = Vec2::new(360.0, 556.0);
@@ -270,41 +269,4 @@ pub(crate) fn paint_palette(ui: &Ui, c: Pos2, color: egui::Color32) {
     painter.circle_stroke(c, 6.5, Stroke::new(1.5, color));
     painter.circle_filled(c + Vec2::new(2.5, 2.5), 1.8, color);
     painter.circle_filled(c + Vec2::new(-2.5, -2.0), 1.2, color);
-}
-
-/// Runs a command, and returns its result when it ran at once and succeeded.
-pub(crate) fn run(cx: &mut Cx, id: &str, params: Value) -> Option<Value> {
-    match cx.run(id, params) {
-        Run::Done(v) => Some(v),
-        _ => None,
-    }
-}
-
-/// Every palette as `palette.list` gives it, with `query` when not empty.
-pub(crate) fn palette_list(cx: &mut Cx, query: &str) -> Value {
-    let params = if query.trim().is_empty() {
-        json!({})
-    } else {
-        json!({ "query": query.trim() })
-    };
-    cx.query("palette.list", params).unwrap_or_default()
-}
-
-/// The name of the active palette in a `palette.list` result.
-pub(crate) fn active_name(list: &Value) -> Option<String> {
-    list.get("palettes")?
-        .as_array()?
-        .iter()
-        .find(|p| p.get("active").and_then(Value::as_bool) == Some(true))?
-        .get("name")?
-        .as_str()
-        .map(str::to_owned)
-}
-
-/// Whether `id` can run now, by its spec's `enabled` check.
-pub(crate) fn enabled(cx: &Cx, id: &str) -> bool {
-    cx.session()
-        .registry()
-        .get(id)
-        .is_some_and(|spec| (spec.enabled)(cx.session(), &json!({})).is_ok())
 }

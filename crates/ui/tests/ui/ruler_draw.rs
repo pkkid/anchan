@@ -9,14 +9,14 @@ use std::rc::Rc;
 
 use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportCommand};
 use serde_json::{Value, json};
-use shade_engine::{Session, Tool};
+use shade_engine::Session;
 use shade_ui::ruler::{self, BODY_LABEL, END_LABEL, START_LABEL, draw};
 use shade_ui::{Cx, Dispatcher, Run};
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
-use crate::support::{App, WIDE, app, harness, sent};
+use crate::support::{App, button, center, drag_by, frames, ruler_app, sent};
 
 /// The desktop color behind the snapshots, so a translucent ruler shows what is under it.
 const DESKTOP: Color32 = Color32::from_rgb(0x5b, 0x4a, 0x9e);
@@ -94,52 +94,6 @@ fn the_readout_follows_the_setting() {
 
 // --- Interactions, through the whole app in the harness ---
 
-fn ruler_app() -> (App, TestUi<'static>) {
-    let app = app(Scheme::Light, Tool::Ruler);
-    let ui = harness(&app, Scheme::Light, WIDE);
-    (app, ui)
-}
-
-fn center(ui: &TestUi<'_>, label: &str) -> Pos2 {
-    ui.get(label).unwrap().rect().center()
-}
-
-fn button(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-/// Steps one frame per event and returns every viewport command the frames sent.
-fn frames(ui: &mut TestUi<'_>, events: Vec<Event>) -> Vec<ViewportCommand> {
-    let mut commands = Vec::new();
-    for event in events {
-        ui.harness().input_mut().events.push(event);
-        ui.step();
-        for out in ui.harness().output().viewport_output.values() {
-            commands.extend(out.commands.iter().cloned());
-        }
-    }
-    commands
-}
-
-fn drag(ui: &mut TestUi<'_>, from: Pos2, by: Vec2) -> Vec<ViewportCommand> {
-    let to = from + by;
-    frames(
-        ui,
-        vec![
-            Event::PointerMoved(from),
-            button(from, PointerButton::Primary, true),
-            Event::PointerMoved(from + by * 0.5),
-            Event::PointerMoved(to),
-            button(to, PointerButton::Primary, false),
-        ],
-    )
-}
-
 fn orientation(app: &App) -> Option<String> {
     let value = app.borrow().session().settings().get("ruler.orientation");
     value.ok().and_then(|v| v.as_str().map(str::to_owned))
@@ -185,13 +139,13 @@ fn l_locks_the_ruler_against_moves_and_resizes() {
     assert!(sent(&app, "ruler.lock.set", Some(json!({}))));
     for label in [BODY_LABEL, START_LABEL, END_LABEL] {
         let at = center(&ui, label);
-        let commands = drag(&mut ui, at, Vec2::new(30.0, 0.0));
+        let commands = drag_by(&mut ui, at, Vec2::new(30.0, 0.0));
         assert!(!commands.iter().any(is_grab), "{label}: {commands:?}");
     }
     // L again unlocks.
     ui.press_key(Modifiers::NONE, Key::L).unwrap();
     let at = center(&ui, END_LABEL);
-    let commands = drag(&mut ui, at, Vec2::new(30.0, 0.0));
+    let commands = drag_by(&mut ui, at, Vec2::new(30.0, 0.0));
     assert!(commands.iter().any(is_grab), "{commands:?}");
 }
 

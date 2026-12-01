@@ -16,7 +16,7 @@ use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
-use crate::support::{App, WIDE, harness, pick_hex};
+use crate::support::{App, WIDE, harness, pick_hex, run};
 
 /// The snapshot window: a small "screen" at scale 1.
 const SCREEN: Vec2 = Vec2::new(960.0, 600.0);
@@ -87,13 +87,6 @@ fn fixture_app() -> (Fixture, App) {
         .with_platform(Platform::fixture(&fx));
     let app = ShadeApp::new(session, Tool::Pick).unwrap();
     (fx, Rc::new(RefCell::new(app)))
-}
-
-fn run(app: &App, id: &str, params: Value) -> Value {
-    match app.borrow_mut().run(id, params) {
-        Run::Done(v) => v,
-        other => panic!("{id}: {other:?}"),
-    }
 }
 
 fn hexes(colors: &Value) -> Vec<String> {

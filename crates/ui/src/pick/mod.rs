@@ -2,9 +2,8 @@
 //! the header, a rail switching the stage between the editor and the palettes library, and the
 //! Adjust and Formats inspector tabs (Mix stays hidden until product.md §7 question 3).
 //!
-//! Each slot calls one stub module, so the Pick stories fill their own file:
-//! [`stage`] (the editor stage), [`library`] (the palettes library), [`adjust`] and
-//! [`formats`] (the inspector tabs). Each exposes `pub fn show(ui: &mut Ui, cx: &mut Cx)`.
+//! Each slot has its own module, drawn with `show(ui, cx)`: [`stage`] (the editor stage),
+//! [`library`] (the palettes library), [`adjust`] and [`formats`] (the inspector tabs).
 
 pub mod adjust;
 pub mod formats;
@@ -17,6 +16,7 @@ use shade_engine::{Context, Tool};
 use shade_ui_kit::widgets::{Button, Icon};
 
 use crate::dispatch::Cx;
+use crate::palette_tray;
 use crate::screen::{RailItem, Screen};
 
 /// What the Pick stage shows.
@@ -54,15 +54,15 @@ impl Screen for PickScreen {
     /// The color's name, or its hex when it has none.
     fn title(&self, cx: &mut Cx) -> String {
         let state = cx.query("pick.get", json!({})).unwrap_or_default();
-        let text = |k: &str| state.get(k).and_then(|v| v.as_str()).map(str::to_owned);
-        text("name")
-            .or_else(|| text("hex"))
-            .unwrap_or_else(|| "Pick".into())
+        stage::text_of(&state, "name")
+            .or_else(|| stage::text_of(&state, "hex"))
+            .unwrap_or("Pick")
+            .to_owned()
     }
 
+    /// The color's hex.
     fn subtitle(&self, cx: &mut Cx) -> Option<String> {
-        let state = cx.query("pick.get", json!({})).ok()?;
-        state.get("hex").and_then(|v| v.as_str()).map(str::to_owned)
+        palette_tray::current_hex(cx)
     }
 
     fn header_start(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -70,8 +70,8 @@ impl Screen for PickScreen {
         if ui.add(Button::new(&t, "Pick color").accent()).clicked() {
             let _ = cx.run("pick.loupe.open", json!({}));
         }
-        let undo = history_enabled(cx, "pick.undo");
-        let redo = history_enabled(cx, "pick.redo");
+        let undo = cx.enabled("pick.undo");
+        let redo = cx.enabled("pick.redo");
         if ui
             .add_enabled(undo, Button::new(&t, "Undo").flat().shortcut("Ctrl+Z"))
             .clicked()
@@ -132,12 +132,4 @@ impl Screen for PickScreen {
             _ => adjust::show(ui, cx),
         }
     }
-}
-
-/// Whether `id` can run now, by its spec's `enabled` check.
-fn history_enabled(cx: &Cx, id: &str) -> bool {
-    cx.session()
-        .registry()
-        .get(id)
-        .is_some_and(|spec| (spec.enabled)(cx.session(), &json!({})).is_ok())
 }

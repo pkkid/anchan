@@ -4,35 +4,13 @@
 //! the window the release) starts a new move. Viewport commands and the focus are read from and
 //! written to the harness, so nothing reaches a compositor.
 
-use egui::{Event, Modifiers, PointerButton, Pos2, Vec2, ViewportCommand, ViewportId, pos2};
+use egui::{Event, PointerButton, Pos2, Vec2, ViewportCommand, ViewportId, pos2};
 use shade_engine::Tool;
 use shade_ui::ruler::BODY_LABEL;
 use shade_ui_kit::Scheme;
 use shade_ui_kit::testing::TestUi;
 
-use crate::support::{WIDE, app, harness};
-
-/// Steps one frame per event and returns every viewport command the frames sent.
-fn frames(ui: &mut TestUi<'_>, events: Vec<Event>) -> Vec<ViewportCommand> {
-    let mut commands = Vec::new();
-    for event in events {
-        ui.harness().input_mut().events.push(event);
-        ui.step();
-        for out in ui.harness().output().viewport_output.values() {
-            commands.extend(out.commands.iter().cloned());
-        }
-    }
-    commands
-}
-
-fn button(pos: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
+use crate::support::{WIDE, app, button, frames, harness};
 
 /// Sets whether the harness's window has the focus, as the compositor would.
 fn set_focused(ui: &mut TestUi<'_>, on: bool) {
@@ -58,7 +36,7 @@ fn press_and_drag(ui: &mut TestUi<'_>, at: Pos2) -> Vec<ViewportCommand> {
         ui,
         vec![
             Event::PointerMoved(at),
-            button(at, true),
+            button(at, PointerButton::Primary, true),
             Event::PointerMoved(at + Vec2::new(20.0, 5.0)),
             Event::PointerMoved(at + Vec2::new(40.0, 10.0)),
         ],
@@ -102,7 +80,11 @@ fn a_header_drag_released_before_the_focus_does_not_move_the_window() {
     let mut commands = press_and_drag(&mut ui, at);
     commands.extend(frames(
         &mut ui,
-        vec![button(at + Vec2::new(40.0, 10.0), false)],
+        vec![button(
+            at + Vec2::new(40.0, 10.0),
+            PointerButton::Primary,
+            false,
+        )],
     ));
     set_focused(&mut ui, true);
     commands.extend(frames(&mut ui, vec![Event::PointerMoved(at)]));

@@ -44,7 +44,7 @@ fn key_name(key: Key) -> &'static str {
 
 /// The context keys resolve in: `text_input` while a text field has focus, else `window`. A
 /// focused button or slider keeps the window's context.
-pub fn focus_context(ctx: &egui::Context, window: Context) -> Context {
+fn focus_context(ctx: &egui::Context, window: Context) -> Context {
     if ctx.text_edit_focused() {
         Context::TextInput
     } else {
@@ -70,14 +70,9 @@ fn event_accel(event: &Event) -> Option<String> {
     }
 }
 
-/// Runs the commands bound to this frame's key presses in `window`'s context (see the module
-/// docs) and returns their ids, in order.
-pub fn handle(
-    ctx: &egui::Context,
-    keymap: &Keymap,
-    window: Context,
-    cx: &mut Cx,
-) -> Vec<&'static str> {
+/// Runs the commands bound to this frame's key presses in `window`'s context, in order (see
+/// the module docs).
+pub fn handle(ctx: &egui::Context, keymap: &Keymap, window: Context, cx: &mut Cx) {
     let context = focus_context(ctx, window);
     let mut bound = Vec::new();
     ctx.input_mut(|input| {
@@ -89,10 +84,9 @@ pub fn handle(
             false
         });
     });
-    for (id, params) in &bound {
-        let _ = cx.run(id, params.clone());
+    for (id, params) in bound {
+        let _ = cx.run(id, params);
     }
-    bound.into_iter().map(|(id, _)| id).collect()
 }
 
 #[cfg(test)]

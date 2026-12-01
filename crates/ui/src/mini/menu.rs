@@ -10,11 +10,12 @@
 //!   (`palette.activate`, on a palette that is not active) and Remove (`palette.color.remove`).
 
 use egui::RichText;
-use serde_json::{Value, json};
+use serde_json::json;
 use shade_ui_kit::widgets::Menu;
 
 use super::{MiniState, Rename, SwatchTarget, set_on_top};
 use crate::dispatch::Cx;
+use crate::palette_tray;
 use crate::pick::formats;
 
 /// The context menu's labels.
@@ -112,26 +113,19 @@ pub fn swatch(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState, target: 
         state.tab = 1;
         state.search.clear();
     }
-    let list = super::palette_list(cx, "");
-    let others: Vec<String> = list
-        .get("palettes")
-        .and_then(Value::as_array)
-        .map(|all| {
-            all.iter()
-                .filter(|p| p.get("auto").is_none_or(Value::is_null))
-                .filter_map(|p| p.get("name").and_then(Value::as_str))
-                .filter(|n| !n.eq_ignore_ascii_case(&target.palette))
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
+    let palettes = palette_tray::list(cx, None);
+    let others: Vec<&str> = palettes
+        .iter()
+        .filter(|p| !p.auto && !p.name.eq_ignore_ascii_case(&target.palette))
+        .map(|p| p.name.as_str())
+        .collect();
     if !others.is_empty() {
         let to = m
             .submenu(MOVE_TO, |m| {
                 let mut to = None;
                 for name in &others {
                     if m.item(name, None).clicked() {
-                        to = Some(name.clone());
+                        to = Some(*name);
                     }
                 }
                 to
@@ -145,7 +139,9 @@ pub fn swatch(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState, target: 
             m.ui().close();
         }
     }
-    let active = super::active_name(&list).is_some_and(|a| a.eq_ignore_ascii_case(&target.palette));
+    let active = palettes
+        .iter()
+        .any(|p| p.active && p.name.eq_ignore_ascii_case(&target.palette));
     if !active {
         m.separator();
         if m.item(SET_ACTIVE, None).clicked() {

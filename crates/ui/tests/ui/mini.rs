@@ -16,7 +16,7 @@ use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::widgets::ButtonLayout;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
-use crate::support::{App, WIDE, harness, pick_hex, sent};
+use crate::support::{App, WIDE, harness, pick_hex, run, sent, settle};
 
 /// The palettes of the mockups.
 const PALETTES: &[(&str, &[&str])] = &[
@@ -76,21 +76,6 @@ fn mini_app() -> (Fixture, App) {
     );
     assert!(matches!(style, Run::Done(_)), "{style:?}");
     (fx, Rc::new(RefCell::new(app)))
-}
-
-fn run(app: &App, id: &str, params: Value) -> Value {
-    match app.borrow_mut().run(id, params) {
-        Run::Done(v) => v,
-        other => panic!("{id}: {other:?}"),
-    }
-}
-
-/// Runs frames until queued commands (they wait a frame) have run.
-fn settle(ui: &mut TestUi<'_>) {
-    for _ in 0..4 {
-        ui.step();
-    }
-    ui.run().unwrap();
 }
 
 fn palette(app: &App, name: &str) -> Vec<String> {

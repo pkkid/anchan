@@ -341,7 +341,7 @@ fn items(menu: &mut Menu<'_, '_>, cx: &mut Cx) {
     menu.separator();
 
     if menu.item(SETTINGS, None).clicked() {
-        settings::show(menu.ui(), cx);
+        settings::open(menu.ui().ctx());
     }
     if menu.item(CLOSE, Some("Esc")).clicked() {
         run(cx, "ruler.hide", json!({}));
@@ -425,7 +425,7 @@ fn background(menu: &mut Menu<'_, '_>, cx: &mut Cx, current: &str) {
         ui.close();
     }
     if custom {
-        settings::show(ui, cx);
+        settings::open(ui.ctx());
         ui.close();
     }
 }

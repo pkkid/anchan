@@ -17,16 +17,16 @@ use egui::{
     StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_core::Color;
 use shade_ui_kit::fonts;
 use shade_ui_kit::widgets::checker::color32;
 use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
 use shade_ui_kit::widgets::swatch::{RING_OUTSET, Swatch};
-use shade_ui_kit::widgets::{Button, Dropdown, Entry, Icon, Model, menu as kit_menu};
+use shade_ui_kit::widgets::{Button, Dropdown, Entry, Icon, menu as kit_menu};
 
-use super::{MiniState, SwatchTarget, enabled, menu, paint_eyedropper, paint_palette};
+use super::{MiniState, SwatchTarget, menu, paint_eyedropper, paint_palette};
 use crate::dispatch::Cx;
-use crate::pick::adjust::{ENTRY_NAME, MODEL_NAME, MODELS, WAS_NAME};
+use crate::palette_tray::{self, PaletteColor};
+use crate::pick::adjust::{ENTRY_NAME, MODEL_NAME, MODELS, WAS_NAME, send};
 use crate::pick::formats;
 use crate::pick::stage::{color_of, ink_on, text_of};
 
@@ -147,7 +147,7 @@ fn was(ui: &mut Ui, cx: &mut Cx, pick: &Value, swatch: Rect, pad: f32, ink: Colo
     let Some(previous) = pick.get("was").and_then(color_of) else {
         return;
     };
-    let on = enabled(cx, "pick.revert");
+    let on = cx.enabled("pick.revert");
     let size = Vec2::new(62.0, 24.0);
     let rect = Rect::from_min_size(swatch.max - Vec2::new(pad / 2.0, pad / 2.0) - size, size);
     let response = ui.interact(
@@ -309,56 +309,12 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, index: usize, state: &mut MiniState) {
     }
 }
 
-/// Sends one slider value. With `locked` (Shift held while dragging a channel), the track's
-/// position becomes the HSV value instead, so only the brightness changes.
-fn send(
-    cx: &mut Cx,
-    model: Model,
-    model_id: &str,
-    channel: SliderChannel,
-    value: f64,
-    locked: bool,
-    coalesce: Option<String>,
-) {
-    let mut params = match channel {
-        SliderChannel::Alpha => json!({ "value": value }),
-        SliderChannel::Channel(i) => {
-            let spec = channel.spec(model);
-            let short = model.channels().get(i).map_or("", |c| c.name);
-            match (locked, spec) {
-                (true, Some(spec)) if spec.max > spec.min => {
-                    let fraction = ((value - spec.min) / (spec.max - spec.min)).clamp(0.0, 1.0);
-                    json!({ "model": "hsv", "channel": "v", "value": fraction })
-                }
-                _ => json!({ "model": model_id, "channel": short, "value": value }),
-            }
-        }
-    };
-    if let (Some(key), Value::Object(map)) = (coalesce, &mut params) {
-        map.insert("coalesce".into(), json!(key));
-    }
-    let id = match channel {
-        SliderChannel::Alpha => "pick.alpha.set",
-        SliderChannel::Channel(_) => "pick.adjust",
-    };
-    let _ = cx.run(id, params);
-}
-
 /// The active palette: its dropdown and count, then its colors and "+".
 fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) {
     let t = cx.tokens;
-    let list = super::palette_list(cx, "");
-    let names: Vec<String> = list
-        .get("palettes")
-        .and_then(Value::as_array)
-        .map(|all| {
-            all.iter()
-                .filter_map(|p| p.get("name").and_then(Value::as_str))
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    let Some(active) = super::active_name(&list) else {
+    let palettes = palette_tray::list(cx, None);
+    let names: Vec<&str> = palettes.iter().map(|p| p.name.as_str()).collect();
+    let Some(active) = palettes.iter().find(|p| p.active).map(|p| p.name.clone()) else {
         ui.label(
             egui::RichText::new("No active palette. Make one on the Palettes tab.")
                 .size(t.type_scale.caption)
@@ -366,10 +322,9 @@ fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) 
         );
         return;
     };
-    let palette = cx
-        .query("palette.get", json!({ "name": active }))
+    let colors = palette_tray::get(cx, &active)
+        .map(|p| p.colors)
         .unwrap_or_default();
-    let colors = palette_colors(&palette);
 
     ui.allocate_ui_with_layout(
         Vec2::new(ui.available_width(), t.spacing.control),
@@ -377,10 +332,9 @@ fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) 
         |ui| {
             let (icon, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
             paint_palette(ui, icon.center(), t.colors.fg);
-            let labels: Vec<&str> = names.iter().map(String::as_str).collect();
             let mut chosen = names.iter().position(|n| *n == active).unwrap_or(0);
             if ui
-                .add(Dropdown::new(&t, PALETTE_NAME, &mut chosen, &labels))
+                .add(Dropdown::new(&t, PALETTE_NAME, &mut chosen, &names))
                 .changed()
                 && let Some(name) = names.get(chosen)
             {
@@ -402,12 +356,12 @@ fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) 
     let room = ((ui.available_width() - cell) / cell).floor().max(0.0) as usize;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        for (index, (color, hex, name)) in colors.iter().take(room).enumerate() {
+        for (index, PaletteColor { color, hex, name }) in colors.iter().take(room).enumerate() {
             let color = *color;
             let out = ui
                 .push_id(("shade-mini-strip", index), |ui| {
                     Swatch::new(&t, color)
-                        .name(name.as_deref())
+                        .name(Some(name))
                         .size(STRIP_SWATCH)
                         .selected(*hex == current)
                         .show(ui)
@@ -431,24 +385,4 @@ fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) 
             );
         }
     });
-}
-
-/// A palette's colors (`palette.get`) as color, hex and name.
-pub(crate) fn palette_colors(palette: &Value) -> Vec<(Color, String, Option<String>)> {
-    palette
-        .get("colors")
-        .and_then(Value::as_array)
-        .map(|all| {
-            all.iter()
-                .filter_map(|c| {
-                    let color = c.get("color")?;
-                    Some((
-                        color_of(color)?,
-                        text_of(color, "hex")?.to_string(),
-                        text_of(c, "name").map(str::to_owned),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
 }

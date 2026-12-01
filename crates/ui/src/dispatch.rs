@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use shade_core::ErrorCode;
 use shade_engine::{CmdError, Effect, Needs, Session};
 use shade_ui_kit::Tokens;
@@ -163,7 +163,7 @@ impl Dispatcher {
     /// drawing. Returns true while commands are still queued (keep repainting).
     pub fn pump(&mut self, session: &mut Session) -> bool {
         while let Some(id) = self.pending_undo.pop_front() {
-            let _ = self.run(session, &id, Value::Object(serde_json::Map::new()));
+            let _ = self.run(session, &id, json!({}));
         }
         if let Some(job) = self.queue.front_mut() {
             if !job.shown {
@@ -197,25 +197,29 @@ impl Dispatcher {
         Some(result)
     }
 
-    /// Shows a message as a toast.
-    pub fn toast(&mut self, message: impl Into<String>) {
+    /// A new toast id.
+    fn next_toast_id(&mut self) -> u64 {
         let id = self.next_toast;
         self.next_toast += 1;
+        id
+    }
+
+    /// Shows a message as a toast.
+    pub fn toast(&mut self, message: impl Into<String>) {
+        let id = self.next_toast_id();
         self.toasts.push(Toast::new(id, message));
     }
 
     /// Shows a confirmation as a toast led by `icon` ("Copied" with a check).
     pub fn toast_icon(&mut self, icon: Icon, message: impl Into<String>) {
-        let id = self.next_toast;
-        self.next_toast += 1;
+        let id = self.next_toast_id();
         self.toasts.push(Toast::new(id, message).with_icon(icon));
     }
 
     /// Shows a message as a toast with an Undo button that runs `undo` (with `{}`), for an
     /// action that changed data.
     pub fn toast_undo(&mut self, message: impl Into<String>, undo: &str) {
-        let id = self.next_toast;
-        self.next_toast += 1;
+        let id = self.next_toast_id();
         let message = message.into();
         self.undo_toasts
             .insert(id, (undo.to_string(), message.clone()));
@@ -349,9 +353,10 @@ impl<'a> Cx<'a> {
 
     /// Whether `id` can run now with no params, by its spec's `enabled` check.
     pub fn enabled(&self, id: &str) -> bool {
-        self.session.registry().get(id).is_some_and(|spec| {
-            (spec.enabled)(self.session, &Value::Object(Default::default())).is_ok()
-        })
+        self.session
+            .registry()
+            .get(id)
+            .is_some_and(|spec| (spec.enabled)(self.session, &json!({})).is_ok())
     }
 
     /// Shows a toast with an Undo button that runs `undo`; see [`Dispatcher::toast_undo`].

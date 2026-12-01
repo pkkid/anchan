@@ -3,75 +3,19 @@
 //! a double-click run their commands. Viewport commands are read from the harness output of
 //! each frame, so nothing reaches a real compositor.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, ResizeDirection, Vec2, ViewportCommand};
+use egui::{Event, Key, Modifiers, PointerButton, ResizeDirection, Vec2, ViewportCommand};
 use serde_json::json;
 use shade_engine::{Session, Tool};
 use shade_ui::ruler::{self, BODY_LABEL, END_LABEL, START_LABEL, menu, settings};
 use shade_ui::{Run, Window};
 use shade_ui_kit::Scheme;
-use shade_ui_kit::testing::TestUi;
 
-use crate::support::{App, WIDE, app, harness, sent};
-
-/// A ruler-only app (the main window closed) in the harness.
-fn ruler_app() -> (App, TestUi<'static>) {
-    let app = app(Scheme::Light, Tool::Ruler);
-    let ui = harness(&app, Scheme::Light, WIDE);
-    (app, ui)
-}
-
-/// The center of the part labelled `label`.
-fn center(ui: &TestUi<'_>, label: &str) -> Pos2 {
-    ui.get(label).unwrap().rect().center()
-}
-
-/// Steps one frame per event and returns every viewport command the frames sent.
-fn frames(ui: &mut TestUi<'_>, events: Vec<Event>) -> Vec<ViewportCommand> {
-    let mut commands = Vec::new();
-    for event in events {
-        ui.harness().input_mut().events.push(event);
-        ui.step();
-        for out in ui.harness().output().viewport_output.values() {
-            commands.extend(out.commands.iter().cloned());
-        }
-    }
-    commands
-}
-
-fn button(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-/// A primary press at `from`, a move past the drag threshold, and the release.
-fn drag(ui: &mut TestUi<'_>, from: Pos2, by: Vec2) -> Vec<ViewportCommand> {
-    let to = from + by;
-    frames(
-        ui,
-        vec![
-            Event::PointerMoved(from),
-            button(from, PointerButton::Primary, true),
-            Event::PointerMoved(from + by * 0.5),
-            Event::PointerMoved(to),
-            button(to, PointerButton::Primary, false),
-        ],
-    )
-}
+use crate::support::{
+    WIDE, app, button, center, drag_by, frames, harness, ruler_app, sent, toast_title,
+};
 
 fn has(commands: &[ViewportCommand], want: &ViewportCommand) -> bool {
     commands.iter().any(|c| c == want)
-}
-
-fn toast_title(app: &App) -> Option<String> {
-    app.borrow()
-        .dispatcher()
-        .toasts()
-        .current()
-        .map(|t| t.title.clone())
 }
 
 #[test]
@@ -120,7 +64,7 @@ fn a_fresh_session_opens_the_default_ruler_size() {
 fn a_primary_drag_on_the_body_moves_the_window() {
     let (_app, mut ui) = ruler_app();
     let at = center(&ui, BODY_LABEL);
-    let commands = drag(&mut ui, at, Vec2::new(40.0, 10.0));
+    let commands = drag_by(&mut ui, at, Vec2::new(40.0, 10.0));
     assert!(has(&commands, &ViewportCommand::StartDrag), "{commands:?}");
     assert!(
         !commands
@@ -139,7 +83,7 @@ fn a_locked_ruler_does_not_move() {
     assert!(matches!(lock, Run::Done(_)), "{lock:?}");
     ui.run().unwrap();
     let at = center(&ui, BODY_LABEL);
-    let commands = drag(&mut ui, at, Vec2::new(40.0, 0.0));
+    let commands = drag_by(&mut ui, at, Vec2::new(40.0, 0.0));
     assert!(!has(&commands, &ViewportCommand::StartDrag), "{commands:?}");
 }
 
@@ -147,13 +91,13 @@ fn a_locked_ruler_does_not_move() {
 fn a_drag_on_an_end_resizes_the_window() {
     let (_app, mut ui) = ruler_app();
     let at = center(&ui, END_LABEL);
-    let commands = drag(&mut ui, at, Vec2::new(30.0, 0.0));
+    let commands = drag_by(&mut ui, at, Vec2::new(30.0, 0.0));
     let east = ViewportCommand::BeginResize(ResizeDirection::East);
     assert!(has(&commands, &east), "{commands:?}");
     assert!(!has(&commands, &ViewportCommand::StartDrag), "{commands:?}");
 
     let at = center(&ui, START_LABEL);
-    let commands = drag(&mut ui, at, Vec2::new(-30.0, 0.0));
+    let commands = drag_by(&mut ui, at, Vec2::new(-30.0, 0.0));
     let west = ViewportCommand::BeginResize(ResizeDirection::West);
     assert!(has(&commands, &west), "{commands:?}");
 }
@@ -167,7 +111,7 @@ fn a_vertical_ruler_resizes_from_its_top_and_bottom() {
     assert!(matches!(set, Run::Done(_)), "{set:?}");
     ui.run().unwrap();
     let at = center(&ui, END_LABEL);
-    let commands = drag(&mut ui, at, Vec2::new(0.0, 30.0));
+    let commands = drag_by(&mut ui, at, Vec2::new(0.0, 30.0));
     let south = ViewportCommand::BeginResize(ResizeDirection::South);
     assert!(has(&commands, &south), "{commands:?}");
 }

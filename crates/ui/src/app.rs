@@ -48,6 +48,9 @@ use crate::{grab, keys, loupe, select};
 /// The main window's starting size in points.
 pub const MAIN_SIZE: [f32; 2] = [1280.0, 800.0];
 
+/// The desktop app id (Wayland) of every Shade window.
+pub const APP_ID: &str = "io.github.pkkid.Shade";
+
 /// A Shade window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Window {
@@ -280,10 +283,7 @@ impl ShadeApp {
         let Some(tool) = self.main else {
             return;
         };
-        let screen: &mut dyn Screen = match tool {
-            Tool::Snap => &mut self.snap,
-            _ => &mut self.pick,
-        };
+        let screen = screen_of(tool, &mut self.snap, &mut self.pick);
         let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
         if screen.close_requested(&mut cx) {
             self.main = None;
@@ -293,10 +293,6 @@ impl ShadeApp {
     /// Whether any window is open. A launch that opened none starts no UI.
     pub fn has_open_window(&self) -> bool {
         Window::ALL.into_iter().any(|w| self.is_open(w))
-    }
-
-    fn any_open(&self) -> bool {
-        self.has_open_window()
     }
 
     /// Closes `window` as its close button would: the main window asks its screen first.
@@ -396,7 +392,7 @@ impl ShadeApp {
         // stays while another window is open, and takes that one over.
         if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
             self.close_window(self.root);
-            if self.any_open() {
+            if self.has_open_window() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
         }
@@ -428,7 +424,7 @@ impl ShadeApp {
             ctx.request_repaint();
         }
 
-        if !self.quitting && !self.session.quit_requested() && !self.any_open() {
+        if !self.quitting && !self.session.quit_requested() && !self.has_open_window() {
             let _ = self.run("app.quit", json!({}));
         }
         if !self.quitting && self.session.quit_requested() {
@@ -458,8 +454,8 @@ impl ShadeApp {
         self.session.sync_ruler_blur(window, shape);
     }
 
-    /// The window that shows toasts and, outside the shell, the busy state: the main window
-    /// when open, else the first open one of the mini picker, the ruler and the loupe.
+    /// The window that shows toasts and, outside the shell, the busy state: the first open
+    /// window of [`Window::ALL`], so the main window whenever it is open.
     fn overlay_host(&self) -> Option<Window> {
         Window::ALL.into_iter().find(|w| self.is_open(*w))
     }
@@ -598,33 +594,31 @@ impl ShadeApp {
         let ctx = ui.ctx().clone();
         let host = self.overlay_host();
         let mut closed = false;
-        match window {
-            Window::Main => self.main_window(ui, &ctx, rect),
-            Window::Mini => {
-                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
-                keys::handle(&ctx, &self.keymap, Context::Pick, &mut cx);
-                let button = mini::show(ui, rect, &mut cx, &mut self.mini_state, &self.layout);
-                closed = button == Some(WindowButton::Close);
-            }
-            Window::Ruler => {
-                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
+        if window == Window::Main {
+            self.main_window(ui, &ctx, rect);
+        } else {
+            let area = self.capture_area(window, &ctx);
+            let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
+            let keys = match window {
                 // The open menu has the keys: Esc closes it, not the ruler.
-                if !ruler::menu::is_open(&ctx) {
-                    keys::handle(&ctx, &self.keymap, Context::Ruler, &mut cx);
+                Window::Ruler if ruler::menu::is_open(&ctx) => None,
+                Window::Ruler => Some(Context::Ruler),
+                Window::Loupe => Some(Context::Loupe),
+                Window::Select => Some(Context::Select),
+                Window::Main | Window::Mini => Some(Context::Pick),
+            };
+            if let Some(context) = keys {
+                keys::handle(&ctx, &self.keymap, context, &mut cx);
+            }
+            match window {
+                Window::Mini => {
+                    let button = mini::show(ui, rect, &mut cx, &mut self.mini_state, &self.layout);
+                    closed = button == Some(WindowButton::Close);
                 }
-                ruler::show(ui, rect, &mut cx);
-            }
-            Window::Loupe => {
-                let area = self.capture_area(window, &ctx);
-                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
-                keys::handle(&ctx, &self.keymap, Context::Loupe, &mut cx);
-                loupe::show(ui, rect, &mut cx, area);
-            }
-            Window::Select => {
-                let area = self.capture_area(window, &ctx);
-                let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
-                keys::handle(&ctx, &self.keymap, Context::Select, &mut cx);
-                select::show(ui, rect, &mut cx, area);
+                Window::Ruler => ruler::show(ui, rect, &mut cx),
+                Window::Loupe => loupe::show(ui, rect, &mut cx, area),
+                Window::Select => select::show(ui, rect, &mut cx, area),
+                Window::Main => {}
             }
         }
         if host == Some(window) {
@@ -633,14 +627,13 @@ impl ShadeApp {
         closed
     }
 
+    /// Draws the main window's shell and acts on what it reports: keys, the header grab, the
+    /// window buttons and a close the screen held back.
     fn main_window(&mut self, ui: &mut Ui, ctx: &egui::Context, rect: egui::Rect) {
         let Some(tool) = self.main else {
             return;
         };
-        let screen: &mut dyn Screen = match tool {
-            Tool::Snap => &mut self.snap,
-            _ => &mut self.pick,
-        };
+        let screen = screen_of(tool, &mut self.snap, &mut self.pick);
         let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
         keys::handle(ctx, &self.keymap, screen.context(), &mut cx);
         let out = shell::show(ui, rect, &mut cx, screen, &mut self.shell, &self.layout);
@@ -806,6 +799,18 @@ impl eframe::App for ShadeApp {
     }
 }
 
+/// The main window's screen for `tool`.
+fn screen_of<'a>(
+    tool: Tool,
+    snap: &'a mut SnapScreen,
+    pick: &'a mut PickScreen,
+) -> &'a mut dyn Screen {
+    match tool {
+        Tool::Snap => snap,
+        _ => pick,
+    }
+}
+
 /// Toasts over `ui`'s window, and a busy pill when `busy_pill` (the shell's header, which
 /// shows the busy state itself, is not in this window).
 fn overlays(dispatch: &mut Dispatcher, tokens: &Tokens, busy_pill: bool, ui: &mut Ui) {
@@ -838,9 +843,6 @@ fn overlays(dispatch: &mut Dispatcher, tokens: &Tokens, busy_pill: bool, ui: &mu
     }
     let _ = dispatch.show_toasts(tokens, ui);
 }
-
-/// The desktop app id (Wayland) of every Shade window.
-pub const APP_ID: &str = "io.github.pkkid.Shade";
 
 /// Runs Shade's UI over `session`, starting with `tool`'s window, until the last window
 /// closes.

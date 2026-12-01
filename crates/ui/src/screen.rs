@@ -89,11 +89,3 @@ pub trait Screen {
         crate::palette_tray::show(ui, cx, compact, self.tool());
     }
 }
-
-/// Draws a dim caption naming an empty slot. Stubs use it until their story fills them.
-pub fn placeholder(ui: &mut Ui, cx: &Cx, text: &str) {
-    let color = cx.tokens.colors.fg_dim;
-    ui.centered_and_justified(|ui| {
-        ui.label(egui::RichText::new(text).color(color));
-    });
-}

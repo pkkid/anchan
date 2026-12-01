@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2};
+use egui::{Color32, Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 use shade_engine::{Session, Tool, WindowRequest};
 use shade_ui::ruler::{self, BODY_LABEL, menu, settings};
@@ -16,19 +16,10 @@ use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
-use crate::support::{App, WIDE, app, harness, sent};
+use crate::support::{App, WIDE, app, button, harness, sent, toast_title};
 
 /// The desktop behind the snapshot, so the menu's shadow and corners show.
 const DESKTOP: Color32 = Color32::from_rgb(0x5b, 0x4a, 0x9e);
-
-fn button(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
 
 /// A ruler-only app in the harness with its menu opened by a right-click on the body.
 fn open_menu() -> (App, TestUi<'static>) {
@@ -68,14 +59,6 @@ fn open_submenu(ui: &mut TestUi<'_>, label: &str, want: &str) {
 
 fn setting(app: &App, key: &str) -> Value {
     app.borrow().session().settings().get(key).unwrap()
-}
-
-fn toast_title(app: &App) -> Option<String> {
-    app.borrow()
-        .dispatcher()
-        .toasts()
-        .current()
-        .map(|t| t.title.clone())
 }
 
 #[test]

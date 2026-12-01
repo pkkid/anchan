@@ -5,9 +5,9 @@
 //! - [`keys`]: key presses through the engine keymap.
 //! - [`grab`]: moving and resizing a window through the compositor.
 //! - [`screen`] and [`shell`]: the [`Screen`] trait and the shared shell that lays it out.
-//! - The slots: [`pick`] (screen, stage, adjust, formats, library), [`palette_tray`], [`mini`],
-//!   [`loupe`] and [`select`] (full-screen over a frozen desktop, sharing [`magnifier`] and
-//!   [`monitor`]), and the [`snap`] and [`ruler`] placeholders.
+//! - The tools: [`pick`] (screen, stage, adjust, formats, library), [`palette_tray`], [`mini`],
+//!   [`snap`], [`ruler`], and [`loupe`] and [`select`] (full-screen over a frozen desktop,
+//!   sharing [`magnifier`] and [`monitor`]).
 //!
 //! The UI is thin: nothing here touches the platform, files or color math. It reads the
 //! session and runs commands.

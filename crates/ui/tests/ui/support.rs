@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::Vec2;
+use egui::{Event, Modifiers, PointerButton, Pos2, Vec2, ViewportCommand};
 use serde_json::{Value, json};
 use shade_engine::{Session, Tool};
 use shade_ui::{Run, ShadeApp};
@@ -58,4 +58,79 @@ pub fn pick_hex(app: &App) -> String {
         Run::Done(v) => v["hex"].as_str().unwrap_or_default().to_string(),
         other => panic!("pick.get: {other:?}"),
     }
+}
+
+/// Runs `id` the way the UI does and returns its result; the test fails if it did not succeed.
+pub fn run(app: &App, id: &str, params: Value) -> Value {
+    match app.borrow_mut().run(id, params) {
+        Run::Done(v) => v,
+        other => panic!("{id}: {other:?}"),
+    }
+}
+
+/// Steps a few frames, then until the UI settles.
+pub fn settle(ui: &mut TestUi<'_>) {
+    for _ in 0..4 {
+        ui.step();
+    }
+    ui.run().unwrap();
+}
+
+/// A ruler-only app (the main window closed) in the harness.
+pub fn ruler_app() -> (App, TestUi<'static>) {
+    let app = app(Scheme::Light, Tool::Ruler);
+    let ui = harness(&app, Scheme::Light, WIDE);
+    (app, ui)
+}
+
+/// The center of the widget labelled `label`.
+pub fn center(ui: &TestUi<'_>, label: &str) -> Pos2 {
+    ui.get(label).unwrap().rect().center()
+}
+
+/// A press or release of `button` at `pos`, with no modifiers.
+pub fn button(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// Steps one frame per event and returns every viewport command the frames sent.
+pub fn frames(ui: &mut TestUi<'_>, events: Vec<Event>) -> Vec<ViewportCommand> {
+    let mut commands = Vec::new();
+    for event in events {
+        ui.harness().input_mut().events.push(event);
+        ui.step();
+        for out in ui.harness().output().viewport_output.values() {
+            commands.extend(out.commands.iter().cloned());
+        }
+    }
+    commands
+}
+
+/// A primary drag from `from` by `by`, one frame per event; returns the viewport commands sent.
+pub fn drag_by(ui: &mut TestUi<'_>, from: Pos2, by: Vec2) -> Vec<ViewportCommand> {
+    let to = from + by;
+    frames(
+        ui,
+        vec![
+            Event::PointerMoved(from),
+            button(from, PointerButton::Primary, true),
+            Event::PointerMoved(from + by * 0.5),
+            Event::PointerMoved(to),
+            button(to, PointerButton::Primary, false),
+        ],
+    )
+}
+
+/// The title of the toast on screen, if any.
+pub fn toast_title(app: &App) -> Option<String> {
+    app.borrow()
+        .dispatcher()
+        .toasts()
+        .current()
+        .map(|t| t.title.clone())
 }

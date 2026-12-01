@@ -26,7 +26,7 @@ use egui::{
     Align, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers, Pos2, Rect, Role, Sense,
     Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use shade_core::{Color, PixelRect};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::checker::{color32, ink, paper};
@@ -35,6 +35,7 @@ use shade_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 use crate::dispatch::Cx;
 use crate::magnifier::{self, Lens, RING};
 use crate::monitor::Mapping;
+use crate::palette_tray;
 
 /// Diameter of the magnifier in points.
 pub const DIAMETER: f32 = 210.0;
@@ -81,22 +82,15 @@ impl Default for State {
     }
 }
 
-/// What one frame needs from the open loupe, copied out so commands can run after.
-struct Frozen {
-    picks: Vec<Color>,
-}
-
 /// Draws the loupe over `rect` and handles its input. `area` is the frozen desktop's pixels
 /// of the monitor the window is on ([`crate::monitor::area`]); while it is `None` (the
 /// compositor has not placed the window yet) nothing is drawn.
 pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     let ctx = ui.ctx().clone();
     let id = Id::unique("shade-loupe");
-    let frozen = match cx.session().loupe() {
-        Some(l) => Frozen {
-            picks: l.picks().to_vec(),
-        },
-        None => return,
+    // Copied out, so commands can run after.
+    let Some(picks) = cx.session().loupe().map(|l| l.picks().to_vec()) else {
+        return;
     };
     let Some(area) = area.filter(|a| a.width > 0 && a.height > 0) else {
         // Look again soon: the compositor places the window in a frame or two.
@@ -119,7 +113,7 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     let response = ui.interact(rect, id.with("surface"), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, LABEL));
 
-    let action = handle_input(&ctx, &response, &view, &mut state, &frozen);
+    let action = handle_input(&ctx, &response, &view, &mut state, !picks.is_empty());
     ctx.data_mut(|d| d.insert_temp(id, state.clone()));
     // Picks block on the desktop, so they run a frame later (`Dispatcher::pump`); a second
     // press before then is dropped rather than picking twice.
@@ -151,10 +145,10 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     ctx.set_cursor_icon(CursorIcon::None);
 
     value_pill(ui, &t, rect, &placement, color, (px, py));
-    hint_bar(ui, &t, rect, !frozen.picks.is_empty());
-    if !frozen.picks.is_empty() {
-        let palette = active_palette(cx);
-        multi_bar(ui, &t, rect, palette.as_deref(), &frozen.picks);
+    hint_bar(ui, &t, rect, !picks.is_empty());
+    if !picks.is_empty() {
+        let palette = palette_tray::active(cx).map(|p| p.name);
+        multi_bar(ui, &t, rect, palette.as_deref(), &picks);
     }
 }
 
@@ -178,12 +172,13 @@ fn run(cx: &mut Cx, action: Action) {
 }
 
 /// Moves the target from the pointer, arrows and zoom keys, and returns the pick to run.
+/// `multi`: a multi-pick is under way, so Enter finishes it.
 fn handle_input(
     ctx: &egui::Context,
     response: &egui::Response,
     view: &Mapping,
     state: &mut State,
-    frozen: &Frozen,
+    multi: bool,
 ) -> Option<Action> {
     let mut target = view.clamp(state.target.unwrap_or_else(|| view.center()));
 
@@ -260,7 +255,7 @@ fn handle_input(
 
     let (x, y) = view.pixel(target);
     // Enter first: on a focused surface egui also reports Enter as a click.
-    if enter && !frozen.picks.is_empty() {
+    if enter && multi {
         Some(Action::Finish)
     } else if enter {
         Some(Action::Commit { x, y, add: false })
@@ -404,18 +399,6 @@ fn hint_bar(ui: &mut Ui, t: &Tokens, screen: Rect, multi: bool) {
             .layout(Layout::bottom_up(Align::Center)),
     );
     HintBar::new(t, &hints).show(&mut child);
-}
-
-/// The name of the active palette, for the multi-pick bar.
-fn active_palette(cx: &mut Cx) -> Option<String> {
-    let list = cx.query("palette.list", json!({})).ok()?;
-    list.get("palettes")?
-        .as_array()?
-        .iter()
-        .find(|p| p.get("active").and_then(Value::as_bool) == Some(true))
-        .and_then(|p| p.get("name"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
 }
 
 /// The top bar of a multi-pick: where the colors go, the colors so far, and how to save.

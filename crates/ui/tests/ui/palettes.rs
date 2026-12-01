@@ -16,7 +16,7 @@ use shade_ui::kit::testing::TestUi;
 use shade_ui::{Run, ShadeApp};
 use shade_ui_kit::{Scheme, assert_snapshot};
 
-use crate::support::{App, NARROW, WIDE, app, harness, pick_hex, sent};
+use crate::support::{App, NARROW, WIDE, app, harness, pick_hex, run, sent};
 
 /// The mockup's "Shade Brand" palette.
 const BRAND: &[(&str, &str)] = &[
@@ -57,14 +57,6 @@ const PICKS: &[[u8; 3]] = &[
     [0x1C, 0x71, 0xD8],
     [0xFF, 0xBE, 0x6F],
 ];
-
-/// Runs a command on the app and returns its result.
-fn run(app: &App, id: &str, params: Value) -> Value {
-    match app.borrow_mut().run(id, params) {
-        Run::Done(v) => v,
-        other => panic!("{id}: {other:?}"),
-    }
-}
 
 /// The hexes of a palette, in order.
 fn colors(app: &App, name: &str) -> Vec<String> {

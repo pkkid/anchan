@@ -105,11 +105,7 @@ fn was(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
     let Some(color) = color_of(was) else {
         return;
     };
-    let enabled = cx
-        .session()
-        .registry()
-        .get("pick.revert")
-        .is_some_and(|spec| (spec.enabled)(cx.session(), &json!({})).is_ok());
+    let enabled = cx.enabled("pick.revert");
     let name = text_of(was, "name")
         .or_else(|| text_of(was, "hex"))
         .unwrap_or_default()
@@ -259,16 +255,17 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, tab: usize, state: &mut AdjustState) {
                     let coalesce = state
                         .dragging
                         .then(|| format!("pick-adjust-{}", state.drags));
-                    let _ = send(cx, model, model_id, channel, value, locked, coalesce);
+                    send(cx, model, model_id, channel, value, locked, coalesce);
                 }
             }
         }
     }
 }
 
-/// Sends one slider value. With `locked` (Shift held while dragging a channel), the track's
-/// position becomes the HSV value instead, so only the brightness changes.
-fn send(
+/// Sends one slider value (the mini picker's sliders too). With `locked` (Shift held while
+/// dragging a channel), the track's position becomes the HSV value instead, so only the
+/// brightness changes.
+pub(crate) fn send(
     cx: &mut Cx,
     model: Model,
     model_id: &str,
@@ -276,7 +273,7 @@ fn send(
     value: f64,
     locked: bool,
     coalesce: Option<String>,
-) -> crate::dispatch::Run {
+) {
     let mut params = match channel {
         SliderChannel::Alpha => json!({ "value": value }),
         SliderChannel::Channel(i) => {
@@ -298,5 +295,5 @@ fn send(
         SliderChannel::Alpha => "pick.alpha.set",
         SliderChannel::Channel(_) => "pick.adjust",
     };
-    cx.run(id, params)
+    let _ = cx.run(id, params);
 }

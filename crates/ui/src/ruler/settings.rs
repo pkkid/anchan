@@ -150,11 +150,6 @@ fn set_state(ctx: &egui::Context, state: State) {
     ctx.data_mut(|d| d.insert_temp(state_id(), state));
 }
 
-/// Opens the settings dialog for the ruler window `ui` is in (or raises it when open).
-pub fn show(ui: &mut Ui, _cx: &mut Cx) {
-    open(ui.ctx());
-}
-
 /// Opens the dialog: the ruler draws it from the next [`window`] call.
 pub fn open(ctx: &egui::Context) {
     // A fresh state: one left from an earlier dialog must not look like a hidden ruler.
@@ -313,8 +308,7 @@ impl Palette {
                 }
             }
         }
-        let active = palette_tray::list(cx, None).into_iter().find(|p| p.active);
-        if let Some(data) = active.and_then(|p| palette_tray::get(cx, &p.name)) {
+        if let Some(data) = palette_tray::active(cx).and_then(|p| palette_tray::get(cx, &p.name)) {
             for c in data.colors {
                 let [r, g, b, _] = c.color.to_rgba8();
                 add(Color::from_rgba8(r, g, b, 255), c.name);

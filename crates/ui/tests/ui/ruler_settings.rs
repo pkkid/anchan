@@ -17,30 +17,13 @@ use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
-use crate::support::{App, app, harness};
+use crate::support::{App, app, button, frames, harness, run};
 
 /// A harness tall enough for the whole dialog, so no row is scrolled out of reach.
 const TALL: egui::Vec2 = egui::Vec2::new(1100.0, 1000.0);
 
 /// The desktop behind the snapshot, so the dialog's shadow and corners show.
 const DESKTOP: Color32 = Color32::from_rgb(0x5b, 0x4a, 0x9e);
-
-fn button(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-/// Steps one frame per event.
-fn frames(ui: &mut TestUi<'_>, events: Vec<Event>) {
-    for event in events {
-        ui.harness().input_mut().events.push(event);
-        ui.step();
-    }
-}
 
 /// A ruler-only app in the harness with the dialog opened by a double-click on the ruler.
 fn open_dialog() -> (App, TestUi<'static>) {
@@ -62,11 +45,6 @@ fn open_dialog() -> (App, TestUi<'static>) {
 
 fn value(ui: &TestUi<'_>, label: &str) -> Option<String> {
     ui.get(label).ok().and_then(|n| n.value())
-}
-
-fn run(app: &App, id: &str, params: Value) {
-    let done = app.borrow_mut().run(id, params);
-    assert!(matches!(done, Run::Done(_)), "{id}: {done:?}");
 }
 
 /// The session and dispatcher a dialog-only harness draws.

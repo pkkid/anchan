@@ -12,7 +12,7 @@
 //! `ruler.length` (one `coalesce` key per drag), and while it runs the app never asks for a
 //! size ([`size_sync`]). While `ruler.lock` is on (L) both are refused. A middle-click runs
 //! `ruler.rotate` (as R does), right-click opens [`menu`] at the pointer, double-click
-//! [`settings::show`]. [`draw`] paints the ticks, numbers and cursor readout, and [`blur`] has
+//! [`settings::open`]. [`draw`] paints the ticks, numbers and cursor readout, and [`blur`] has
 //! the ruler's shape for the background blur and the note its switch shows.
 //!
 //! The ruler owns its window's size: the app opens the window at the settings' size and
@@ -150,11 +150,6 @@ impl Grab {
             (Grab::End, false) => ResizeDirection::South,
         };
         grab::Kind::Resize(dir)
-    }
-
-    /// The viewport command for this grab on a ruler that is `horizontal`.
-    pub fn command(self, horizontal: bool) -> ViewportCommand {
-        self.kind(horizontal).command()
     }
 }
 
@@ -379,7 +374,7 @@ pub fn show_in(ui: &mut Ui, rect: Rect, cx: &mut Cx, managed: bool) {
         let _ = cx.run("ruler.rotate", json!({}));
     }
     if any(|r| r.double_clicked()) {
-        settings::show(ui, cx);
+        settings::open(ui.ctx());
     }
     for response in parts {
         menu::open_on(response, rect.min);
@@ -445,23 +440,24 @@ mod tests {
 
     #[test]
     fn grabs_map_to_compositor_commands() {
-        assert_eq!(Grab::Move.command(true), ViewportCommand::StartDrag);
-        assert_eq!(
-            Grab::Start.command(true),
-            ViewportCommand::BeginResize(ResizeDirection::West)
-        );
-        assert_eq!(
-            Grab::End.command(true),
-            ViewportCommand::BeginResize(ResizeDirection::East)
-        );
-        assert_eq!(
-            Grab::Start.command(false),
-            ViewportCommand::BeginResize(ResizeDirection::North)
-        );
-        assert_eq!(
-            Grab::End.command(false),
-            ViewportCommand::BeginResize(ResizeDirection::South)
-        );
+        use ResizeDirection::{East, North, South, West};
+        for horizontal in [true, false] {
+            assert_eq!(
+                Grab::Move.kind(horizontal).command(),
+                ViewportCommand::StartDrag
+            );
+        }
+        for (grab, horizontal, dir) in [
+            (Grab::Start, true, West),
+            (Grab::End, true, East),
+            (Grab::Start, false, North),
+            (Grab::End, false, South),
+        ] {
+            assert_eq!(
+                grab.kind(horizontal).command(),
+                ViewportCommand::BeginResize(dir)
+            );
+        }
     }
 
     #[test]

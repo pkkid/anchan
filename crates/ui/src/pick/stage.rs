@@ -18,6 +18,7 @@ use shade_ui_kit::widgets::checker::{color32, paint_checker};
 use shade_ui_kit::widgets::{Button, Icon, Model, ModelColor, Segmented, on_fill};
 
 use crate::dispatch::Cx;
+use crate::palette_tray;
 
 /// Height of the hero swatch.
 pub const HERO_HEIGHT: f32 = 220.0;
@@ -176,12 +177,12 @@ fn hero(ui: &mut Ui, cx: &mut Cx, state: &Value) {
             .max_rect(chips)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    let palette = active_palette(cx);
+    let palette = palette_tray::active(cx);
     let in_palette = palette
         .as_ref()
-        .is_some_and(|(_, colors)| colors.iter().any(|c| c.eq_ignore_ascii_case(&hex)));
-    if let (Some((palette, _)), true) = (&palette, in_palette) {
-        chip(&mut row, cx, ink, &format!("In {palette}"));
+        .is_some_and(|p| p.colors.iter().any(|c| c.eq_ignore_ascii_case(&hex)));
+    if let (Some(palette), true) = (&palette, in_palette) {
+        chip(&mut row, cx, ink, &format!("In {}", palette.name));
     }
     let contrast = cx.query("pick.contrast", json!({ "fg": "#FFFFFF", "bg": hex }));
     if let Some(ratio) = contrast
@@ -202,27 +203,6 @@ fn hero(ui: &mut Ui, cx: &mut Cx, state: &Value) {
             }
         });
     }
-}
-
-/// The active palette's name and its colors' hex values.
-fn active_palette(cx: &mut Cx) -> Option<(String, Vec<String>)> {
-    let list = cx.query("palette.list", json!({})).ok()?;
-    let palettes = list.get("palettes")?.as_array()?;
-    let active = palettes
-        .iter()
-        .find(|p| p.get("active").and_then(Value::as_bool) == Some(true))?;
-    let name = text_of(active, "name")?.to_string();
-    let colors = active
-        .get("colors")
-        .and_then(Value::as_array)
-        .map(|c| {
-            c.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    Some((name, colors))
 }
 
 /// A translucent label chip on the hero.

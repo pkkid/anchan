@@ -20,9 +20,9 @@ use shade_ui_kit::fonts;
 use shade_ui_kit::widgets::swatch::{RING_OUTSET, Swatch};
 use shade_ui_kit::widgets::{Button, Entry, Icon, menu as kit_menu};
 
-use super::adjust::palette_colors;
-use super::{MiniState, Rename, SwatchTarget, menu, paint_search, run};
+use super::{MiniState, Rename, SwatchTarget, menu, paint_search};
 use crate::dispatch::{Cx, Run};
+use crate::palette_tray::{self, PaletteColor, Summary};
 use crate::pick::stage::text_of;
 
 /// The accessible name of the search entry.
@@ -43,50 +43,13 @@ const STRIP_CELL: Vec2 = Vec2::new(18.0, 12.0);
 /// The palette formats Import reads.
 const IMPORT_PATTERNS: &[&str] = &["*.gpl", "*.ase", "*.json", "*.hex", "*.txt"];
 
-/// One palette as `palette.list` gives it.
-struct PaletteRow {
-    name: String,
-    active: bool,
-    count: usize,
-    colors: Vec<String>,
-}
-
 /// Draws the Palettes tab.
 pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
     let t = cx.tokens;
     search_row(ui, cx, state);
     ui.add_space(t.spacing.panel);
 
-    let list = super::palette_list(cx, &state.search);
-    let mut palettes: Vec<PaletteRow> = list
-        .get("palettes")
-        .and_then(Value::as_array)
-        .map(|all| {
-            all.iter()
-                .filter_map(|p| {
-                    Some(PaletteRow {
-                        name: text_of(p, "name")?.to_string(),
-                        active: p.get("active").and_then(Value::as_bool).unwrap_or(false),
-                        count: p
-                            .get("count")
-                            .and_then(Value::as_u64)
-                            .and_then(|n| usize::try_from(n).ok())
-                            .unwrap_or(0),
-                        colors: p
-                            .get("colors")
-                            .and_then(Value::as_array)
-                            .map(|c| {
-                                c.iter()
-                                    .filter_map(Value::as_str)
-                                    .map(str::to_owned)
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut palettes = palette_tray::list(cx, Some(&state.search));
     // The active palette first, the rest in library order.
     palettes.sort_by_key(|p| !p.active);
 
@@ -116,7 +79,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
             }
         });
     // The search may hide the active palette; Export still exports it.
-    let active = super::active_name(&super::palette_list(cx, ""));
+    let active = palette_tray::active(cx).map(|p| p.name);
     footer_row(ui, cx, state, active.as_deref());
 }
 
@@ -148,17 +111,10 @@ fn search_row(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
 
 /// Creates "Palette N" with the first free N.
 fn new_palette(cx: &mut Cx) {
-    let list = super::palette_list(cx, "");
-    let taken: Vec<String> = list
-        .get("palettes")
-        .and_then(Value::as_array)
-        .map(|all| {
-            all.iter()
-                .filter_map(|p| text_of(p, "name"))
-                .map(str::to_lowercase)
-                .collect()
-        })
-        .unwrap_or_default();
+    let taken: Vec<String> = palette_tray::list(cx, None)
+        .into_iter()
+        .map(|p| p.name.to_lowercase())
+        .collect();
     let name = (1..)
         .map(|n| format!("Palette {n}"))
         .find(|n| !taken.contains(&n.to_lowercase()))
@@ -167,7 +123,7 @@ fn new_palette(cx: &mut Cx) {
 }
 
 /// One palette's card.
-fn card(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, p: &PaletteRow) {
+fn card(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, p: &Summary) {
     let t = cx.tokens;
     let toggled = state
         .toggled
@@ -348,15 +304,10 @@ fn strip(ui: &Ui, cx: &Cx, at: Pos2, colors: &[String], width: f32) {
 /// An expanded palette's colors and its add cell.
 fn grid(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, name: &str) {
     let t = cx.tokens;
-    let palette = cx
-        .query("palette.get", json!({ "name": name }))
+    let colors = palette_tray::get(cx, name)
+        .map(|p| p.colors)
         .unwrap_or_default();
-    let colors = palette_colors(&palette);
-    let current = cx
-        .query("pick.get", json!({}))
-        .ok()
-        .and_then(|v| text_of(&v, "hex").map(str::to_owned))
-        .unwrap_or_default();
+    let current = palette_tray::current_hex(cx).unwrap_or_default();
     let cell = GRID_SWATCH + 2.0 * RING_OUTSET;
     let columns = ((ui.available_width() / cell).floor() as usize).max(1);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -369,11 +320,16 @@ fn grid(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, name: &str) {
                 if index >= total {
                     break;
                 }
-                if let Some((color, hex, cname)) = colors.get(index) {
+                if let Some(PaletteColor {
+                    color,
+                    hex,
+                    name: cname,
+                }) = colors.get(index)
+                {
                     let out = ui
                         .push_id(("shade-mini-grid", name, index), |ui| {
                             Swatch::new(&t, *color)
-                                .name(cname.as_deref())
+                                .name(Some(cname))
                                 .size(GRID_SWATCH)
                                 .selected(*hex == current)
                                 .show(ui)
@@ -534,7 +490,7 @@ pub(crate) fn collect_files(cx: &mut Cx, state: &mut MiniState) {
 
 fn import(cx: &mut Cx, chosen: &Value) {
     if let Some(path) = text_of(chosen, "path")
-        && let Some(done) = run(cx, "palette.import", json!({ "path": path }))
+        && let Some(done) = cx.run("palette.import", json!({ "path": path })).ok()
     {
         let name = text_of(&done, "name").unwrap_or("palette").to_string();
         cx.toast(format!("Imported {name}"));
@@ -544,7 +500,7 @@ fn import(cx: &mut Cx, chosen: &Value) {
 fn export(cx: &mut Cx, chosen: &Value, name: &str) {
     if let Some(path) = text_of(chosen, "path") {
         let params = json!({ "name": name, "path": path, "confirm": true });
-        if run(cx, "palette.export", params).is_some() {
+        if cx.run("palette.export", params).ok().is_some() {
             cx.toast(format!("Exported {name}"));
         }
     }
