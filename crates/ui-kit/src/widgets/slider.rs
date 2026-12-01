@@ -8,17 +8,17 @@
 //! value is a single `Value`. Shift while dragging sets `locked` (the hue lock), and a
 //! double-click on the knob is `Reset` (back to the "Was" color).
 
-use egui::epaint::RectShape;
 use egui::{
-    Align2, AsIdSalt, Color32, ColorImage, CornerRadius, Event, EventFilter, FontId, Id, IdSalt,
-    Key, Modifiers, Pos2, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, TextStyle,
-    TextureOptions, Ui, Vec2, WidgetInfo,
+    Align2, AsIdSalt, Color32, ColorImage, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers,
+    Pos2, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, TextStyle, TextureOptions, Ui, Vec2,
+    WidgetInfo,
 };
 use shade_color::{Channel, Model, ModelColor};
 use shade_core::Color;
 
+use super::checker::{cached_texture, color32, paint_checker, paint_textured, paper};
+use super::lock_arrows;
 use crate::tokens::Tokens;
-use crate::widgets::checker::{cached_texture, color32, paint_checker, paper};
 
 /// Track height in points.
 pub const TRACK_HEIGHT: f32 = 14.0;
@@ -310,7 +310,9 @@ impl<'t> ColorSlider<'t> {
                     Sense::click_and_drag() | Sense::focusable_noninteractive(),
                 );
                 let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-                track(ui, id, &self, &spec, value, rect, &response, &mut events);
+                events.extend(pointer_events(ui, id, &spec, value, rect, &response));
+                events.extend(key_events(ui, &spec, value, &response));
+                paint_track(ui, id, &self, &spec, value, rect, response.has_focus());
 
                 // Entry.
                 entry(ui, id, &spec, value, &mut events);
@@ -351,18 +353,17 @@ fn x_of(spec: &ChannelSpec, rect: Rect, value: f64) -> f32 {
     left + span * f as f32
 }
 
-#[allow(clippy::too_many_arguments)]
-fn track(
-    ui: &mut Ui,
+/// What the pointer did on the track: a click jumps, a drag reports start, values and end,
+/// and a double-click on the knob resets.
+fn pointer_events(
+    ui: &Ui,
     id: Id,
-    slider: &ColorSlider<'_>,
     spec: &ChannelSpec,
     value: f64,
     rect: Rect,
     response: &Response,
-    events: &mut Vec<SliderEvent>,
-) {
-    let t = slider.tokens;
+) -> Vec<SliderEvent> {
+    let mut events = Vec::new();
     let knob_center = Pos2::new(x_of(spec, rect, value), rect.center().y);
     let knob = Rect::from_center_size(knob_center, Vec2::splat(KNOB_SIZE));
     let press = ui.input(|i| i.pointer.press_origin());
@@ -371,46 +372,39 @@ fn track(
     let on_knob = press
         .or_else(|| response.interact_pointer_pos())
         .is_some_and(|p| knob.contains(p));
-    let shift = ui.input(|i| i.modifiers.shift);
+    let locked = ui.input(|i| i.modifiers.shift);
     let offset_key = id.with("grab");
+    let offset = || ui.data(|d| d.get_temp::<f32>(offset_key)).unwrap_or(0.0);
 
-    // Pointer.
     if response.double_clicked() && on_knob {
         events.push(SliderEvent::Reset);
     } else if response.clicked()
         && !on_knob
         && let Some(p) = response.interact_pointer_pos()
     {
-        events.push(SliderEvent::Value {
-            value: value_at(spec, rect, p.x),
-            locked: shift,
-        });
+        let value = value_at(spec, rect, p.x);
+        events.push(SliderEvent::Value { value, locked });
     }
     if response.drag_started() {
-        let offset = if on_knob {
+        let grab = if on_knob {
             press.map_or(0.0, |p| knob_center.x - p.x)
         } else {
             0.0
         };
-        ui.data_mut(|d| d.insert_temp(offset_key, offset));
+        ui.data_mut(|d| d.insert_temp(offset_key, grab));
         events.push(SliderEvent::DragStart);
     }
     if response.dragged()
         && let Some(p) = response.interact_pointer_pos()
     {
-        let offset: f32 = ui.data(|d| d.get_temp(offset_key)).unwrap_or(0.0);
-        let v = value_at(spec, rect, p.x + offset);
+        let v = value_at(spec, rect, p.x + offset());
         if response.drag_started() || v != value {
-            events.push(SliderEvent::Value {
-                value: v,
-                locked: shift,
-            });
+            events.push(SliderEvent::Value { value: v, locked });
         }
     }
     if response.drag_stopped() {
         // The release can arrive with a pointer move in the same frame, after which
         // `dragged()` is already false; report where a button came up before the end.
-        let offset: f32 = ui.data(|d| d.get_temp(offset_key)).unwrap_or(0.0);
         let release = ui.input(|i| {
             i.events.iter().rev().find_map(|e| match e {
                 Event::PointerButton {
@@ -424,69 +418,72 @@ fn track(
         if !response.dragged()
             && let Some(p) = release
         {
-            let v = value_at(spec, rect, p.x + offset);
+            let v = value_at(spec, rect, p.x + offset());
             if v != value {
-                events.push(SliderEvent::Value {
-                    value: v,
-                    locked: shift,
-                });
+                events.push(SliderEvent::Value { value: v, locked });
             }
         }
         ui.data_mut(|d| d.remove::<f32>(offset_key));
         events.push(SliderEvent::DragEnd);
     }
+    events
+}
 
-    // Keyboard.
-    if response.has_focus() {
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                response.id,
-                EventFilter {
-                    horizontal_arrows: true,
-                    vertical_arrows: true,
-                    ..Default::default()
-                },
-            );
-        });
-        let keys: Vec<(Key, Modifiers)> = ui.input(|i| {
-            i.events
-                .iter()
-                .filter_map(|e| match e {
-                    Event::Key {
-                        key,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } => Some((*key, *modifiers)),
-                    _ => None,
-                })
-                .collect()
-        });
-        let mut v = value;
-        let mut moved = false;
-        for (key, mods) in keys {
-            let step = spec.display.step() * if mods.shift { 10.0 } else { 1.0 };
-            let next = match key {
-                Key::ArrowRight | Key::ArrowUp => v + step,
-                Key::ArrowLeft | Key::ArrowDown => v - step,
-                Key::PageUp => v + step * 10.0,
-                Key::PageDown => v - step * 10.0,
-                Key::Home => spec.min,
-                Key::End => spec.max,
-                _ => continue,
-            };
-            v = fit(spec, next);
-            moved = true;
-        }
-        if moved {
-            events.push(SliderEvent::Value {
-                value: v,
-                locked: false,
-            });
-        }
+/// The keys pressed this frame while the track has focus, as one `Value`: arrows step by the
+/// smallest shown unit (ten with Shift), Page Up and Page Down by ten steps, and Home and End
+/// jump to the ends.
+fn key_events(ui: &Ui, spec: &ChannelSpec, value: f64, response: &Response) -> Option<SliderEvent> {
+    if !response.has_focus() {
+        return None;
     }
+    lock_arrows(ui, response.id, true);
+    let keys: Vec<(Key, Modifiers)> = ui.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers)),
+                _ => None,
+            })
+            .collect()
+    });
+    let mut v = value;
+    let mut moved = false;
+    for (key, mods) in keys {
+        let step = spec.display.step() * if mods.shift { 10.0 } else { 1.0 };
+        let next = match key {
+            Key::ArrowRight | Key::ArrowUp => v + step,
+            Key::ArrowLeft | Key::ArrowDown => v - step,
+            Key::PageUp => v + step * 10.0,
+            Key::PageDown => v - step * 10.0,
+            Key::Home => spec.min,
+            Key::End => spec.max,
+            _ => continue,
+        };
+        v = fit(spec, next);
+        moved = true;
+    }
+    moved.then_some(SliderEvent::Value {
+        value: v,
+        locked: false,
+    })
+}
 
-    // Paint.
+/// Paints the track (the gradient, over the checkerboard for alpha) and the knob.
+fn paint_track(
+    ui: &Ui,
+    id: Id,
+    slider: &ColorSlider<'_>,
+    spec: &ChannelSpec,
+    value: f64,
+    rect: Rect,
+    focused: bool,
+) {
+    let t = slider.tokens;
     let painter = ui.painter();
     let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), TRACK_HEIGHT));
     let radius = CornerRadius::same((TRACK_HEIGHT / 2.0) as u8);
@@ -507,7 +504,7 @@ fn track(
         Pos2::new(0.5 / n - r * du, 0.0),
         Pos2::new((n - 0.5) / n + r * du, 1.0),
     );
-    painter.add(RectShape::filled(track, radius, Color32::WHITE).with_texture(texture.id(), uv));
+    paint_textured(painter, track, radius, &texture, uv);
     painter.rect_stroke(
         track,
         radius,
@@ -515,24 +512,26 @@ fn track(
         StrokeKind::Inside,
     );
 
-    // Knob.
-    let ring = if response.has_focus() {
+    // The knob: the current color, opaque, in a paper ring (the accent while focused).
+    let center = Pos2::new(x_of(spec, rect, value), rect.center().y);
+    let knob = Rect::from_center_size(center, Vec2::splat(KNOB_SIZE));
+    let ring = if focused {
         t.colors.accent_fg
     } else {
         paper(t)
     };
-    let shadow = t
-        .shadows
-        .small
-        .as_shape(knob, CornerRadius::same(KNOB_SIZE as u8 / 2));
-    painter.add(shadow);
-    painter.circle_filled(knob_center, KNOB_SIZE / 2.0, paper(t));
+    painter.add(
+        t.shadows
+            .small
+            .as_shape(knob, CornerRadius::same(KNOB_SIZE as u8 / 2)),
+    );
+    painter.circle_filled(center, KNOB_SIZE / 2.0, paper(t));
     painter.circle_filled(
-        knob_center,
+        center,
         KNOB_SIZE / 2.0 - 3.0,
         color32(slider.color.with_alpha(1.0).unwrap_or(slider.color).color()),
     );
-    painter.circle_stroke(knob_center, KNOB_SIZE / 2.0 - 1.0, Stroke::new(2.0, ring));
+    painter.circle_stroke(center, KNOB_SIZE / 2.0 - 1.0, Stroke::new(2.0, ring));
 }
 
 /// A value brought into range: hue wraps, everything else clamps.

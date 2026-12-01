@@ -8,7 +8,7 @@ use egui::{
     Ui, Vec2, Widget, WidgetInfo,
 };
 
-use super::{enabled_color, flat_overlay, focus_ring};
+use super::{enabled_color, flat_overlay, focus_ring, lock_arrows};
 use crate::{Tokens, fonts};
 
 /// Segmented control metrics from the tokens.
@@ -31,6 +31,7 @@ impl SegmentedMetrics {
     }
 }
 
+/// The metrics every segmented control uses.
 pub fn metrics(tokens: &Tokens) -> SegmentedMetrics {
     SegmentedMetrics {
         height: tokens.spacing.control,
@@ -52,6 +53,7 @@ pub struct Segmented<'a> {
 }
 
 impl<'a> Segmented<'a> {
+    /// A control over `labels`. `id_salt` tells two controls in one `Ui` apart.
     pub fn new(
         tokens: &'a Tokens,
         id_salt: impl egui::AsIdSalt,
@@ -130,15 +132,7 @@ impl Widget for Segmented<'_> {
             .iter()
             .position(|id| ui.memory(|mem| mem.has_focus(*id)));
         if let Some(index) = focused {
-            ui.memory_mut(|mem| {
-                mem.set_focus_lock_filter(
-                    ids[index],
-                    egui::EventFilter {
-                        horizontal_arrows: true,
-                        ..Default::default()
-                    },
-                );
-            });
+            lock_arrows(ui, ids[index], false);
             let last = ids.len() - 1;
             let target = ui.input_mut(|i| {
                 if i.consume_key(Modifiers::NONE, Key::ArrowRight) {

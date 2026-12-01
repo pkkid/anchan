@@ -47,17 +47,18 @@ pub fn paint_checker(painter: &Painter, id: Id, rect: Rect, radius: CornerRadius
         .collect();
     let image = ColorImage::new([cols, rows], pixels);
     let texture = cached_texture(painter.ctx(), id, image, TextureOptions::NEAREST);
-    paint_textured(painter, rect, radius, &texture);
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    paint_textured(painter, rect, radius, &texture, uv);
 }
 
-/// Paints `texture` stretched over `rect` with `radius` corners.
-pub fn paint_textured(
+/// Paints the `uv` part of `texture` stretched over `rect` with `radius` corners.
+pub(crate) fn paint_textured(
     painter: &Painter,
     rect: Rect,
     radius: CornerRadius,
     texture: &TextureHandle,
+    uv: Rect,
 ) {
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     painter.add(RectShape::filled(rect, radius, Color32::WHITE).with_texture(texture.id(), uv));
 }
 
@@ -69,17 +70,14 @@ pub fn cached_texture(
     options: TextureOptions,
 ) -> TextureHandle {
     let key = id.with("shade-texture");
-    let cached: Option<(ColorImage, TextureHandle)> = ctx.data(|d| d.get_temp(key));
-    if let Some((old, handle)) = cached {
-        if old == image {
-            return handle;
+    let handle = match ctx.data(|d| d.get_temp::<(ColorImage, TextureHandle)>(key)) {
+        Some((old, handle)) if old == image => return handle,
+        Some((_, mut handle)) => {
+            handle.set(image.clone(), options);
+            handle
         }
-        let mut handle = handle;
-        handle.set(image.clone(), options);
-        ctx.data_mut(|d| d.insert_temp(key, (image, handle.clone())));
-        return handle;
-    }
-    let handle = ctx.load_texture(format!("shade-{key:?}"), image.clone(), options);
+        None => ctx.load_texture(format!("shade-{key:?}"), image.clone(), options),
+    };
     ctx.data_mut(|d| d.insert_temp(key, (image, handle.clone())));
     handle
 }

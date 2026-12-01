@@ -17,7 +17,7 @@ use egui::{Context, FontFamily};
 
 pub use shade_render::fonts::{ADWAITA_MONO, ADWAITA_SANS};
 
-/// Font data names, as egui knows them.
+/// Font data names, as egui knows them: regular, medium and bold Adwaita Sans, and Adwaita Mono.
 pub const SANS: &str = "Adwaita Sans";
 pub const SANS_MEDIUM: &str = "Adwaita Sans Medium";
 pub const SANS_BOLD: &str = "Adwaita Sans Bold";
@@ -39,6 +39,7 @@ pub fn bold() -> FontFamily {
     FontFamily::Name(SANS_BOLD.into())
 }
 
+/// Adwaita Sans at `weight` on its `wght` axis.
 fn sans(weight: f32) -> FontData {
     let mut data = FontData::from_static(ADWAITA_SANS);
     data.tweak = FontTweak {
@@ -49,8 +50,8 @@ fn sans(weight: f32) -> FontData {
 }
 
 /// The font set: Adwaita Sans for `Proportional`, Adwaita Mono for `Monospace`, the
-/// [`medium`] and [`bold`] families, and the [`ICONS`] family on its own. Each family falls back to the other faces for glyphs it
-/// lacks.
+/// [`medium`] and [`bold`] families, and the [`ICONS`] family on its own. Each text family
+/// falls back to Adwaita Sans and Mono for glyphs it lacks.
 pub fn definitions() -> FontDefinitions {
     let mut defs = FontDefinitions::empty();
     for (name, data) in [

@@ -5,11 +5,12 @@
 //! Clicking outside does nothing.
 
 use egui::{
-    Align, Area, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Order, Role,
-    Stroke, Ui, Vec2, WidgetInfo,
+    Align, Align2, Area, Context, Id, Key, Layout, Margin, Modal, ModalResponse, Modifiers, Order,
+    Role, Ui, UiKind, Vec2, WidgetInfo,
 };
 
 use super::button::{Button, ButtonKind};
+use super::floating_frame;
 use crate::Tokens;
 use crate::tokens::title_large_style;
 
@@ -32,6 +33,7 @@ pub struct DialogMetrics {
     pub padding: f32,
 }
 
+/// The metrics every alert dialog uses.
 pub fn metrics(tokens: &Tokens) -> DialogMetrics {
     let g = tokens.spacing.grid;
     DialogMetrics {
@@ -48,6 +50,22 @@ struct Choice {
     appearance: Appearance,
 }
 
+/// The centered foreground area a modal dialog shows in.
+pub(crate) fn modal_area(id: Id) -> Area {
+    Area::new(id)
+        .order(Order::Foreground)
+        .kind(UiKind::Modal)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+}
+
+/// Whether Esc was pressed for the top modal `modal` (with no popover of its own open), which
+/// takes the key.
+pub(crate) fn escaped<R>(ctx: &Context, modal: &ModalResponse<R>) -> bool {
+    modal.is_top_modal
+        && !modal.any_popup_open
+        && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+}
+
 /// An alert dialog. Build it, then call [`AlertDialog::show`] every frame while it is open; it
 /// returns the id of the chosen response once, and the caller closes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +79,7 @@ pub struct AlertDialog {
 }
 
 impl AlertDialog {
+    /// A dialog asking `heading`. `id_source` must be unique among open dialogs.
     pub fn new(
         id_source: impl std::hash::Hash + std::fmt::Debug,
         heading: impl Into<String>,
@@ -75,6 +94,7 @@ impl AlertDialog {
         }
     }
 
+    /// Dim text under the heading.
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = Some(body.into());
         self
@@ -134,26 +154,17 @@ impl AlertDialog {
             .or_else(|| self.close_id())
     }
 
-    /// The egui id of the button for response `id`, for focus checks.
-    pub fn button_id(&self, id: &str) -> Id {
+    /// The egui id the button for response `id` is pushed under.
+    fn button_id(&self, id: &str) -> Id {
         self.id.with(("response", id))
     }
 
     /// Shows the dialog. Returns the chosen response id on the frame it is chosen.
-    pub fn show(&self, tokens: &Tokens, ctx: &egui::Context) -> Option<String> {
+    pub fn show(&self, tokens: &Tokens, ctx: &Context) -> Option<String> {
         let m = metrics(tokens);
         let c = &tokens.colors;
         let g = tokens.spacing.grid;
-        let frame = Frame::new()
-            .fill(c.popover_bg)
-            .corner_radius(CornerRadius::same(m.radius))
-            .shadow(tokens.shadows.large)
-            .stroke(Stroke::NONE)
-            .inner_margin(Margin::same(m.padding as i8));
-        let area = Area::new(self.id)
-            .order(Order::Foreground)
-            .kind(egui::UiKind::Modal)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO);
+        let frame = floating_frame(tokens, m.radius).inner_margin(Margin::same(m.padding as i8));
         let default = self.default_id().map(str::to_string);
         // The dialog opens on the first pass it is shown after a pass it was not, however the
         // caller closed it.
@@ -165,7 +176,7 @@ impl AlertDialog {
 
         let mut chosen = None;
         let modal = Modal::new(self.id)
-            .area(area)
+            .area(modal_area(self.id))
             .frame(frame)
             .backdrop_color(c.shadow)
             .show(ctx, |ui: &mut Ui| {
@@ -204,11 +215,8 @@ impl AlertDialog {
                                     )
                                 })
                                 .inner;
-                            if default.as_deref() == Some(choice.id.as_str()) {
-                                ctx.data_mut(|d| d.insert_temp(button_id, r.id));
-                                if first_frame {
-                                    r.request_focus();
-                                }
+                            if first_frame && default.as_deref() == Some(choice.id.as_str()) {
+                                r.request_focus();
                             }
                             if r.clicked() {
                                 chosen = Some(choice.id.clone());
@@ -217,21 +225,12 @@ impl AlertDialog {
                     });
                 });
             });
-        if chosen.is_none() && modal.is_top_modal && !modal.any_popup_open {
-            let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-            if esc {
-                chosen = self.close_id().map(str::to_string);
-            }
+        if chosen.is_none() && escaped(ctx, &modal) {
+            chosen = self.close_id().map(str::to_string);
         }
         if chosen.is_some() {
             ctx.data_mut(|d| d.remove::<u64>(shown_key));
         }
         chosen
-    }
-
-    /// The egui id of the default response's button, once the dialog has been shown.
-    pub fn default_button(&self, ctx: &egui::Context) -> Option<Id> {
-        let id = self.default_id()?;
-        ctx.data(|d| d.get_temp::<Id>(self.button_id(id)))
     }
 }

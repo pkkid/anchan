@@ -92,6 +92,7 @@ impl<'a> Swatch<'a> {
         self
     }
 
+    /// Draws the selected ring.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -147,6 +148,7 @@ impl<'a> Swatch<'a> {
     }
 }
 
+/// The corner radius of a swatch `size` points wide.
 fn corner(t: &Tokens, shape: SwatchShape, size: f32) -> CornerRadius {
     let r = match shape {
         SwatchShape::Rounded => t.radii.swatch(size),
@@ -192,6 +194,7 @@ pub struct SwatchDrop {
 pub struct SwatchSetOutput {
     /// The swatch clicked this frame.
     pub clicked: Option<usize>,
+    /// A color dropped on the set this frame.
     pub dropped: Option<SwatchDrop>,
 }
 
@@ -208,6 +211,7 @@ pub struct SwatchGrid<'a> {
     columns: usize,
 }
 
+/// What a strip and a grid share: the items and how each swatch looks.
 #[derive(Debug, Clone)]
 struct Set<'a> {
     tokens: &'a Tokens,
@@ -281,6 +285,7 @@ impl<'a> Set<'a> {
     }
 }
 
+/// The builder methods a strip and a grid share, writing through to their [`Set`].
 macro_rules! set_builders {
     () => {
         /// The selected swatch, drawn with the selected ring.
@@ -309,6 +314,7 @@ macro_rules! set_builders {
 }
 
 impl<'a> SwatchStrip<'a> {
+    /// A strip of `items`, 30 pt rounded swatches by default.
     pub fn new(tokens: &'a Tokens, items: &'a [SwatchItem<'a>]) -> Self {
         SwatchStrip {
             set: Set::new(tokens, items, "shade-swatch-strip"),
@@ -317,12 +323,14 @@ impl<'a> SwatchStrip<'a> {
 
     set_builders!();
 
+    /// Lays the swatches out in one row and reports a click or a drop.
     pub fn show(&self, ui: &mut Ui) -> SwatchSetOutput {
         self.set.show(ui, self.set.items.len())
     }
 }
 
 impl<'a> SwatchGrid<'a> {
+    /// A grid of `items` in rows of `columns`, 30 pt rounded swatches by default.
     pub fn new(tokens: &'a Tokens, items: &'a [SwatchItem<'a>], columns: usize) -> Self {
         SwatchGrid {
             set: Set::new(tokens, items, "shade-swatch-grid"),
@@ -332,6 +340,7 @@ impl<'a> SwatchGrid<'a> {
 
     set_builders!();
 
+    /// Lays the swatches out in rows and reports a click or a drop.
     pub fn show(&self, ui: &mut Ui) -> SwatchSetOutput {
         self.set.show(ui, self.columns)
     }

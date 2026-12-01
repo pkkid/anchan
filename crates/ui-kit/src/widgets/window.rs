@@ -67,21 +67,17 @@ pub fn edge_at(rect: Rect, pos: Pos2) -> Option<ResizeDirection> {
     if !rect.contains(pos) {
         return None;
     }
-    let near = |d: f32, reach: f32| d < reach;
     let (left, right) = (pos.x - rect.min.x, rect.max.x - pos.x);
     let (top, bottom) = (pos.y - rect.min.y, rect.max.y - pos.y);
-    if [left, right, top, bottom]
-        .into_iter()
-        .all(|d| !near(d, RESIZE_BAND))
-    {
+    if left.min(right).min(top).min(bottom) >= RESIZE_BAND {
         return None;
     }
-    let west = near(left, RESIZE_CORNER) && left <= right;
-    let east = near(right, RESIZE_CORNER) && right < left;
-    let north = near(top, RESIZE_CORNER) && top <= bottom;
-    let south = near(bottom, RESIZE_CORNER) && bottom < top;
+    let west = left < RESIZE_CORNER && left <= right;
+    let east = right < RESIZE_CORNER && right < left;
+    let north = top < RESIZE_CORNER && top <= bottom;
+    let south = bottom < RESIZE_CORNER && bottom < top;
     // A corner needs the pointer in the band of one of its edges and near the other.
-    let corner = |a: f32, b: f32| near(a, RESIZE_BAND) || near(b, RESIZE_BAND);
+    let corner = |a: f32, b: f32| a.min(b) < RESIZE_BAND;
     Some(match (north, south, west, east) {
         (true, _, true, _) if corner(top, left) => ResizeDirection::NorthWest,
         (true, _, _, true) if corner(top, right) => ResizeDirection::NorthEast,
@@ -118,8 +114,9 @@ pub fn cursor(dir: ResizeDirection) -> CursorIcon {
 
 /// The invisible resize band around the window over `rect`. Each edge is its own small area
 /// on the tooltip layer, so the band stays above overlays such as a sidebar or a popover that
-/// reaches the edge, while everything inside the band keeps its own input. Shows the resize cursor over the band and returns
-/// the direction of a press on it; nothing while the window is maximized or full screen.
+/// reaches the edge, while everything inside the band keeps its own input. Shows the resize
+/// cursor over the band and returns the direction of a press on it; nothing while the window
+/// is maximized or full screen.
 pub fn resize_edges(ui: &mut Ui, rect: Rect) -> Option<ResizeDirection> {
     if !is_rounded(ui.ctx()) {
         return None;

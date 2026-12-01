@@ -7,11 +7,17 @@ use egui::{
     Shape, Stroke, StrokeKind, TextStyle, Ui, Vec2, Widget, WidgetInfo,
 };
 
-use super::{enabled_color, flat_overlay, focus_ring, on_fill};
+use super::checker::mix;
+use super::{enabled_color, flat_overlay, focus_ring, on_fill, raised_fill};
 use crate::Tokens;
 
 /// Icons are drawn in a 16 px box.
 pub const ICON_SIZE: f32 = 16.0;
+
+/// The 16 px icon box centered on `center`.
+pub(crate) fn icon_box(center: Pos2) -> Rect {
+    Rect::from_center_size(center, Vec2::splat(ICON_SIZE))
+}
 
 /// The symbolic icons. The window and menu chrome (`Close` to `Plus`) is drawn as strokes; the
 /// tool, layer and OSD icons and `Copy` come from the bundled Material Symbols Rounded subset
@@ -170,7 +176,7 @@ impl Icon {
             );
             return;
         }
-        let r = Rect::from_center_size(rect.center(), Vec2::splat(ICON_SIZE));
+        let r = icon_box(rect.center());
         let p = |x: f32, y: f32| r.min + Vec2::new(x, y) * (r.width() / ICON_SIZE);
         let stroke = Stroke::new(1.5, color);
         let line = |points: Vec<Pos2>| painter.add(Shape::line(points, stroke));
@@ -232,6 +238,7 @@ pub enum ButtonKind {
 pub struct ButtonMetrics {
     /// Height, and the width of an icon-only button.
     pub height: f32,
+    /// Corner radius.
     pub radius: u8,
     /// Space left and right of the content.
     pub padding_x: f32,
@@ -300,23 +307,28 @@ impl<'t> Button<'t> {
         self
     }
 
+    /// How the button is filled.
     pub fn kind(mut self, kind: ButtonKind) -> Self {
         self.kind = kind;
         self
     }
 
+    /// [`ButtonKind::Flat`].
     pub fn flat(self) -> Self {
         self.kind(ButtonKind::Flat)
     }
 
+    /// [`ButtonKind::Raised`].
     pub fn raised(self) -> Self {
         self.kind(ButtonKind::Raised)
     }
 
+    /// [`ButtonKind::Accent`].
     pub fn accent(self) -> Self {
         self.kind(ButtonKind::Accent)
     }
 
+    /// [`ButtonKind::Destructive`].
     pub fn destructive(self) -> Self {
         self.kind(ButtonKind::Destructive)
     }
@@ -365,13 +377,7 @@ impl<'t> Button<'t> {
                 Some(c.fg.gamma_multiply(if pressed { 0.30 } else { 0.15 }))
             }
             ButtonKind::Flat => flat_overlay(self.tokens, response),
-            ButtonKind::Raised => Some(c.fg.gamma_multiply(if pressed {
-                0.30
-            } else if response.hovered() {
-                0.15
-            } else {
-                0.10
-            })),
+            ButtonKind::Raised => Some(raised_fill(self.tokens, response)),
             ButtonKind::Accent | ButtonKind::Destructive => {
                 let base = if self.kind == ButtonKind::Accent {
                     c.accent_bg
@@ -391,15 +397,10 @@ impl<'t> Button<'t> {
     }
 }
 
-/// `over` laid on `base` at `amount` (0 to 1), ignoring `over`'s own alpha.
+/// `over` laid on `base` at `amount` (0 to 1), keeping `base`'s alpha and ignoring `over`'s.
 fn blend(base: Color32, over: Color32, amount: f32) -> Color32 {
-    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * amount).round() as u8;
-    Color32::from_rgba_unmultiplied(
-        mix(base.r(), over.r()),
-        mix(base.g(), over.g()),
-        mix(base.b(), over.b()),
-        base.a(),
-    )
+    let [r, g, b, _] = mix(base, over, amount).to_array();
+    Color32::from_rgba_unmultiplied(r, g, b, base.a())
 }
 
 impl Widget for Button<'_> {

@@ -3,7 +3,7 @@
 
 use egui::{CornerRadius, Pos2, Response, Role, Sense, Ui, Vec2, Widget, WidgetInfo};
 
-use super::{enabled_color, focus_ring, on_fill};
+use super::{enabled_color, focus_ring, paint_knob};
 use crate::Tokens;
 
 /// Switch metrics (libadwaita's 46 × 26 track and 20 px knob).
@@ -11,9 +11,11 @@ use crate::Tokens;
 pub struct SwitchMetrics {
     pub width: f32,
     pub height: f32,
+    /// Diameter of the knob.
     pub knob: f32,
 }
 
+/// The metrics every switch uses.
 pub fn metrics(tokens: &Tokens) -> SwitchMetrics {
     let g = tokens.spacing.grid;
     SwitchMetrics {
@@ -32,6 +34,7 @@ pub struct Switch<'a> {
 }
 
 impl<'a> Switch<'a> {
+    /// A switch flipping `on` when clicked.
     pub fn new(tokens: &'a Tokens, on: &'a mut bool, name: impl Into<String>) -> Switch<'a> {
         Switch {
             tokens,
@@ -74,14 +77,7 @@ impl Widget for Switch<'_> {
                 rect.min.x + inset + m.knob / 2.0
             };
             let center = Pos2::new(x, rect.center().y);
-            let knob = egui::Rect::from_center_size(center, Vec2::splat(m.knob));
-            let knob_radius = CornerRadius::same((m.knob / 2.0) as u8);
-            painter.add(self.tokens.shadows.small.as_shape(knob, knob_radius));
-            painter.circle_filled(
-                center,
-                m.knob / 2.0,
-                enabled_color(on_fill(self.tokens), enabled),
-            );
+            paint_knob(painter, self.tokens, center, m.knob, enabled);
             focus_ring(painter, self.tokens, &response, rect, radius);
         }
         response

@@ -23,9 +23,9 @@ use crate::widgets::checker::{color32, ink, paper};
 /// Height of value pills and hint bars.
 pub const PILL_HEIGHT: f32 = 28.0;
 /// Corner radius of the OSD pill.
-pub const OSD_RADIUS: u8 = 14;
+const OSD_RADIUS: u8 = 14;
 /// Side of an OSD button.
-pub const OSD_BUTTON: f32 = 32.0;
+const OSD_BUTTON: f32 = 32.0;
 /// Inner padding of the OSD pill.
 const OSD_PAD: f32 = 4.0;
 /// Height, and smallest width, of a hint bar key cap.
@@ -43,8 +43,11 @@ fn capsule_dim(t: &Tokens) -> Color32 {
     paper(t).gamma_multiply(0.6)
 }
 
-fn mono(t: &Tokens) -> FontId {
-    FontId::monospace(t.type_scale.body)
+/// Paints the capsule of a value pill or hint bar over `rect`: the large shadow and the fill.
+fn paint_capsule(painter: &egui::Painter, t: &Tokens, rect: Rect) {
+    let radius = CornerRadius::same((PILL_HEIGHT / 2.0) as u8);
+    painter.add(t.shadows.large.as_shape(rect, radius));
+    painter.rect_filled(rect, radius, capsule_fill(t));
 }
 
 /// A readout capsule. See the module docs.
@@ -56,6 +59,7 @@ pub struct ValuePill<'a> {
 }
 
 impl<'a> ValuePill<'a> {
+    /// A pill reading `text` in the monospace face.
     pub fn new(tokens: &'a Tokens, text: impl Into<String>) -> Self {
         ValuePill {
             tokens,
@@ -70,12 +74,15 @@ impl<'a> ValuePill<'a> {
         self
     }
 
+    /// Allocates and paints the pill. It names itself by its text.
     pub fn show(self, ui: &mut Ui) -> Response {
         let t = self.tokens;
         let pad = 3.0 * t.spacing.grid;
-        let galley = ui
-            .painter()
-            .layout_no_wrap(self.text.clone(), mono(t), paper(t));
+        let galley = ui.painter().layout_no_wrap(
+            self.text.clone(),
+            FontId::monospace(t.type_scale.body),
+            paper(t),
+        );
         let dot = if self.color.is_some() {
             DOT + 2.0 * t.spacing.grid
         } else {
@@ -86,9 +93,7 @@ impl<'a> ValuePill<'a> {
         let text = self.text;
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
         let painter = ui.painter();
-        let radius = CornerRadius::same((PILL_HEIGHT / 2.0) as u8);
-        painter.add(t.shadows.large.as_shape(rect, radius));
-        painter.rect_filled(rect, radius, capsule_fill(t));
+        paint_capsule(painter, t, rect);
         let mut x = rect.left() + pad;
         if let Some(c) = self.color {
             let center = Pos2::new(x + DOT / 2.0, rect.center().y);
@@ -116,6 +121,7 @@ pub struct HintBar<'a> {
     hints: &'a [Hint<'a>],
 }
 
+/// One laid-out part of a hint bar, left to right.
 enum Piece {
     Key(Arc<Galley>),
     Verb(Arc<Galley>),
@@ -123,10 +129,12 @@ enum Piece {
 }
 
 impl<'a> HintBar<'a> {
+    /// A bar listing `hints` left to right.
     pub fn new(tokens: &'a Tokens, hints: &'a [Hint<'a>]) -> Self {
         HintBar { tokens, hints }
     }
 
+    /// Allocates and paints the bar. It names itself by its hints ("Enter pick, Esc cancel").
     pub fn show(self, ui: &mut Ui) -> Response {
         let t = self.tokens;
         let g = t.spacing.grid;
@@ -173,9 +181,7 @@ impl<'a> HintBar<'a> {
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
 
         let painter = ui.painter();
-        let radius = CornerRadius::same((PILL_HEIGHT / 2.0) as u8);
-        painter.add(t.shadows.large.as_shape(rect, radius));
-        painter.rect_filled(rect, radius, capsule_fill(t));
+        paint_capsule(painter, t, rect);
         let cy = rect.center().y;
         let mut x = rect.left() + pad;
         for piece in pieces {
@@ -216,6 +222,7 @@ impl<'a> HintBar<'a> {
 /// One OSD button: an icon, the accessible name and tooltip, and an id it is reported by.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OsdButton<'a> {
+    /// What [`OsdPill::show`] returns when this button is clicked.
     pub id: &'a str,
     /// The icon drawn in the button.
     pub icon: Icon,
@@ -233,6 +240,7 @@ pub struct OsdPill<'t, 'a> {
 }
 
 impl<'t, 'a> OsdPill<'t, 'a> {
+    /// A pill of `groups` of buttons; empty groups are skipped.
     pub fn new(tokens: &'t Tokens, groups: &'a [&'a [OsdButton<'a>]]) -> Self {
         OsdPill { tokens, groups }
     }

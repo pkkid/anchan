@@ -51,7 +51,10 @@ pub use toast::{Toast, ToastEvent, Toasts};
 /// depending on the color crate itself.
 pub use shade_color::{Model, ModelColor};
 
-use egui::{Color32, CornerRadius, Painter, Rect, Response, Stroke, StrokeKind};
+use egui::{
+    Color32, CornerRadius, EventFilter, Frame, Id, Painter, Pos2, Rect, Response, Stroke,
+    StrokeKind, Ui, Vec2,
+};
 
 use crate::tokens::{Scheme, Tokens};
 
@@ -73,6 +76,63 @@ pub(crate) fn flat_overlay(tokens: &Tokens, response: &Response) -> Option<Color
     } else {
         None
     }
+}
+
+/// The fill of a raised control: the foreground at libadwaita's 10% (15% hovered, 30% pressed).
+pub(crate) fn raised_fill(tokens: &Tokens, response: &Response) -> Color32 {
+    let alpha = if response.is_pointer_button_down_on() {
+        0.30
+    } else if response.hovered() {
+        0.15
+    } else {
+        0.10
+    };
+    tokens.colors.fg.gamma_multiply(alpha)
+}
+
+/// The frame of everything that floats over a window (popovers, toasts, dialogs):
+/// `popover_bg`, `radius` corners, the large shadow and no outline.
+pub(crate) fn floating_frame(tokens: &Tokens, radius: u8) -> Frame {
+    Frame::new()
+        .fill(tokens.colors.popover_bg)
+        .corner_radius(CornerRadius::same(radius))
+        .shadow(tokens.shadows.large)
+        .stroke(Stroke::NONE)
+}
+
+/// Paints a round knob (a switch's or a slider's) of `diameter` at `center`, in the on-fill
+/// color over the small shadow. Returns its rect and radius, for a focus ring.
+pub(crate) fn paint_knob(
+    painter: &Painter,
+    tokens: &Tokens,
+    center: Pos2,
+    diameter: f32,
+    enabled: bool,
+) -> (Rect, CornerRadius) {
+    let rect = Rect::from_center_size(center, Vec2::splat(diameter));
+    let radius = CornerRadius::same((diameter / 2.0) as u8);
+    painter.add(tokens.shadows.small.as_shape(rect, radius));
+    painter.circle_filled(
+        center,
+        diameter / 2.0,
+        enabled_color(on_fill(tokens), enabled),
+    );
+    (rect, radius)
+}
+
+/// Keeps focus on `id` when arrow keys are pressed, so the widget can use them: Left and Right
+/// always, Up and Down too when `vertical`.
+pub(crate) fn lock_arrows(ui: &Ui, id: Id, vertical: bool) {
+    ui.memory_mut(|mem| {
+        mem.set_focus_lock_filter(
+            id,
+            EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: vertical,
+                ..Default::default()
+            },
+        );
+    });
 }
 
 /// The keyboard focus ring: 2 px of `accent_fg` at half strength around `rect`, drawn only

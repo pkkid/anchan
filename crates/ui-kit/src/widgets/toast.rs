@@ -5,12 +5,12 @@
 //! the pointer is over it, which holds it fully shown.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
-use egui::{
-    Align, Area, CornerRadius, Frame, Id, Layout, Margin, Order, Role, Stroke, Ui, WidgetInfo,
-};
+use egui::{Align, Align2, Area, Id, Layout, Margin, Order, Role, Sense, Ui, Vec2, WidgetInfo};
 
-use super::button::{Button, Icon};
+use super::button::{Button, ICON_SIZE, Icon};
+use super::floating_frame;
 use crate::Tokens;
 
 /// How long a toast stays up by default, in seconds.
@@ -20,7 +20,7 @@ pub const DEFAULT_SECONDS: f64 = 5.0;
 pub const FADE_SECONDS: f64 = 0.4;
 
 /// The time between frames while a toast fades.
-const FADE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+const FADE_FRAME: Duration = Duration::from_millis(16);
 
 /// One toast.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +36,7 @@ pub struct Toast {
 }
 
 impl Toast {
+    /// A toast titled `title`, shown for [`DEFAULT_SECONDS`].
     pub fn new(id: u64, title: impl Into<String>) -> Toast {
         Toast {
             id,
@@ -58,6 +59,7 @@ impl Toast {
         self
     }
 
+    /// How long the toast stays up, fade included.
     pub fn seconds(mut self, seconds: f64) -> Self {
         self.seconds = seconds;
         self
@@ -84,6 +86,7 @@ pub struct Toasts {
 }
 
 impl Toasts {
+    /// An empty queue.
     pub fn new() -> Toasts {
         Toasts::default()
     }
@@ -105,6 +108,7 @@ impl Toasts {
         self.queue.front()
     }
 
+    /// True when no toast is shown or waiting.
     pub fn is_empty(&self) -> bool {
         self.queue.is_empty()
     }
@@ -126,21 +130,16 @@ impl Toasts {
         let screen = ctx.content_rect();
         let area = Area::new(Id::unique(("shade-toast", toast.id)))
             .order(Order::Foreground)
-            .pivot(egui::Align2::CENTER_BOTTOM)
+            .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(egui::pos2(screen.center().x, screen.max.y - 3.0 * g))
             .interactable(true);
         let mut event = None;
-        let frame = Frame::new()
-            .fill(c.popover_bg)
-            .corner_radius(CornerRadius::same(tokens.radii.window))
-            .shadow(tokens.shadows.large)
-            .stroke(Stroke::NONE)
-            .inner_margin(Margin {
-                left: (4.0 * g) as i8,
-                right: (1.5 * g) as i8,
-                top: (1.5 * g) as i8,
-                bottom: (1.5 * g) as i8,
-            });
+        let frame = floating_frame(tokens, tokens.radii.window).inner_margin(Margin {
+            left: (4.0 * g) as i8,
+            right: (1.5 * g) as i8,
+            top: (1.5 * g) as i8,
+            bottom: (1.5 * g) as i8,
+        });
         // Hovered last frame holds the toast fully shown; otherwise it fades over its end.
         let held_before = self.held;
         let left = toast.seconds - (now - shown_at);
@@ -152,10 +151,8 @@ impl Toasts {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0 * g;
                         if let Some(icon) = toast.icon {
-                            let (rect, _) = ui.allocate_exact_size(
-                                egui::Vec2::splat(super::button::ICON_SIZE),
-                                egui::Sense::hover(),
-                            );
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
                             icon.paint(ui.painter(), rect, c.accent_bg);
                         }
                         let label = ui.label(toast.title.as_str());
@@ -189,13 +186,11 @@ impl Toasts {
             } else if left <= FADE_SECONDS {
                 // Fading: a frame about every 16 ms until it is gone (a timed repaint, so a
                 // test harness counts the UI as settled between them).
-                ctx.request_repaint_after(
-                    FADE_FRAME
-                        .min(std::time::Duration::try_from_secs_f64(left).unwrap_or(FADE_FRAME)),
-                );
+                let left = Duration::try_from_secs_f64(left).unwrap_or(FADE_FRAME);
+                ctx.request_repaint_after(FADE_FRAME.min(left));
             } else {
-                let wait = std::time::Duration::try_from_secs_f64(left - FADE_SECONDS)
-                    .unwrap_or(std::time::Duration::from_secs_f64(DEFAULT_SECONDS));
+                let wait = Duration::try_from_secs_f64(left - FADE_SECONDS)
+                    .unwrap_or(Duration::from_secs_f64(DEFAULT_SECONDS));
                 ctx.request_repaint_after(wait);
             }
         }
@@ -213,9 +208,4 @@ pub fn fade(left: f64) -> f32 {
     let t = (left / FADE_SECONDS).clamp(0.0, 1.0) as f32;
     // Smoothstep: starts and ends gently.
     t * t * (3.0 - 2.0 * t)
-}
-
-/// The size a toast pill needs, for layout checks in tests.
-pub fn min_height(tokens: &Tokens) -> f32 {
-    tokens.spacing.control + 3.0 * tokens.spacing.grid
 }

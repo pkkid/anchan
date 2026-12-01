@@ -17,19 +17,20 @@
 //! jumps with Home and End. A combo or color button opens with Enter or Space.
 
 use egui::{
-    Align, Align2, Area, CornerRadius, FontId, Frame, Id, Key, Layout, Margin, Modal, Modifiers,
-    Order, Pos2, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, TextStyle, Ui, UiBuilder,
-    Vec2, Widget, WidgetInfo,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Id, Key, Layout, Margin, Modal, Modifiers,
+    Pos2, Rect, Response, Role, ScrollArea, Sense, Shape, TextStyle, Ui, UiBuilder, Vec2, Widget,
+    WidgetInfo,
 };
 
 use super::button::{Button, Icon};
 use super::color_button::ColorButton;
+use super::dialog::{escaped, modal_area};
 use super::entry::Entry;
 use super::menu::Dropdown;
 use super::segmented::Segmented;
 use super::swatch::SwatchItem;
 use super::switch::Switch;
-use super::{card, enabled_color, focus_ring, on_fill};
+use super::{card, enabled_color, floating_frame, focus_ring, lock_arrows, paint_knob};
 use shade_core::Color;
 
 use crate::Tokens;
@@ -58,6 +59,7 @@ pub struct PrefsMetrics {
     pub knob: f32,
 }
 
+/// The metrics every preferences dialog uses.
 pub fn metrics(tokens: &Tokens) -> PrefsMetrics {
     let g = tokens.spacing.grid;
     PrefsMetrics {
@@ -102,6 +104,7 @@ impl Number {
         }
     }
 
+    /// What one arrow key press adds. A step that is not a positive number is ignored.
     pub fn step(mut self, step: f64) -> Self {
         if step.is_finite() && step > 0.0 {
             self.step = step;
@@ -109,7 +112,7 @@ impl Number {
         self
     }
 
-    /// Shows the value multiplied by `scale`.
+    /// Shows the value multiplied by `scale`. Zero or a non-finite scale is ignored.
     pub fn scale(mut self, scale: f64) -> Self {
         if scale.is_finite() && scale != 0.0 {
             self.scale = scale;
@@ -117,6 +120,7 @@ impl Number {
         self
     }
 
+    /// Places after the point, at most 6.
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = decimals.min(6);
         self
@@ -224,6 +228,7 @@ pub struct SpinEntry<'a> {
 }
 
 impl<'a> SpinEntry<'a> {
+    /// A spin entry editing `value` in `number`'s range, named `name`.
     pub fn new(
         tokens: &'a Tokens,
         value: &'a mut f64,
@@ -335,6 +340,7 @@ pub struct Slider<'a> {
 }
 
 impl<'a> Slider<'a> {
+    /// A slider editing `value` in `number`'s range, named `name`.
     pub fn new(
         tokens: &'a Tokens,
         value: &'a mut f64,
@@ -391,18 +397,7 @@ impl Widget for Slider<'_> {
             } else if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::End)) {
                 next = n.max;
             }
-        }
-        if response.has_focus() {
-            ui.memory_mut(|mem| {
-                mem.set_focus_lock_filter(
-                    response.id,
-                    egui::EventFilter {
-                        horizontal_arrows: true,
-                        vertical_arrows: true,
-                        ..Default::default()
-                    },
-                );
-            });
+            lock_arrows(ui, response.id, true);
         }
         if next != *self.value {
             *self.value = next;
@@ -437,10 +432,7 @@ impl Widget for Slider<'_> {
             let fill = Rect::from_min_max(trough.min, Pos2::new(x, trough.max.y));
             painter.rect_filled(fill, radius, enabled_color(c.accent_bg, enabled));
             let center = Pos2::new(x, track.center().y);
-            let knob = Rect::from_center_size(center, Vec2::splat(m.knob));
-            let knob_radius = CornerRadius::same((m.knob / 2.0) as u8);
-            painter.add(t.shadows.small.as_shape(knob, knob_radius));
-            painter.circle_filled(center, m.knob / 2.0, enabled_color(on_fill(t), enabled));
+            let (knob, knob_radius) = paint_knob(painter, t, center, m.knob, enabled);
             focus_ring(painter, t, &response, knob, knob_radius);
             painter.text(
                 Pos2::new(rect.max.x, rect.center().y),
@@ -484,6 +476,7 @@ impl<'a> PrefRow<'a> {
         }
     }
 
+    /// Dim text under the title, and the description of the row's control.
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
@@ -542,6 +535,7 @@ pub struct GroupUi<'u, 't> {
 }
 
 impl<'t> Group<'t> {
+    /// A group with no title.
     pub fn new(tokens: &'t Tokens) -> Group<'t> {
         Group {
             tokens,
@@ -550,6 +544,7 @@ impl<'t> Group<'t> {
         }
     }
 
+    /// The group's heading.
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
@@ -568,17 +563,7 @@ impl<'t> Group<'t> {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if let Some(title) = &self.title {
-                let r = ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(title)
-                            .text_style(TextStyle::Body)
-                            .strong()
-                            .color(t.colors.fg),
-                    )
-                    .selectable(false),
-                );
-                let text = title.clone();
-                r.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &text));
+                heading(ui, title, t.colors.fg);
             }
             if let Some(d) = &self.description {
                 ui.add_space(t.spacing.grid);
@@ -611,39 +596,32 @@ impl<'t> Group<'t> {
             };
             let inner = add_rows(&mut group);
             let rows = group.rows;
-            if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
-                let c = &tokens.colors;
-                let radius = CornerRadius::same(card::metrics(tokens).radius);
-                let rect = first.union(*last);
-                let mut shapes = vec![
-                    Shape::Rect(tokens.shadows.small.as_shape(rect, radius)),
-                    Shape::rect_filled(rect, radius, c.card_bg),
-                ];
-                for row in rows.iter().skip(1) {
-                    shapes.push(Shape::hline(
-                        row.x_range(),
-                        row.top(),
-                        Stroke::new(1.0, c.border),
-                    ));
-                }
-                ui.painter().set(background, Shape::Vec(shapes));
-            }
+            card::paint_background(ui, tokens, background, &rows, &[]);
             inner
         })
     }
 }
 
-impl GroupUi<'_, '_> {
-    /// The underlying `Ui`.
-    pub fn ui(&mut self) -> &mut Ui {
-        self.ui
-    }
+/// A title in the body size, strong, named as a heading for assistive technology.
+fn heading(ui: &mut Ui, text: &str, color: Color32) -> Response {
+    let r = ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .text_style(TextStyle::Body)
+                .strong()
+                .color(color),
+        )
+        .selectable(false),
+    );
+    r.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    r
+}
 
+impl GroupUi<'_, '_> {
     /// Adds a row. The response is the control's: `changed()` when its value changed.
     pub fn row(&mut self, row: PrefRow<'_>) -> Response {
         let tokens = self.tokens;
         let cm = card::metrics(tokens);
-        let c = &tokens.colors;
         let ui = &mut *self.ui;
         let enabled = ui.is_enabled();
         let height = if row.subtitle.is_some() {
@@ -694,30 +672,16 @@ impl GroupUi<'_, '_> {
         }
 
         let text_w = (content.width() - trailing_w - 3.0 * tokens.spacing.grid).max(0.0);
-        let painter = ui.painter();
-        let title_g = painter.layout(
-            title,
-            TextStyle::Body.resolve(ui.style()),
-            enabled_color(c.fg, enabled),
+        card::paint_row_text(
+            ui,
+            tokens,
+            rect,
+            content.min.x,
             text_w,
+            title,
+            row.subtitle,
+            enabled,
         );
-        let sub_g = row.subtitle.map(|s| {
-            painter.layout(
-                s,
-                TextStyle::Small.resolve(ui.style()),
-                enabled_color(c.fg_dim, enabled),
-                text_w,
-            )
-        });
-        let gap = 2.0;
-        let block_h = title_g.size().y + sub_g.as_ref().map_or(0.0, |g| gap + g.size().y);
-        let mut y = rect.center().y - block_h / 2.0;
-        let title_h = title_g.size().y;
-        painter.galley(Pos2::new(content.min.x, y), title_g, c.fg);
-        y += title_h + gap;
-        if let Some(g) = sub_g {
-            painter.galley(Pos2::new(content.min.x, y), g, c.fg_dim);
-        }
         control.unwrap_or(row_response)
     }
 }
@@ -744,6 +708,7 @@ pub struct PrefsDialog {
 }
 
 impl PrefsDialog {
+    /// A dialog titled `title`. `id_source` must be unique among open dialogs.
     pub fn new(
         id_source: impl std::hash::Hash + std::fmt::Debug,
         title: impl Into<String>,
@@ -787,15 +752,8 @@ impl PrefsDialog {
             .height
             .unwrap_or(screen.height() - m.header - 2.0 * m.padding - 4.0 * g)
             .max(0.0);
-        let frame = Frame::new()
-            .fill(c.popover_bg)
-            .corner_radius(CornerRadius::same(tokens.radii.window))
-            .shadow(tokens.shadows.large)
-            .stroke(Stroke::NONE);
-        let area = Area::new(self.id)
-            .order(Order::Foreground)
-            .kind(egui::UiKind::Modal)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        let frame = floating_frame(tokens, tokens.radii.window);
+        let area = modal_area(self.id)
             // The sizing pass gets the whole window, so tall content is not cut to egui's
             // default area size.
             .default_size(screen.size());
@@ -823,17 +781,7 @@ impl PrefsDialog {
                 } else {
                     let font = TextStyle::Body.resolve(ui.style());
                     let mut center = ui.new_child(band(ui.fonts_mut(|f| f.row_height(&font))));
-                    let r = center.add(
-                        egui::Label::new(
-                            egui::RichText::new(&self.title)
-                                .text_style(TextStyle::Body)
-                                .strong()
-                                .color(c.fg),
-                        )
-                        .selectable(false),
-                    );
-                    let text = self.title.clone();
-                    r.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &text));
+                    heading(&mut center, &self.title, c.fg);
                 }
                 let mut end = ui.new_child(
                     UiBuilder::new()
@@ -868,9 +816,7 @@ impl PrefsDialog {
                     })
                     .inner
             });
-        if !close && modal.is_top_modal && !modal.any_popup_open {
-            close = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-        }
+        close = close || escaped(ctx, &modal);
         PrefsOutput {
             inner: modal.inner,
             close,

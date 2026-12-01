@@ -2,12 +2,13 @@
 //! rows 46 px tall (56 with a subtitle), split by thin separators. Each row has a title, an
 //! optional subtitle and a trailing switch, value, button or chevron.
 
+use egui::layers::ShapeIdx;
 use egui::{
-    Align, CornerRadius, Layout, Pos2, Rect, Response, Role, Sense, Shape, Stroke, TextStyle, Ui,
-    UiBuilder, Vec2,
+    Align, Color32, CornerRadius, Layout, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    TextStyle, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
-use super::button::{Button, ICON_SIZE, Icon};
+use super::button::{Button, ICON_SIZE, Icon, icon_box};
 use super::switch::Switch;
 use super::{enabled_color, flat_overlay, focus_ring};
 use crate::Tokens;
@@ -24,6 +25,7 @@ pub struct CardMetrics {
     pub padding_x: f32,
 }
 
+/// The metrics every card uses.
 pub fn metrics(tokens: &Tokens) -> CardMetrics {
     CardMetrics {
         radius: tokens.radii.card,
@@ -54,6 +56,7 @@ pub struct Row<'a> {
 }
 
 impl<'a> Row<'a> {
+    /// A row with a title and nothing at its end.
     pub fn new(title: impl Into<String>) -> Row<'a> {
         Row {
             title: title.into(),
@@ -62,26 +65,31 @@ impl<'a> Row<'a> {
         }
     }
 
+    /// Dim text under the title; the row grows to its subtitle height.
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
     }
 
+    /// Ends the row with [`Trailing::Switch`].
     pub fn switch(mut self, on: &'a mut bool) -> Self {
         self.trailing = Trailing::Switch(on);
         self
     }
 
+    /// Ends the row with [`Trailing::Value`].
     pub fn value(mut self, value: impl Into<String>) -> Self {
         self.trailing = Trailing::Value(value.into());
         self
     }
 
+    /// Ends the row with [`Trailing::Button`].
     pub fn button(mut self, label: impl Into<String>) -> Self {
         self.trailing = Trailing::Button(label.into());
         self
     }
 
+    /// Ends the row with [`Trailing::Chevron`].
     pub fn chevron(mut self) -> Self {
         self.trailing = Trailing::Chevron;
         self
@@ -99,19 +107,19 @@ pub struct CardUi<'u, 't> {
     tokens: &'t Tokens,
     rows: Vec<Rect>,
     /// Rows to tint (hovered or pressed activatable rows), drawn under the content.
-    overlays: Vec<(usize, egui::Color32)>,
+    overlays: Vec<(usize, Color32)>,
 }
 
 impl<'t> Card<'t> {
+    /// An empty card.
     pub fn new(tokens: &'t Tokens) -> Card<'t> {
         Card { tokens }
     }
 
     /// Shows the card over the available width. `add_rows` adds its rows.
     pub fn show<R>(self, ui: &mut Ui, add_rows: impl FnOnce(&mut CardUi<'_, 't>) -> R) -> R {
-        let m = metrics(self.tokens);
         let background = ui.painter().add(Shape::Noop);
-        let inner = ui
+        let (inner, rows, overlays) = ui
             .scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let mut card = CardUi {
@@ -124,39 +132,86 @@ impl<'t> Card<'t> {
                 (inner, card.rows, card.overlays)
             })
             .inner;
-        let (inner, rows, overlays) = inner;
-        let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
-            return inner;
-        };
-        let rect = first.union(*last);
-        let c = &self.tokens.colors;
-        let r = m.radius;
-        let radius = CornerRadius::same(r);
-        let mut shapes = vec![
-            Shape::Rect(self.tokens.shadows.small.as_shape(rect, radius)),
-            Shape::rect_filled(rect, radius, c.card_bg),
-        ];
-        let n = rows.len();
-        for (i, color) in overlays {
-            let top = if i == 0 { r } else { 0 };
-            let bottom = if i + 1 == n { r } else { 0 };
-            let radius = CornerRadius {
-                nw: top,
-                ne: top,
-                sw: bottom,
-                se: bottom,
-            };
-            shapes.push(Shape::rect_filled(rows[i], radius, color));
-        }
-        for row in rows.iter().skip(1) {
-            shapes.push(Shape::hline(
-                row.x_range(),
-                row.top(),
-                Stroke::new(1.0, c.border),
-            ));
-        }
-        ui.painter().set(background, Shape::Vec(shapes));
+        paint_background(ui, self.tokens, background, &rows, &overlays);
         inner
+    }
+}
+
+/// Paints the card behind `rows` into `slot` (a shape added before the rows, so it lies under
+/// them): the small shadow and `card_bg` over their union, each `(row, fill)` overlay with the
+/// card's corners where it touches them, and a separator above every row but the first.
+pub(crate) fn paint_background(
+    ui: &Ui,
+    tokens: &Tokens,
+    slot: ShapeIdx,
+    rows: &[Rect],
+    overlays: &[(usize, Color32)],
+) {
+    let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+        return;
+    };
+    let rect = first.union(*last);
+    let c = &tokens.colors;
+    let r = metrics(tokens).radius;
+    let radius = CornerRadius::same(r);
+    let mut shapes = vec![
+        Shape::Rect(tokens.shadows.small.as_shape(rect, radius)),
+        Shape::rect_filled(rect, radius, c.card_bg),
+    ];
+    for &(i, color) in overlays {
+        let top = if i == 0 { r } else { 0 };
+        let bottom = if i + 1 == rows.len() { r } else { 0 };
+        let radius = CornerRadius {
+            nw: top,
+            ne: top,
+            sw: bottom,
+            se: bottom,
+        };
+        shapes.push(Shape::rect_filled(rows[i], radius, color));
+    }
+    for row in &rows[1..] {
+        shapes.push(Shape::hline(
+            row.x_range(),
+            row.top(),
+            Stroke::new(1.0, c.border),
+        ));
+    }
+    ui.painter().set(slot, Shape::Vec(shapes));
+}
+
+/// Paints a row's title and optional dim subtitle, wrapped to `width`, from `left` and
+/// centered as a block on `rect`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_row_text(
+    ui: &Ui,
+    tokens: &Tokens,
+    rect: Rect,
+    left: f32,
+    width: f32,
+    title: String,
+    subtitle: Option<String>,
+    enabled: bool,
+) {
+    let c = &tokens.colors;
+    let painter = ui.painter();
+    let layout = |text, style: TextStyle, color| {
+        painter.layout(
+            text,
+            style.resolve(ui.style()),
+            enabled_color(color, enabled),
+            width,
+        )
+    };
+    let title = layout(title, TextStyle::Body, c.fg);
+    let subtitle = subtitle.map(|s| layout(s, TextStyle::Small, c.fg_dim));
+    let gap = 2.0;
+    let block_h = title.size().y + subtitle.as_ref().map_or(0.0, |g| gap + g.size().y);
+    let mut y = rect.center().y - block_h / 2.0;
+    let title_h = title.size().y;
+    painter.galley(Pos2::new(left, y), title, c.fg);
+    y += title_h + gap;
+    if let Some(g) = subtitle {
+        painter.galley(Pos2::new(left, y), g, c.fg_dim);
     }
 }
 
@@ -228,22 +283,18 @@ impl CardUi<'_, '_> {
                 response = response.union(r);
             }
             Trailing::Chevron => {
-                let icon = Rect::from_center_size(
-                    Pos2::new(content.max.x - ICON_SIZE / 2.0, rect.center().y),
-                    Vec2::splat(ICON_SIZE),
-                );
-                Icon::ChevronRight.paint(ui.painter(), icon, enabled_color(c.fg_dim, enabled));
+                let chevron = icon_box(Pos2::new(content.max.x - ICON_SIZE / 2.0, rect.center().y));
+                Icon::ChevronRight.paint(ui.painter(), chevron, enabled_color(c.fg_dim, enabled));
                 trailing_w = ICON_SIZE;
                 let row_title = title.clone();
-                response
-                    .widget_info(|| egui::WidgetInfo::labeled(Role::Button, enabled, &row_title));
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &row_title));
             }
         }
 
         // The row names itself by its title, except a switch row, whose switch carries the
         // title; the subtitle is the description of whichever node is named.
         if !activatable && switch_id.is_none() {
-            row_response.widget_info(|| egui::WidgetInfo::labeled(Role::Row, enabled, &title));
+            row_response.widget_info(|| WidgetInfo::labeled(Role::Row, enabled, &title));
         }
         if let Some(sub) = &row.subtitle {
             let named = switch_id.unwrap_or(row_id);
@@ -252,35 +303,20 @@ impl CardUi<'_, '_> {
                 .accesskit_node_builder(named, |node| node.set_description(sub));
         }
 
-        // Title and subtitle, left-aligned and centered as a block.
         let text_w = (content.width() - trailing_w - 2.0 * tokens.spacing.grid).max(0.0);
-        let painter = ui.painter();
-        let title_g = painter.layout(
-            row.title,
-            TextStyle::Body.resolve(ui.style()),
-            enabled_color(c.fg, enabled),
+        paint_row_text(
+            ui,
+            tokens,
+            rect,
+            content.min.x,
             text_w,
+            row.title,
+            row.subtitle,
+            enabled,
         );
-        let sub_g = row.subtitle.map(|s| {
-            painter.layout(
-                s,
-                TextStyle::Small.resolve(ui.style()),
-                enabled_color(c.fg_dim, enabled),
-                text_w,
-            )
-        });
-        let gap = 2.0;
-        let block_h = title_g.size().y + sub_g.as_ref().map_or(0.0, |g| gap + g.size().y);
-        let mut y = rect.center().y - block_h / 2.0;
-        let title_h = title_g.size().y;
-        painter.galley(Pos2::new(content.min.x, y), title_g, c.fg);
-        y += title_h + gap;
-        if let Some(g) = sub_g {
-            painter.galley(Pos2::new(content.min.x, y), g, c.fg_dim);
-        }
         if activatable {
             focus_ring(
-                painter,
+                ui.painter(),
                 tokens,
                 &response,
                 rect.shrink(2.0),

@@ -4,11 +4,11 @@
 //! header bar reports window button clicks and the caller runs the matching command.
 
 use egui::{
-    Align, CornerRadius, Layout, Pos2, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, Vec2,
-    WidgetInfo,
+    Align, CornerRadius, FontId, Layout, Pos2, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder,
+    Vec2, WidgetInfo,
 };
 
-use super::button::{Button, ButtonKind, Icon};
+use super::button::{Button, Icon};
 use crate::Tokens;
 use crate::fonts;
 
@@ -22,6 +22,7 @@ pub struct HeaderBarMetrics {
     pub spacing: f32,
 }
 
+/// The metrics every header bar uses.
 pub fn metrics(tokens: &Tokens) -> HeaderBarMetrics {
     let g = tokens.spacing.grid;
     HeaderBarMetrics {
@@ -49,6 +50,7 @@ impl WindowButton {
         }
     }
 
+    /// The icon drawn in the button.
     fn icon(self) -> Icon {
         match self {
             WindowButton::Minimize => Icon::Minimize,
@@ -125,6 +127,7 @@ pub struct HeaderBar<'t> {
 }
 
 impl<'t> HeaderBar<'t> {
+    /// A bar titled `title`, with GNOME's default button layout.
     pub fn new(tokens: &'t Tokens, title: impl Into<String>) -> HeaderBar<'t> {
         HeaderBar {
             tokens,
@@ -135,6 +138,7 @@ impl<'t> HeaderBar<'t> {
         }
     }
 
+    /// Dim text under the title.
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
@@ -180,7 +184,7 @@ impl<'t> HeaderBar<'t> {
         let tokens = self.tokens;
         let mut side = |ui: &mut Ui, buttons: &[WindowButton]| {
             for b in buttons {
-                let r = ui.add(Button::icon(tokens, b.icon(), b.name()).kind(ButtonKind::Flat));
+                let r = ui.add(Button::icon(tokens, b.icon(), b.name()));
                 if r.clicked() {
                     window = Some(*b);
                 }
@@ -203,8 +207,8 @@ impl<'t> HeaderBar<'t> {
                 .layout(Layout::right_to_left(Align::Center)),
         );
         end_ui.spacing_mut().item_spacing.x = m.spacing;
-        let mut end_buttons = self.layout.end.clone();
-        end_buttons.reverse();
+        // Laid out right to left, so the last button comes first.
+        let end_buttons: Vec<WindowButton> = self.layout.end.iter().rev().copied().collect();
         side(&mut end_ui, &end_buttons);
         let end_out = end(&mut end_ui);
         let end_left = end_ui.min_rect().min.x;
@@ -228,11 +232,8 @@ impl<'t> HeaderBar<'t> {
         let c = &self.tokens.colors;
         let t = &self.tokens.type_scale;
         let painter = ui.painter();
-        let title = painter.layout_no_wrap(
-            self.title.clone(),
-            egui::FontId::new(t.body, fonts::bold()),
-            c.fg,
-        );
+        let title =
+            painter.layout_no_wrap(self.title.clone(), FontId::new(t.body, fonts::bold()), c.fg);
         let subtitle = self.subtitle.as_ref().map(|s| {
             painter.layout_no_wrap(s.clone(), TextStyle::Small.resolve(ui.style()), c.fg_dim)
         });
@@ -269,8 +270,7 @@ impl<'t> HeaderBar<'t> {
         }
         let id = ui.scope_id().with("headerbar-title");
         let response = ui.interact(block, id, Sense::hover());
-        let text = self.title.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::TitleBar, true, &text));
+        response.widget_info(|| WidgetInfo::labeled(Role::TitleBar, true, &self.title));
         if let Some(sub) = &self.subtitle {
             let sub = sub.clone();
             ui.ctx()

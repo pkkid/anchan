@@ -5,13 +5,12 @@
 //! Space fires the focused one, and Esc closes the popover.
 
 use egui::{
-    Align, Color32, CornerRadius, Frame, Galley, Id, Layout, Margin, Popup, Pos2, Rect, Response,
-    Role, Sense, Stroke, TextStyle, Ui, Vec2, Widget, WidgetInfo,
+    Align, CornerRadius, Frame, Id, Layout, Margin, Popup, Pos2, Response, Role, Sense, Stroke,
+    TextStyle, Ui, Vec2, Widget, WidgetInfo,
 };
-use std::sync::Arc;
 
-use super::button::{ICON_SIZE, Icon};
-use super::{enabled_color, flat_overlay, focus_ring};
+use super::button::{ICON_SIZE, Icon, icon_box};
+use super::{enabled_color, flat_overlay, floating_frame, focus_ring, raised_fill};
 use crate::Tokens;
 
 /// Menu metrics from the tokens.
@@ -33,6 +32,7 @@ pub struct MenuMetrics {
     pub min_width: f32,
 }
 
+/// The metrics every popover menu uses.
 pub fn metrics(tokens: &Tokens) -> MenuMetrics {
     let g = tokens.spacing.grid;
     MenuMetrics {
@@ -49,12 +49,7 @@ pub fn metrics(tokens: &Tokens) -> MenuMetrics {
 /// The popover frame: `popover_bg`, the card radius and the large shadow.
 pub fn frame(tokens: &Tokens) -> Frame {
     let m = metrics(tokens);
-    Frame::new()
-        .fill(tokens.colors.popover_bg)
-        .corner_radius(CornerRadius::same(m.radius))
-        .shadow(tokens.shadows.large)
-        .stroke(Stroke::NONE)
-        .inner_margin(Margin::same(m.padding as i8))
+    floating_frame(tokens, m.radius).inner_margin(Margin::same(m.padding as i8))
 }
 
 /// The egui style a submenu is drawn with, so its frame matches [`frame`].
@@ -95,6 +90,8 @@ pub fn popover_id(button: &Response) -> Id {
     Popup::default_response_id(button)
 }
 
+/// Shows `popup` as a popover menu: [`frame`], items top to bottom, at least
+/// [`MenuMetrics::min_width`] wide.
 fn show<R>(
     tokens: &Tokens,
     popup: Popup<'_>,
@@ -210,6 +207,8 @@ impl Menu<'_, '_> {
             .map(|r| r.inner)
     }
 
+    /// Adds an item: `mark` in the leading column, then `label`, `accel` dim at the end, and a
+    /// chevron when it opens a `submenu`. A click on anything but a submenu closes the menu.
     fn add(&mut self, label: &str, accel: Option<&str>, mark: Mark, submenu: bool) -> Response {
         let m = metrics(self.tokens);
         let c = &self.tokens.colors;
@@ -218,7 +217,7 @@ impl Menu<'_, '_> {
         let fg = enabled_color(c.fg, enabled);
         let body = TextStyle::Body.resolve(ui.style());
         let label_g = ui.painter().layout_no_wrap(label.to_string(), body, fg);
-        let accel_g: Option<Arc<Galley>> = accel.map(|a| {
+        let accel_g = accel.map(|a| {
             ui.painter().layout_no_wrap(
                 a.to_string(),
                 TextStyle::Small.resolve(ui.style()),
@@ -253,7 +252,7 @@ impl Menu<'_, '_> {
             let painter = ui.painter();
             let radius = CornerRadius::same(m.item_radius);
             let focused = response.has_focus();
-            let fill: Option<Color32> = flat_overlay(self.tokens, &response)
+            let fill = flat_overlay(self.tokens, &response)
                 .or_else(|| focused.then(|| c.fg.gamma_multiply(0.07)));
             if let Some(fill) = fill {
                 painter.rect_filled(rect, radius, fill);
@@ -264,21 +263,15 @@ impl Menu<'_, '_> {
                 Mark::Radio(true) => {
                     painter.circle_filled(mark_center, 3.0, fg);
                 }
-                Mark::Check(true) => {
-                    let r = Rect::from_center_size(mark_center, Vec2::splat(ICON_SIZE));
-                    Icon::Check.paint(painter, r, fg);
-                }
+                Mark::Check(true) => Icon::Check.paint(painter, icon_box(mark_center), fg),
                 _ => {}
             }
             let pos = Pos2::new(rect.min.x + lead, cy - label_g.size().y / 2.0);
             painter.galley(pos, label_g, fg);
             let mut right = rect.max.x - m.item_padding_x;
             if submenu {
-                let r = Rect::from_center_size(
-                    Pos2::new(right - ICON_SIZE / 2.0, cy),
-                    Vec2::splat(ICON_SIZE),
-                );
-                Icon::ChevronRight.paint(painter, r, enabled_color(c.fg_dim, enabled));
+                let chevron = icon_box(Pos2::new(right - ICON_SIZE / 2.0, cy));
+                Icon::ChevronRight.paint(painter, chevron, enabled_color(c.fg_dim, enabled));
                 right -= ICON_SIZE + 2.0 * self.tokens.spacing.grid;
             }
             if let Some(g) = accel_g {
@@ -355,17 +348,10 @@ impl Widget for Dropdown<'_> {
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let radius = CornerRadius::same(b.radius);
-            let alpha = if response.is_pointer_button_down_on() {
-                0.30
-            } else if response.hovered() {
-                0.15
-            } else {
-                0.10
-            };
             painter.rect_filled(
                 rect,
                 radius,
-                enabled_color(c.fg.gamma_multiply(alpha), enabled),
+                enabled_color(raised_fill(self.tokens, &response), enabled),
             );
             let g = painter.layout_no_wrap(current.to_string(), font, fg);
             painter.galley(
@@ -373,11 +359,11 @@ impl Widget for Dropdown<'_> {
                 g,
                 fg,
             );
-            let icon = Rect::from_center_size(
-                Pos2::new(rect.max.x - b.padding_x - ICON_SIZE / 2.0, rect.center().y),
-                Vec2::splat(ICON_SIZE),
-            );
-            Icon::ChevronDown.paint(painter, icon, fg);
+            let chevron = icon_box(Pos2::new(
+                rect.max.x - b.padding_x - ICON_SIZE / 2.0,
+                rect.center().y,
+            ));
+            Icon::ChevronDown.paint(painter, chevron, fg);
             focus_ring(painter, self.tokens, &response, rect, radius);
         }
 

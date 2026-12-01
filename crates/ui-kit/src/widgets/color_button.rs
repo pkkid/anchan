@@ -33,6 +33,7 @@ pub struct ColorButtonMetrics {
     pub entry_width: f32,
 }
 
+/// The metrics every color button uses.
 pub fn metrics(tokens: &Tokens) -> ColorButtonMetrics {
     let size = 7.5 * tokens.spacing.grid;
     ColorButtonMetrics {
@@ -161,10 +162,9 @@ impl Widget for ColorButton<'_> {
             .show(|ui| {
                 picked = popover(ui, t, &self, state_id, was_open);
             });
-        match shown {
-            Some(_) => {}
+        if shown.is_none() {
             // Closed: the next opening starts from the current color.
-            None => ctx.data_mut(|d| d.remove::<HexState>(state_id)),
+            ctx.data_mut(|d| d.remove::<HexState>(state_id));
         }
         if let Some(color) = picked {
             Popup::close_id(&ctx, popup_id);

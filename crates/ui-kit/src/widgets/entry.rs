@@ -2,8 +2,8 @@
 //! accent color, and an accessible name of its own (entries rarely have a visible label).
 
 use egui::{
-    CornerRadius, FontSelection, Frame, Margin, Response, Stroke, TextEdit, TextStyle, Ui, Vec2,
-    Widget,
+    Align2, CornerRadius, FontSelection, Frame, Margin, Response, Stroke, TextEdit, TextStyle, Ui,
+    Vec2, Widget,
 };
 
 use super::{enabled_color, focus_ring};
@@ -17,6 +17,7 @@ pub struct EntryMetrics {
     pub padding_x: f32,
 }
 
+/// The metrics every entry uses.
 pub fn metrics(tokens: &Tokens) -> EntryMetrics {
     EntryMetrics {
         height: tokens.spacing.control,
@@ -89,7 +90,7 @@ impl Widget for Entry<'_> {
             .frame(frame)
             .font(FontSelection::Style(style))
             .text_color(enabled_color(c.fg, enabled))
-            .align(egui::Align2::LEFT_CENTER)
+            .align(Align2::LEFT_CENTER)
             .min_size(Vec2::new(width, m.height))
             .desired_width(width - 2.0 * m.padding_x);
         if let Some(hint) = self.hint {

@@ -95,11 +95,6 @@ impl<'a> TestUi<'a> {
         Ok(ui)
     }
 
-    /// The tokens the UI was styled with.
-    pub fn tokens(&self) -> &Tokens {
-        &self.tokens
-    }
-
     /// Runs frames until the UI stops asking for more.
     pub fn run(&mut self) -> Result<(), TestError> {
         self.harness
