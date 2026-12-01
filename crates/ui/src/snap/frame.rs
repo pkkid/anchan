@@ -9,20 +9,18 @@
 
 use egui::epaint::{Mesh, Vertex};
 use egui::{
-    Align, Color32, CornerRadius, FontId, Id, Key, Layout, Pos2, Rect, RichText, Role, Sense,
-    Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align, Color32, CornerRadius, FontId, Id, Key, Layout, Pos2, Rect, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
 use shade_core::Color;
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::menu::Dropdown;
 use shade_ui_kit::widgets::segmented;
-use shade_ui_kit::widgets::swatch::{Swatch, SwatchShape};
-use shade_ui_kit::widgets::{Button, Card, Entry, Icon, Row, Segmented, on_fill};
+use shade_ui_kit::widgets::{Button, Card, Entry, Row, Segmented, on_fill};
 
+use super::controls::{ColorRow, Slider, caption, drag_key, note};
 use crate::dispatch::{Cx, Run, Ticket};
-
-use super::style::PRESETS;
 
 /// The background kinds, as the segmented control shows them.
 const KINDS: [(&str, &str); 4] = [
@@ -109,10 +107,14 @@ pub fn read(cx: &mut Cx) -> Option<Value> {
     state.get("frame").filter(|f| f.is_object()).cloned()
 }
 
+/// A color in a frame value.
+fn color_value(value: Option<&Value>) -> Option<Color> {
+    serde_json::from_value(value?.clone()).ok()
+}
+
 /// A color in a frame value, for drawing.
 pub fn color32(value: Option<&Value>) -> Option<Color32> {
-    let color: Color = serde_json::from_value(value?.clone()).ok()?;
-    let [r, g, b, a] = color.to_rgba8();
+    let [r, g, b, a] = color_value(value)?.to_rgba8();
     Some(Color32::from_rgba_unmultiplied(r, g, b, a))
 }
 
@@ -173,50 +175,12 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     region.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Frame tab"));
     poll_image(ui, cx);
     let Some(frame) = read(cx) else {
-        ui.label(
-            RichText::new("Open a screenshot to frame it.")
-                .size(t.type_scale.caption)
-                .color(t.colors.fg_dim),
-        );
+        note(ui, &t, "Open a screenshot to frame it.");
         return;
     };
     background(ui, cx, &frame);
     sliders(ui, cx, &frame);
     aspect_and_balance(ui, cx, &frame);
-}
-
-/// A small caps section label.
-pub fn caption(ui: &mut Ui, t: &Tokens, text: &str) {
-    ui.label(
-        RichText::new(text.to_uppercase())
-            .size(t.type_scale.caption)
-            .color(t.colors.fg_dim),
-    );
-}
-
-/// A section label with a value at the end (`PADDING ... 6%`).
-fn caption_value(ui: &mut Ui, t: &Tokens, text: &str, value: &str) {
-    ui.horizontal(|ui| {
-        caption(ui, t, text);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
-                RichText::new(value)
-                    .size(t.type_scale.caption)
-                    .color(t.colors.fg),
-            );
-        });
-    });
-}
-
-/// A fresh coalesce key for one drag of `what`.
-fn drag_key(ui: &Ui, what: &str) -> String {
-    let counter = Id::unique("shade-frame-drag-counter");
-    let n = ui.data_mut(|d| {
-        let n = d.get_temp::<u64>(counter).unwrap_or(0) + 1;
-        d.insert_temp(counter, n);
-        n
-    });
-    format!("frame.{what}.{n}")
 }
 
 /// Sends a `snap.frame.*` command, with `coalesce` while a drag runs.
@@ -239,24 +203,11 @@ fn background(ui: &mut Ui, cx: &mut Cx, frame: &Value) {
     let index = kind_picker(ui, &t, before);
     if index != before {
         match KINDS.get(index).map(|(_, k)| *k) {
-            Some("none") => set(
-                cx,
-                "snap.frame.background.set",
-                json!({ "kind": "none" }),
-                None,
-            ),
-            Some("solid") => set(
-                cx,
-                "snap.frame.background.set",
-                json!({ "kind": "solid", "color": Color::WHITE }),
-                None,
-            ),
-            Some("gradient") => set(
-                cx,
-                "snap.frame.background.set",
-                json!({ "kind": "gradient", "gradient": GRADIENTS[0].gradient() }),
-                None,
-            ),
+            Some("none") => set_background(cx, json!({ "kind": "none" }), None),
+            Some("solid") => {
+                set_background(cx, json!({ "kind": "solid", "color": Color::WHITE }), None);
+            }
+            Some("gradient") => send_gradient(cx, &GRADIENTS[0].gradient(), None),
             Some("image") => choose_image(ui, cx),
             _ => {}
         }
@@ -264,15 +215,10 @@ fn background(ui: &mut Ui, cx: &mut Cx, frame: &Value) {
     ui.add_space(2.0 * t.spacing.grid);
     match kind {
         "solid" => {
-            let current = color32(bg.get("color"));
+            let current = color_value(bg.get("color"));
             card(ui, &t, |ui| {
                 if let Some(color) = color_row(ui, cx, "Background color", current) {
-                    set(
-                        cx,
-                        "snap.frame.background.set",
-                        json!({ "kind": "solid", "color": color }),
-                        None,
-                    );
+                    set_background(cx, json!({ "kind": "solid", "color": color }), None);
                 }
             });
         }
@@ -282,11 +228,7 @@ fn background(ui: &mut Ui, cx: &mut Cx, frame: &Value) {
         }
         "image" => {
             card(ui, &t, |ui| {
-                ui.label(
-                    RichText::new("The image covers the canvas behind the screenshot.")
-                        .size(t.type_scale.caption)
-                        .color(t.colors.fg_dim),
-                );
+                note(ui, &t, "The image covers the canvas behind the screenshot.");
                 ui.add_space(t.spacing.grid);
                 if ui.add(Button::new(&t, "Choose image…")).clicked() {
                     choose_image(ui, cx);
@@ -450,12 +392,7 @@ fn poll_image(ui: &Ui, cx: &mut Cx) {
 /// Sets the background to the image file an `app.choose_file` result names.
 fn use_image(cx: &mut Cx, chosen: &Value) {
     if let Some(path) = chosen.get("path").and_then(Value::as_str) {
-        set(
-            cx,
-            "snap.frame.background.set",
-            json!({ "kind": "image", "path": path }),
-            None,
-        );
+        set_background(cx, json!({ "kind": "image", "path": path }), None);
     }
 }
 
@@ -464,11 +401,15 @@ fn stop_id() -> Id {
     Id::unique("shade-frame-stop")
 }
 
+/// Sends `snap.frame.background.set`.
+fn set_background(cx: &mut Cx, params: Value, coalesce: Option<&str>) {
+    set(cx, "snap.frame.background.set", params, coalesce);
+}
+
 /// Sends a whole gradient.
 fn send_gradient(cx: &mut Cx, gradient: &Value, coalesce: Option<&str>) {
-    set(
+    set_background(
         cx,
-        "snap.frame.background.set",
         json!({ "kind": "gradient", "gradient": gradient }),
         coalesce,
     );
@@ -650,7 +591,7 @@ fn stop_bar(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
             selected = i;
         }
         if response.drag_started() {
-            drag = Some((i, drag_key(ui, "stop")));
+            drag = Some((i, drag_key(ui, "frame.stop")));
         }
         if response.dragged()
             && let (Some(pos), Some((di, key))) = (response.interact_pointer_pos(), drag.as_ref())
@@ -718,7 +659,7 @@ fn angle_dial(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
     });
     let key_id = response.id.with("coalesce");
     if response.drag_started() {
-        let key = drag_key(ui, "angle");
+        let key = drag_key(ui, "frame.angle");
         ui.data_mut(|d| d.insert_temp(key_id, key));
     }
     if (response.dragged() || response.clicked())
@@ -789,7 +730,7 @@ fn stop_color(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
         .data(|d| d.get_temp::<usize>(stop_id()))
         .unwrap_or(0)
         .min(stops.len().saturating_sub(1));
-    let current = color32(stops.get(selected).and_then(|s| s.get("color")));
+    let current = color_value(stops.get(selected).and_then(|s| s.get("color")));
     let label = format!("Stop {} color", selected + 1);
     let chosen = color_row(ui, cx, &label, current);
     if let Some(color) = chosen
@@ -809,71 +750,31 @@ fn stop_color(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
     }
 }
 
-/// A labelled row of preset swatches and "+" (a custom color, parsed by `pick.parse`).
-/// Returns the color chosen this frame.
-fn color_row(ui: &mut Ui, cx: &mut Cx, label: &str, current: Option<Color32>) -> Option<Color> {
+/// A labelled row of preset swatches and "+" (a custom color, parsed by `pick.parse`; text
+/// that is not a color is a toast and stays in the entry). Returns the color chosen this frame.
+fn color_row(ui: &mut Ui, cx: &mut Cx, label: &str, current: Option<Color>) -> Option<Color> {
     let t = cx.tokens;
-    caption(ui, &t, label);
-    let custom_id = ui.scope_id().with(("shade-frame-custom", label));
-    let mut chosen = None;
-    let mut open = ui.data(|d| d.get_temp::<bool>(custom_id)).unwrap_or(false);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (name, rgb) in PRESETS {
-            let color = Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255);
-            let selected = current.is_some_and(|c| c.to_array()[..3] == rgb);
-            let swatch_name = format!("{label} {name}");
-            let out = Swatch::new(&t, color)
-                .name(Some(&swatch_name))
-                .size(24.0)
-                .shape(SwatchShape::Round)
-                .selected(selected)
-                .show(ui);
-            if out.response.clicked() {
-                chosen = Some(color);
-            }
-            if let Some(dropped) = out.dropped {
-                chosen = Some(dropped);
-            }
+    let mut typed = None;
+    let picked = ColorRow {
+        id: ui.scope_id().with(("shade-frame-custom", label)),
+        label,
+        current,
+        alpha: 1.0,
+        size: 24.0,
+        prefixed: true,
+    }
+    .show(ui, &t, |text| match parse_color(cx, text) {
+        Some(color) => {
+            typed = Some(color);
+            true
         }
-        ui.add_space(t.spacing.grid);
-        if ui
-            .add(Button::icon(
-                &t,
-                Icon::Plus,
-                format!("Custom {}", label.to_lowercase()),
-            ))
-            .clicked()
-        {
-            open = !open;
+        None => {
+            cx.toast(format!("“{text}” is not a color"));
+            false
         }
     });
-    if open {
-        let text_id = custom_id.with("text");
-        let mut text = ui
-            .data(|d| d.get_temp::<String>(text_id))
-            .unwrap_or_default();
-        let response = ui.add(
-            Entry::new(&t, &mut text, format!("{} hex", label.to_lowercase()))
-                .hint("#3584e4")
-                .monospace(),
-        );
-        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        if entered && !text.trim().is_empty() {
-            match parse_color(cx, text.trim()) {
-                Some(color) => {
-                    chosen = Some(color);
-                    open = false;
-                    text.clear();
-                }
-                None => cx.toast(format!("“{}” is not a color", text.trim())),
-            }
-        }
-        ui.data_mut(|d| d.insert_temp(text_id, text));
-    }
-    ui.data_mut(|d| d.insert_temp(custom_id, open));
     ui.add_space(t.spacing.grid);
-    chosen
+    typed.or(picked)
 }
 
 /// A color the engine parses from `text` (`pick.parse`: hex, rgb() and the rest).
@@ -959,7 +860,7 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, frame: &Value) {
     slider(ui, cx, PADDING, padding, |v| format!("{v:.0}%"), None);
     slider(ui, cx, RADIUS, radius, |v| format!("{v:.0} px"), None);
     slider(ui, cx, SHADOW, shadow, |v| shadow_text(v, opacity), None);
-    let border_color = color32(frame.pointer("/border/color"));
+    let border_color = color_value(frame.pointer("/border/color"));
     let open_id = ui.scope_id().with("shade-frame-border-color");
     let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
     slider(
@@ -968,7 +869,10 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, frame: &Value) {
         BORDER,
         border,
         |v| format!("{v:.0} px"),
-        Some((&mut open, border_color.unwrap_or(Color32::WHITE))),
+        Some((
+            &mut open,
+            color32(frame.pointer("/border/color")).unwrap_or(Color32::WHITE),
+        )),
     );
     if open && let Some(color) = color_row(ui, cx, "Border color", border_color) {
         // A border with no width shows nothing, so picking a color gives it one.
@@ -984,9 +888,9 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, frame: &Value) {
     ui.add_space(t.spacing.grid);
 }
 
-/// A labelled value slider (docs/ux-guidelines.md §5). A drag sends one coalesce key (one
-/// undo step) and previews live; a click or an arrow key is a single step. `swatch` adds a
-/// color button after the track that toggles `open`.
+/// A value slider for `spec`. A drag sends one coalesce key (one undo step) and previews
+/// live; a click or an arrow key is a single step. `swatch` adds a color button after the
+/// track that toggles `open`.
 fn slider(
     ui: &mut Ui,
     cx: &mut Cx,
@@ -998,108 +902,24 @@ fn slider(
     let t = cx.tokens;
     let c = &t.colors;
     let id = ui.scope_id().with(("shade-frame-slider", spec.name));
-    let drag: Option<(f64, String)> = ui.data(|d| d.get_temp(id));
-    let shown = drag.as_ref().map_or(current, |d| d.0);
-    caption_value(ui, &t, spec.name, &text(shown));
-
-    let knob = 20.0;
-    let swatch_w = if swatch.is_some() { 36.0 } else { 0.0 };
-    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), knob), Sense::hover());
-    let rect = Rect::from_min_max(row.min, Pos2::new(row.max.x - swatch_w, row.max.y));
-    let response = ui.interact(rect, id, Sense::click_and_drag());
-    let span = (spec.max - spec.min).max(f64::EPSILON);
-    let x0 = rect.min.x + knob / 2.0;
-    let x1 = rect.max.x - knob / 2.0;
-    let value_at = |x: f32| {
-        let f = f64::from(((x - x0) / (x1 - x0).max(1.0)).clamp(0.0, 1.0));
-        (spec.min + f * span).round()
-    };
-    let name = spec.name;
-    response.widget_info(|| {
-        let mut info = WidgetInfo::labeled(Role::Slider, true, name);
-        info.value = Some(shown);
-        info
-    });
-
-    let mut send: Option<(f64, Option<String>)> = None;
-    let mut next = drag.clone();
-    if response.drag_started() {
-        next = Some((shown, drag_key(ui, spec.param)));
+    let (send, row) = Slider {
+        id,
+        name: spec.name,
+        min: spec.min,
+        max: spec.max,
+        what: &format!("frame.{}", spec.param),
+        live: true,
+        trailing: if swatch.is_some() { 36.0 } else { 0.0 },
     }
-    if response.dragged()
-        && let (Some(pos), Some(d)) = (response.interact_pointer_pos(), next.as_mut())
-    {
-        let v = value_at(pos.x);
-        if (v - d.0).abs() > f64::EPSILON {
-            d.0 = v;
-            send = Some((v, Some(d.1.clone())));
-        }
-    }
-    if response.drag_stopped() {
-        next = None;
-    } else if response.clicked()
-        && let Some(pos) = response.interact_pointer_pos()
-    {
-        let v = value_at(pos.x);
-        if (v - current).abs() > f64::EPSILON {
-            send = Some((v, None));
-        }
-    }
-    if response.has_focus() && next.is_none() {
-        let step = ui.input(|i| {
-            if i.key_pressed(Key::ArrowRight) {
-                1.0
-            } else if i.key_pressed(Key::ArrowLeft) {
-                -1.0
-            } else {
-                0.0
-            }
-        });
-        if step != 0.0 {
-            send = Some(((current + step).clamp(spec.min, spec.max), None));
-        }
-    }
-    match &next {
-        Some(d) => ui.data_mut(|m| {
-            m.insert_temp(id, d.clone());
-        }),
-        None => ui.data_mut(|m| {
-            m.remove::<(f64, String)>(id);
-        }),
-    }
-    if let Some((v, coalesce)) = send {
+    .show(ui, &t, current, text);
+    if let Some(s) = send {
         set(
             cx,
             spec.command,
-            json!({ (spec.param): v }),
-            coalesce.as_deref(),
+            json!({ (spec.param): s.value }),
+            s.coalesce.as_deref(),
         );
     }
-
-    // Paint: track, accent fill up to the knob, knob with a soft shadow and a ring.
-    let f = ((shown - spec.min) / span).clamp(0.0, 1.0) as f32;
-    let knob_x = x0 + f * (x1 - x0);
-    let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 6.0));
-    let radius = CornerRadius::same(3);
-    let painter = ui.painter();
-    painter.rect_filled(track, radius, c.fg.gamma_multiply(0.15));
-    let filled = Rect::from_min_max(track.min, Pos2::new(knob_x, track.max.y));
-    painter.rect_filled(filled, radius, c.accent_bg);
-    let center = Pos2::new(knob_x, rect.center().y);
-    let body = Rect::from_center_size(center, Vec2::splat(knob));
-    let round = CornerRadius::same((knob / 2.0) as u8);
-    painter.add(t.shadows.small.as_shape(body, round));
-    painter.circle_filled(center, knob / 2.0, on_fill(&t));
-    painter.circle_stroke(center, knob / 2.0, Stroke::new(1.0, c.border));
-    if response.has_focus() {
-        painter.rect_stroke(
-            body.expand(2.0),
-            round,
-            Stroke::new(2.0, c.accent_fg.gamma_multiply(0.5)),
-            StrokeKind::Outside,
-        );
-    }
-
     if let Some((open, color)) = swatch {
         let size = 28.0;
         let at = Rect::from_center_size(

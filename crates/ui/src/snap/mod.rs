@@ -5,7 +5,7 @@
 //! document is open it is the editor: "New capture" and "Open" in the header, the Copy split
 //! button slot, the tool rail, and the Style, Frame and Layers tabs.
 //!
-//! Each editor slot calls one stub module, so the later stories only fill their own file:
+//! Each editor slot is one module:
 //!
 //! | Module | Called as | Area it gets |
 //! |---|---|---|
@@ -17,8 +17,11 @@
 //! | [`layers`] | `layers::show(ui, cx)` | The inspector's scroll area, Layers tab |
 //! | [`export`] | `export::header(ui, cx, &mut export)` | The header's end (right to left): Copy split button |
 //! | [`close`] | `close::show(ui, cx, &mut close)` | The stage, every frame: the "Keep this screenshot?" dialog |
+//!
+//! [`controls`] has the captions, slider and color row the Style and Frame tabs share.
 
 pub mod close;
+pub mod controls;
 pub mod export;
 pub mod frame;
 pub mod layers;
@@ -159,11 +162,6 @@ pub struct SnapScreen {
 }
 
 impl SnapScreen {
-    /// Whether the editor shows (a document is open) rather than the start screen.
-    pub fn editing(&self) -> bool {
-        self.editing
-    }
-
     /// Runs "Open": the file chooser, then `snap.open` on the chosen file (see [`Self::poll`]).
     pub fn open(&mut self, cx: &mut Cx) {
         if self.opening.is_some() {
@@ -265,19 +263,13 @@ impl Screen for SnapScreen {
         if !self.editing {
             return Vec::new();
         }
-        let active = cx
-            .session()
-            .settings()
-            .get("snap.tool")
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_else(|| "select".into());
+        let active = overlay::active_tool(cx);
         RAIL.iter()
             .map(|tool| RailItem {
                 name: tool.name,
                 icon: tool.icon,
                 key: Some(tool.key),
-                active: tool.id == active,
+                active: tool.id == active.as_str(),
                 separator_before: tool.id == FIRST_UTILITY,
             })
             .collect()

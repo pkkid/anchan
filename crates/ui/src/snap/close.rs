@@ -128,18 +128,11 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut CloseState) {
         // A failed copy is toasted and the window stays open, and so does a document that
         // changed (an edit, paste or drop) after the copy started: the clipboard lacks it.
         if result.is_ok() && fingerprint(cx) == started {
-            discard(cx);
-            state.done = true;
+            finish(cx, state);
         }
     }
-    match state.save_as.poll(ui, cx) {
-        Some(Saved::Done(_)) => {
-            discard(cx);
-            state.done = true;
-        }
-        // Back to the question: the work is still unsaved.
-        Some(Saved::Not) => state.asking = true,
-        None => {}
+    if let Some(ended) = state.save_as.poll(ui, cx) {
+        save_as_ended(cx, state, ended);
     }
     if !state.asking {
         return;
@@ -160,22 +153,28 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut CloseState) {
                 state.done = true;
             }
         }
-        Choice::Discard => {
-            discard(cx);
-            state.done = true;
-        }
+        Choice::Discard => finish(cx, state),
         Choice::SaveAs => {
             if let Some(ended) = state.save_as.start(cx, "png", 1.0) {
-                match ended {
-                    Saved::Done(_) => {
-                        discard(cx);
-                        state.done = true;
-                    }
-                    Saved::Not => state.asking = true,
-                }
+                save_as_ended(cx, state, ended);
             }
         }
         Choice::Cancel => {}
+    }
+}
+
+/// The work is safe or let go: ends the document and lets the window close.
+fn finish(cx: &mut Cx, state: &mut CloseState) {
+    discard(cx);
+    state.done = true;
+}
+
+/// Save as from the dialog ended: a written file closes the window; otherwise the work is
+/// still unsaved, so the question comes back.
+fn save_as_ended(cx: &mut Cx, state: &mut CloseState, ended: Saved) {
+    match ended {
+        Saved::Done => finish(cx, state),
+        Saved::Not => state.asking = true,
     }
 }
 

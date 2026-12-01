@@ -170,17 +170,15 @@ fn popover(ui: &mut Ui, cx: &mut Cx, state: &mut ExportState, arrow: &Response) 
             }
             ui.add_space(2.0 * g);
             separator(ui, &t);
-            if item(ui, &t, "Copy image").clicked() {
-                action = Some(Action::Copy { as_file: false });
-            }
-            if item(ui, &t, "Copy as file").clicked() {
-                action = Some(Action::Copy { as_file: true });
-            }
-            if item(ui, &t, "Save").clicked() {
-                action = Some(Action::Save);
-            }
-            if item(ui, &t, "Save as…").clicked() {
-                action = Some(Action::SaveAs);
+            for (label, item_action) in [
+                ("Copy image", Action::Copy { as_file: false }),
+                ("Copy as file", Action::Copy { as_file: true }),
+                ("Save", Action::Save),
+                ("Save as…", Action::SaveAs),
+            ] {
+                if item(ui, &t, label).clicked() {
+                    action = Some(item_action);
+                }
             }
             separator(ui, &t);
             let upload = ui.add_enabled_ui(can_upload, |ui| item(ui, &t, "Upload with command…"));
@@ -375,10 +373,10 @@ pub fn export_params(path: &str, format: &str, scale: f64, confirm: bool) -> Val
 }
 
 /// How a [`SaveAs`] ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Saved {
-    /// The document was written to this path.
-    Done(String),
+    /// The document was written.
+    Done,
     /// The chooser or the replace dialog was dismissed, or the write failed (toasted).
     Not,
 }
@@ -479,7 +477,7 @@ impl SaveAs {
         match cx.run_asking("snap.export", params) {
             Run::Done(v) => {
                 cx.toast(saved_message(&v));
-                Saved::Done(write.path)
+                Saved::Done
             }
             Run::Failed(e) if e.code == ErrorCode::NeedsConfirm && !confirm => {
                 self.replace = Some(write);

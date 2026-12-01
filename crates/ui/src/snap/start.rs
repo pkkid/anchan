@@ -6,8 +6,9 @@
 //! switches run `settings.set`.
 //!
 //! Shade's main window hides before `snap.capture` runs and comes back once it finished (for an
-//! area or screen capture, once Shade's selector closed), so it is never in the shot. The capture is queued by the dispatcher (it can block on the desktop),
-//! so the hide request goes out at least one frame before the capture starts.
+//! area or screen capture, once Shade's area selector closed), so it is never in the shot. The
+//! dispatcher queues the capture (it can block on the desktop), so the hide request goes out at
+//! least one frame before the capture starts.
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Pos2, Rect, Response, RichText,
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{Card, Row, Segmented, Switch, on_fill};
 
+use super::looks;
 use crate::dispatch::{Cx, Run, Ticket};
 
 /// A capture mode card.
@@ -78,9 +80,6 @@ pub const AFTER_CAPTURE: [(&str, &str); 3] = [
     ),
 ];
 
-/// The setting naming the Look new screenshots start with.
-pub const DEFAULT_LOOK: &str = "snap.default_look";
-
 /// A mode card's size.
 const CARD: Vec2 = Vec2::new(150.0, 120.0);
 /// A Look card's size in the inspector.
@@ -126,10 +125,10 @@ impl StartState {
         }
         self.mode = mode;
         let params = self.params(mode);
-        hide_windows(ui.ctx());
+        hide_window(ui.ctx());
         match cx.run("snap.capture", params) {
             Run::Started(ticket) => self.capturing = Some(ticket),
-            Run::Done(_) | Run::Failed(_) => show_windows(ui.ctx()),
+            Run::Done(_) | Run::Failed(_) => show_window(ui.ctx()),
         }
     }
 
@@ -144,12 +143,12 @@ impl StartState {
             // closes, so the window is never over it.
             self.selecting = cx.session().selection().is_some();
             if !self.selecting {
-                show_windows(ui.ctx());
+                show_window(ui.ctx());
             }
         }
         if self.selecting && cx.session().selection().is_none() {
             self.selecting = false;
-            show_windows(ui.ctx());
+            show_window(ui.ctx());
         }
         if self.capturing() {
             // A hidden window still needs frames to run the capture and come back.
@@ -161,14 +160,14 @@ impl StartState {
 
 /// Hides the main window for a capture. It is the viewport being drawn: the root, or its own
 /// viewport when the process started with another window.
-fn hide_windows(ctx: &egui::Context) {
+fn hide_window(ctx: &egui::Context) {
     ctx.send_viewport_cmd(ViewportCommand::Visible(false));
     ctx.send_viewport_cmd(ViewportCommand::RequestPaintWhileHidden);
     ctx.request_repaint();
 }
 
 /// Shows the main window again after a capture.
-fn show_windows(ctx: &egui::Context) {
+fn show_window(ctx: &egui::Context) {
     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(ViewportCommand::Focus);
 }
@@ -418,37 +417,22 @@ fn setting_bool(cx: &Cx, key: &str) -> bool {
 /// The Look cards: None, then each saved Look. Clicking one makes it the default.
 fn looks_row(ui: &mut Ui, cx: &mut Cx) {
     let t = cx.tokens;
-    let list = cx.query("snap.look.list", json!({})).unwrap_or_default();
-    let current = list
-        .get("default_look")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let mut names = vec![String::new()];
-    names.extend(
-        list.get("looks")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|l| l.get("name").and_then(Value::as_str).map(str::to_owned)),
-    );
+    let (list, current) = looks::list(cx);
+    let names = std::iter::once(String::new()).chain(list.into_iter().map(|l| l.name));
     let mut chosen = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(2.0 * t.spacing.grid, 2.0 * t.spacing.grid);
-        for name in &names {
-            let selected = current.eq_ignore_ascii_case(name);
-            if look_card(ui, &t, name, selected).clicked() {
-                chosen = Some(name.clone());
+        for name in names {
+            let selected = current.eq_ignore_ascii_case(&name);
+            if look_card(ui, &t, &name, selected).clicked() {
+                chosen = Some(name);
             }
         }
     });
     if let Some(name) = chosen
         && !name.eq_ignore_ascii_case(&current)
     {
-        let _ = cx.run(
-            "settings.set",
-            json!({ "key": DEFAULT_LOOK, "value": name }),
-        );
+        looks::set_default(cx, &name);
     }
 }
 

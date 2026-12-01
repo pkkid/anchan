@@ -80,6 +80,20 @@ impl Sel {
         (s.x1 > s.x0 && s.y1 > s.y0).then_some(s)
     }
 
+    /// The whole of `area`; `None` when it holds no pixel.
+    pub fn whole(area: PixelRect) -> Option<Sel> {
+        let (x, y) = (i64::from(area.x), i64::from(area.y));
+        Sel::between(
+            (x, y),
+            (x + i64::from(area.width), y + i64::from(area.height)),
+        )
+    }
+
+    /// Where it shows in the window.
+    fn on(&self, map: &Mapping) -> Rect {
+        map.rect_of(self.x0, self.y0, self.x1, self.y1)
+    }
+
     /// Width in pixels.
     pub fn width(&self) -> i64 {
         self.x1 - self.x0
@@ -261,11 +275,11 @@ struct State {
     /// A `screen` selection was committed already.
     committed: bool,
     /// The frozen monitor as a texture, with the key it was made for.
-    backdrop: Option<(Key2, TextureHandle)>,
+    backdrop: Option<(BackdropKey, TextureHandle)>,
 }
 
 /// Identifies a frozen image and area cheaply: its buffer address and the area.
-type Key2 = (usize, PixelRect);
+type BackdropKey = (usize, PixelRect);
 
 /// Draws the selector over `rect` and handles its input. `area` is the frozen desktop's
 /// pixels of the monitor the window is on; while it is `None` nothing is drawn.
@@ -294,13 +308,7 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, LABEL));
 
     let commit = match mode {
-        SelectMode::Screen if !state.committed => Sel::between(
-            (i64::from(area.x), i64::from(area.y)),
-            (
-                i64::from(area.x) + i64::from(area.width),
-                i64::from(area.y) + i64::from(area.height),
-            ),
-        ),
+        SelectMode::Screen if !state.committed => Sel::whole(area),
         SelectMode::Screen => None,
         SelectMode::Area => handle_input(&ctx, &response, &map, &mut state),
     };
@@ -321,7 +329,7 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     }
 
     let painter = ui.painter_at(rect);
-    let shown = state.sel.map(|s| map.rect_of(s.x0, s.y0, s.x1, s.y1));
+    let shown = state.sel.map(|s| s.on(&map));
     let dim = ink(&t).gamma_multiply(0.5);
     match shown {
         None => {
@@ -375,8 +383,9 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     }
 }
 
-/// The parts of `screen` outside `inner`: above, below, left and right of it.
-fn around(screen: Rect, inner: Rect) -> [Rect; 4] {
+/// The parts of `screen` outside `inner`: above, below, left and right of it. The crop's dim
+/// on the Snap stage uses it too.
+pub(crate) fn around(screen: Rect, inner: Rect) -> [Rect; 4] {
     let inner = inner.intersect(screen);
     [
         Rect::from_min_max(screen.min, pos2(screen.right(), inner.top())),
@@ -426,7 +435,7 @@ fn handle_input(
     map: &Mapping,
     state: &mut State,
 ) -> Option<Sel> {
-    let shown = state.sel.map(|s| map.rect_of(s.x0, s.y0, s.x1, s.y1));
+    let shown = state.sel.map(|s| s.on(map));
     if response.drag_started() {
         let origin = ctx
             .input(|i| i.pointer.press_origin())

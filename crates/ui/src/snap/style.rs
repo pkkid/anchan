@@ -10,29 +10,15 @@
 //! [`recolor`] is the entry point for the palette tray: a swatch click recolors the selection
 //! or sets the tool color.
 
-use egui::{
-    Align, CornerRadius, Id, Key, Layout, Pos2, Rect, RichText, Role, Sense, Stroke, StrokeKind,
-    Ui, Vec2, WidgetInfo,
-};
+use egui::{Align, Layout, RichText, Role, Sense, Ui, WidgetInfo};
 use serde_json::{Map, Value, json};
 use shade_core::Color;
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::swatch::{Swatch, SwatchShape};
-use shade_ui_kit::widgets::{Button, Card, Entry, Icon, Row, Segmented, on_fill};
+use shade_ui_kit::widgets::{Button, Card, Entry, Icon, Row, Segmented};
 
+use super::controls::{ColorRow, PRESETS, Slider, caption, format_value, note, same_rgb};
 use crate::dispatch::{Cx, Run};
-
-/// The preset colors of the color rows, as in the mockup: red, orange, yellow, green, blue,
-/// white and black. Annotation content, not chrome, so they are not tokens.
-pub const PRESETS: [(&str, [u8; 3]); 7] = [
-    ("Red", [224, 27, 36]),
-    ("Orange", [255, 120, 0]),
-    ("Yellow", [246, 211, 45]),
-    ("Green", [46, 194, 126]),
-    ("Blue", [53, 132, 228]),
-    ("White", [255, 255, 255]),
-    ("Black", [0, 0, 0]),
-];
 
 /// One annotation kind as the Style tab shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,21 +144,12 @@ impl Subject {
                 style,
             };
         }
-        let tool = cx
-            .session()
-            .settings()
-            .get("snap.tool")
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default();
-        let Some(k) = kind(&tool) else {
+        let settings = cx.session().settings();
+        let tool = settings.get("snap.tool").ok();
+        let Some(k) = tool.as_ref().and_then(Value::as_str).and_then(kind) else {
             return Subject::None;
         };
-        let style = cx
-            .session()
-            .settings()
-            .get(&format!("snap.style.{}", k.id))
-            .ok();
+        let style = settings.get(&format!("snap.style.{}", k.id)).ok();
         Subject::Tool {
             kind: k,
             style: flat(k.id, style.as_ref()),
@@ -235,10 +212,7 @@ fn flat(kind: &str, style: Option<&Value>) -> Map<String, Value> {
 /// in Snap (docs/ux-guidelines.md §2). A highlighter keeps its translucency.
 pub fn recolor(cx: &mut Cx, color: Color) {
     let subject = Subject::read(cx);
-    let current = subject
-        .style()
-        .and_then(|s| s.get("color"))
-        .and_then(|v| serde_json::from_value::<Color>(v.clone()).ok());
+    let current = color_of(subject.style(), "color");
     let color = match (subject.kind(), current) {
         (Some(k), Some(cur)) if k.id == "highlighter" => color.with_alpha(cur.a()).unwrap_or(color),
         _ => color,
@@ -259,30 +233,21 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let subject = Subject::read(cx);
     header(ui, &t, &subject);
     ui.add_space(3.0 * t.spacing.grid);
-    let Some(k) = subject.kind() else {
-        let text = if matches!(subject, Subject::None) {
-            "Select an annotation, or pick a drawing tool, to change its style."
-        } else {
-            "The selection mixes kinds: a color recolors them all."
-        };
-        if !matches!(subject, Subject::None) {
-            color_row(ui, cx, &subject, "COLOR", "color");
+    let hint = match subject.kind() {
+        Some(k) => {
+            options(ui, cx, &subject, k);
+            k.hint
         }
-        ui.add_space(2.0 * t.spacing.grid);
-        ui.label(
-            RichText::new(text)
-                .size(t.type_scale.caption)
-                .color(t.colors.fg_dim),
-        );
-        return;
+        None if matches!(subject, Subject::None) => {
+            "Select an annotation, or pick a drawing tool, to change its style."
+        }
+        None => {
+            color_row(ui, cx, &subject, "COLOR", "color");
+            "The selection mixes kinds: a color recolors them all."
+        }
     };
-    options(ui, cx, &subject, k);
     ui.add_space(2.0 * t.spacing.grid);
-    ui.label(
-        RichText::new(k.hint)
-            .size(t.type_scale.caption)
-            .color(t.colors.fg_dim),
-    );
+    note(ui, &t, hint);
 }
 
 /// The title row: the kind (or "Style") and, for a selection, "N selected" at the end.
@@ -502,29 +467,6 @@ const HIDE_SHAPES: [(&str, &str); 3] = [
     ("Ellipse", "ellipse"),
 ];
 
-/// A small caps section label.
-fn caption(ui: &mut Ui, t: &Tokens, text: &str) {
-    ui.label(
-        RichText::new(text.to_uppercase())
-            .size(t.type_scale.caption)
-            .color(t.colors.fg_dim),
-    );
-}
-
-/// A section label with a value at the end (`WIDTH ... 5 px`).
-fn caption_value(ui: &mut Ui, t: &Tokens, text: &str, value: &str) {
-    ui.horizontal(|ui| {
-        caption(ui, t, text);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
-                RichText::new(value)
-                    .size(t.type_scale.caption)
-                    .color(t.colors.fg),
-            );
-        });
-    });
-}
-
 /// A labelled segmented control over `choices`, setting `key`.
 fn choice(
     ui: &mut Ui,
@@ -554,76 +496,33 @@ fn choice(
 
 /// The color of `key` in `style`.
 fn color_of(style: Option<&Map<String, Value>>, key: &str) -> Option<Color> {
-    style
-        .and_then(|s| s.get(key))
-        .and_then(|v| serde_json::from_value::<Color>(v.clone()).ok())
+    style.and_then(|s| s.get(key)).and_then(color_value)
 }
 
-/// A preset as a color, with `alpha` kept (a highlighter stays translucent).
-fn preset(rgb: [u8; 3], alpha: f64) -> Color {
-    let c = Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255);
-    c.with_alpha(alpha).unwrap_or(c)
+/// A color style value (`null` or anything else is none).
+fn color_value(v: &Value) -> Option<Color> {
+    serde_json::from_value(v.clone()).ok()
 }
 
-/// Whether two colors show the same RGB.
-fn same_rgb(a: Color, b: Color) -> bool {
-    a.to_rgba8()[..3] == b.to_rgba8()[..3]
-}
-
-/// A labelled row of preset swatches and "+" (a custom color as text) setting `key`.
+/// A labelled row of preset swatches and "+" (a custom color as text, which the engine parses:
+/// a bad value comes back as a toast) setting `key`.
 fn color_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, label: &str, key: &str) {
     let t = cx.tokens;
-    caption(ui, &t, label);
     let current = color_of(subject.style(), key);
-    let alpha = current.map_or(1.0, |c| c.a());
-    let custom_id = ui.scope_id().with(("shade-style-custom", key));
-    let mut chosen = None;
-    let mut open = ui.data(|d| d.get_temp::<bool>(custom_id)).unwrap_or(false);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (name, rgb) in PRESETS {
-            let color = preset(rgb, alpha);
-            let selected = current.is_some_and(|c| same_rgb(c, color));
-            let out = Swatch::new(&t, color)
-                .name(Some(name))
-                .size(28.0)
-                .shape(SwatchShape::Round)
-                .selected(selected)
-                .show(ui);
-            if out.response.clicked() {
-                chosen = Some(json!(color));
-            }
-            if let Some(dropped) = out.dropped {
-                chosen = Some(json!(dropped));
-            }
-        }
-        ui.add_space(t.spacing.grid);
-        let name = format!("Custom {}", label.to_lowercase());
-        if ui.add(Button::icon(&t, Icon::Plus, name)).clicked() {
-            open = !open;
-        }
-    });
-    if open {
-        let text_id = custom_id.with("text");
-        let mut text = ui
-            .data(|d| d.get_temp::<String>(text_id))
-            .unwrap_or_default();
-        let response = ui.add(
-            Entry::new(&t, &mut text, format!("{} hex", label.to_lowercase()))
-                .hint("#3584e4")
-                .monospace(),
-        );
-        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        if entered && !text.trim().is_empty() {
-            // The engine parses the text (hex or rgb()); a bad value comes back as a toast.
-            chosen = Some(json!(text.trim()));
-            open = false;
-            text.clear();
-        }
-        ui.data_mut(|d| d.insert_temp(text_id, text));
+    let mut typed = None;
+    let picked = ColorRow {
+        id: ui.scope_id().with(("shade-style-custom", key)),
+        label,
+        current,
+        alpha: current.map_or(1.0, |c| c.a()),
+        size: 28.0,
+        prefixed: false,
     }
-    ui.data_mut(|d| d.insert_temp(custom_id, open));
-    if let Some(color) = chosen {
+    .show(ui, &t, |text| {
+        typed = Some(json!(text));
+        true
+    });
+    if let Some(color) = typed.or_else(|| picked.map(|c| json!(c))) {
         subject.apply(cx, json!({ (key): color }), None);
     }
     ui.add_space(2.0 * t.spacing.grid);
@@ -633,9 +532,7 @@ fn color_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, label: &str, key: &str
 fn fill_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, fill: Option<&Value>) {
     let t = cx.tokens;
     caption(ui, &t, "Fill");
-    let current = fill
-        .filter(|v| !v.is_null())
-        .and_then(|v| serde_json::from_value::<Color>(v.clone()).ok());
+    let current = fill.and_then(color_value);
     let mut chosen: Option<Value> = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -649,7 +546,7 @@ fn fill_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, fill: Option<&Value>) {
         }
         ui.add_space(t.spacing.grid);
         for (name, rgb) in PRESETS {
-            let color = preset(rgb, 1.0);
+            let color = Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255);
             let selected = current.is_some_and(|c| same_rgb(c, color));
             let label = format!("{name} fill");
             let out = Swatch::new(&t, color)
@@ -760,6 +657,7 @@ struct Spec {
 }
 
 impl Spec {
+    /// A width or size in pixels.
     const fn px(name: &'static str, key: &'static str, min: f64, max: f64) -> Spec {
         Spec {
             name,
@@ -772,141 +670,24 @@ impl Spec {
     }
 }
 
-/// The slider's state while a drag runs: the shown value and the drag's coalesce key.
-#[derive(Debug, Clone)]
-struct SliderDrag {
-    value: f64,
-    coalesce: String,
-}
-
-/// Formats a slider value with its unit: `5 px`, `0.5 px`, `80%`.
-fn format_value(v: f64, unit: &str) -> String {
-    if (v - v.round()).abs() < 0.05 {
-        format!("{v:.0}{unit}")
-    } else {
-        format!("{v:.1}{unit}")
-    }
-}
-
-/// A labelled value slider (docs/ux-guidelines.md §5): an accent-filled pill track and a
-/// round knob. A drag on a selection sends `snap.annot.update` with one coalesce key per drag
-/// (one undo step); on a tool it saves the style once, when the drag ends. Left and Right
-/// step it by one while it has focus.
+/// A value slider for `spec`. A drag on a selection sends `snap.annot.update` with one
+/// coalesce key per drag (one undo step); on a tool it saves the style once, when the drag
+/// ends.
 fn slider(ui: &mut Ui, cx: &mut Cx, subject: &Subject, spec: Spec, current: f64) {
     let t = cx.tokens;
-    let c = &t.colors;
-    let id = ui.scope_id().with(("shade-style-slider", spec.key));
-    let drag: Option<SliderDrag> = ui.data(|d| d.get_temp(id));
-    let shown = drag.as_ref().map_or(current, |d| d.value);
-    caption_value(ui, &t, spec.name, &format_value(shown, spec.unit));
-
-    let knob = 20.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), knob), Sense::hover());
-    let response = ui.interact(rect, id, Sense::click_and_drag());
-    let span = (spec.max - spec.min).max(f64::EPSILON);
-    let x0 = rect.min.x + knob / 2.0;
-    let x1 = rect.max.x - knob / 2.0;
-    let value_at = |x: f32| {
-        let f = f64::from(((x - x0) / (x1 - x0).max(1.0)).clamp(0.0, 1.0));
-        (spec.min + f * span).round()
-    };
-    let name = spec.name;
-    response.widget_info(|| {
-        let mut info = WidgetInfo::labeled(Role::Slider, true, name);
-        info.value = Some(shown);
-        info
-    });
-
-    let mut send: Option<(f64, Option<String>)> = None;
-    let mut next = drag.clone();
-    if response.drag_started() {
-        let counter_id = Id::unique("shade-style-drag-counter");
-        let n = ui.data_mut(|d| {
-            let n = d.get_temp::<u64>(counter_id).unwrap_or(0) + 1;
-            d.insert_temp(counter_id, n);
-            n
-        });
-        next = Some(SliderDrag {
-            value: shown,
-            coalesce: format!("style.{}.{n}", spec.key),
-        });
+    let (send, _) = Slider {
+        id: ui.scope_id().with(("shade-style-slider", spec.key)),
+        name: spec.name,
+        min: spec.min,
+        max: spec.max,
+        what: &format!("style.{}", spec.key),
+        live: matches!(subject, Subject::Selection { .. }),
+        trailing: 0.0,
     }
-    if response.dragged()
-        && let (Some(pos), Some(d)) = (response.interact_pointer_pos(), next.as_mut())
-    {
-        let v = value_at(pos.x);
-        if (v - d.value).abs() > f64::EPSILON {
-            d.value = v;
-            if matches!(subject, Subject::Selection { .. }) {
-                send = Some((v, Some(d.coalesce.clone())));
-            }
-        }
-    }
-    if response.drag_stopped() {
-        if let Some(d) = next.take()
-            && matches!(subject, Subject::Tool { .. })
-            && (d.value - current).abs() > f64::EPSILON
-        {
-            send = Some((d.value, None));
-        }
-    } else if response.clicked()
-        && let Some(pos) = response.interact_pointer_pos()
-    {
-        let v = value_at(pos.x);
-        if (v - current).abs() > f64::EPSILON {
-            send = Some((v, None));
-        }
-    }
-    if response.has_focus() && next.is_none() {
-        let step = ui.input(|i| {
-            if i.key_pressed(Key::ArrowRight) {
-                1.0
-            } else if i.key_pressed(Key::ArrowLeft) {
-                -1.0
-            } else {
-                0.0
-            }
-        });
-        if step != 0.0 {
-            let v = (current + step).clamp(spec.min, spec.max);
-            send = Some((v, None));
-        }
-    }
-    match &next {
-        Some(d) => ui.data_mut(|m| {
-            m.insert_temp(id, d.clone());
-        }),
-        None => ui.data_mut(|m| {
-            m.remove::<SliderDrag>(id);
-        }),
-    }
-    if let Some((v, coalesce)) = send {
-        let v = v.clamp(spec.min, spec.max) / spec.scale;
-        subject.apply(cx, json!({ (spec.key): v }), coalesce.as_deref());
-    }
-
-    // Paint: track, accent fill up to the knob, knob with a soft shadow and a ring.
-    let f = ((shown - spec.min) / span).clamp(0.0, 1.0) as f32;
-    let knob_x = x0 + f * (x1 - x0);
-    let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 6.0));
-    let radius = CornerRadius::same(3);
-    let painter = ui.painter();
-    painter.rect_filled(track, radius, c.fg.gamma_multiply(0.15));
-    let filled = Rect::from_min_max(track.min, Pos2::new(knob_x, track.max.y));
-    painter.rect_filled(filled, radius, c.accent_bg);
-    let center = Pos2::new(knob_x, rect.center().y);
-    let body = Rect::from_center_size(center, Vec2::splat(knob));
-    let round = CornerRadius::same((knob / 2.0) as u8);
-    painter.add(t.shadows.small.as_shape(body, round));
-    painter.circle_filled(center, knob / 2.0, on_fill(&t));
-    painter.circle_stroke(center, knob / 2.0, Stroke::new(1.0, c.border));
-    if response.has_focus() {
-        painter.rect_stroke(
-            body.expand(2.0),
-            round,
-            Stroke::new(2.0, c.accent_fg.gamma_multiply(0.5)),
-            StrokeKind::Outside,
-        );
+    .show(ui, &t, current, |v| format_value(v, spec.unit));
+    if let Some(s) = send {
+        let v = s.value / spec.scale;
+        subject.apply(cx, json!({ (spec.key): v }), s.coalesce.as_deref());
     }
     ui.add_space(2.0 * t.spacing.grid);
 }

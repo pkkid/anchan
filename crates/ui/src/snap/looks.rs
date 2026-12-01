@@ -7,8 +7,8 @@
 //! state (the name being typed, the open dialog) lives in egui memory.
 
 use egui::{
-    Align, CornerRadius, Id, Key, Layout, Pos2, Rect, Response, RichText, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo,
+    Align, CornerRadius, Id, Key, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind,
+    Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
 use shade_core::ErrorCode;
@@ -16,7 +16,8 @@ use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::menu::{Dropdown, context};
 use shade_ui_kit::widgets::{AlertDialog, Appearance, Button, Card, Entry, Row};
 
-use super::frame::{caption, name_text, paint_miniature, read};
+use super::controls::{caption, note};
+use super::frame::{name_text, paint_miniature, read};
 use crate::dispatch::{Cx, Run};
 
 /// The setting naming the Look new screenshots start with.
@@ -136,10 +137,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     }
 
     if looks.is_empty() {
-        ui.label(
-            RichText::new("No Looks yet. Save the frame to reuse it on other screenshots.")
-                .size(t.type_scale.caption)
-                .color(t.colors.fg_dim),
+        note(
+            ui,
+            &t,
+            "No Looks yet. Save the frame to reuse it on other screenshots.",
         );
     } else {
         let mut apply = None;
@@ -183,7 +184,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 }
 
 /// Sets the Look new screenshots start with (empty for none).
-fn set_default(cx: &mut Cx, name: &str) {
+pub fn set_default(cx: &mut Cx, name: &str) {
     let _ = cx.run(
         "settings.set",
         json!({ "key": DEFAULT_LOOK, "value": name }),

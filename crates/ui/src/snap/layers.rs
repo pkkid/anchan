@@ -8,14 +8,15 @@
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Align2, CornerRadius, FontId, Layout, Pos2, Rect, Response, RichText, Role, Sense,
-    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    Align, Align2, CornerRadius, FontId, Layout, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{Button, Icon};
 
 use super::RAIL;
+use super::controls::{format_value, note};
 use super::style::kind;
 use crate::dispatch::Cx;
 
@@ -81,12 +82,7 @@ pub fn layers(state: &Value) -> Vec<Layer> {
 
 /// A width for a summary: `5 px`, `0.5 px`.
 fn px(v: Option<f64>) -> String {
-    let v = v.unwrap_or(0.0);
-    if (v - v.round()).abs() < 0.05 {
-        format!("{v:.0} px")
-    } else {
-        format!("{v:.1} px")
-    }
+    format_value(v.unwrap_or(0.0), " px")
 }
 
 /// Capitalizes a style value: `curved` to `Curved`.
@@ -184,12 +180,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         .cloned()
         .unwrap_or_default();
 
-    ui.label(
-        RichText::new(
-            "Top of the list draws on top. Drag to reorder. Ctrl-click to select several.",
-        )
-        .size(t.type_scale.caption)
-        .color(t.colors.fg_dim),
+    note(
+        ui,
+        &t,
+        "Top of the list draws on top. Drag to reorder. Ctrl-click to select several.",
     );
     ui.add_space(2.0 * g);
 
@@ -206,10 +200,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         responses.push(response);
     }
     if list.is_empty() {
-        ui.label(
-            RichText::new("No annotations yet. Draw on the image with a tool from the rail.")
-                .size(t.type_scale.caption)
-                .color(t.colors.fg_dim),
+        note(
+            ui,
+            &t,
+            "No annotations yet. Draw on the image with a tool from the rail.",
         );
     }
     let size = match (

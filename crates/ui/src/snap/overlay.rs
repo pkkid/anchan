@@ -2,9 +2,10 @@
 //! the pointer and key input that becomes `canvas` gestures and commands.
 //!
 //! It works in the stage area with the [`StageView`] that [`super::stage::show`] fills. Each
-//! egui event becomes one `shade_canvas` [`Input`] in document coordinates (through [`StageView::map`]); the controller sees a [`Context`] built fresh from
-//! the session for that event, and its commands run through [`Cx::run`] before the next event,
-//! so a drag sees its own edits. Then the controller's display list is drawn on top.
+//! egui event becomes one `shade_canvas` [`Input`] in document coordinates (through
+//! [`StageView::map`]); the controller sees a [`Context`] built fresh from the session for that
+//! event, and its commands run through [`Cx::run`] before the next event, so a drag sees its
+//! own edits. Then the controller's display list is drawn on top.
 //!
 //! - A press on the stage (not on the OSD or a popover) starts a gesture; its moves and release
 //!   go to the canvas wherever the pointer is, until the release.
@@ -31,7 +32,7 @@ use egui::{
     PointerButton, Pos2, Rect, Shape, Stroke, TextFormat, Ui, Vec2, pos2,
 };
 use serde_json::{Value, json};
-use shade_canvas::display::{GuideKind, OutlinePath, OutlineRole, TextEdit};
+use shade_canvas::display::{DisplayList, GuideKind, OutlinePath, OutlineRole, TextEdit};
 use shade_canvas::{
     Button, Context, Controller, DisplayItem, Input, Key, Modifiers, Output, ToolId, View, tools,
 };
@@ -153,31 +154,38 @@ impl Canvas {
     /// renders it with the document through `snap.render`'s `draft`, so it looks exactly as
     /// it will once added. `zoom` is screen points per document pixel.
     pub fn draft(&mut self, cx: &Cx, zoom: f64) -> Option<DocShape> {
-        let (tool, style) = self.options(cx);
-        let controller = &self.controller;
-        let list = with_context(cx, View::new(zoom), tool, style.as_ref(), |ctx| {
-            controller.display(ctx)
-        })?;
-        list.items.into_iter().find_map(|item| match item {
-            DisplayItem::Preview(shape) => Some(*shape),
-            _ => None,
-        })
+        self.display(cx, zoom)?
+            .items
+            .into_iter()
+            .find_map(|item| match item {
+                DisplayItem::Preview(shape) => Some(*shape),
+                _ => None,
+            })
     }
 
-    /// The crop's Apply: Enter, as the crop tool takes it (docs/ux-guidelines.md §7, Crop).
-    pub fn apply_crop(&mut self, cx: &mut Cx, map: Option<DocMap>) {
+    /// Sends a press of `key` with no modifiers: the crop's Apply is Enter, as the crop tool
+    /// takes it (docs/ux-guidelines.md §7, Crop), and Esc drops a pending crop.
+    pub fn press(&mut self, cx: &mut Cx, map: Option<DocMap>, key: Key) {
         let _ = self.send(
             cx,
             map,
             Input::Key {
-                key: Key::Enter,
+                key,
                 mods: Modifiers::NONE,
             },
         );
     }
-}
 
-impl Canvas {
+    /// The controller's display list at `zoom` screen points per document pixel. `None` with
+    /// no document.
+    fn display(&mut self, cx: &Cx, zoom: f64) -> Option<DisplayList> {
+        let (tool, style) = self.options(cx);
+        let controller = &self.controller;
+        with_context(cx, View::new(zoom), tool, style.as_ref(), |ctx| {
+            controller.display(ctx)
+        })
+    }
+
     /// The active tool and what its [`Context::style`] carries: the style the settings hold
     /// for a drawing tool, the crop's options, or the eyedropper's (the previous tool and its
     /// style). Notes a tool switch from anywhere (the rail, a key, the eyedropper itself).
@@ -200,8 +208,8 @@ impl Canvas {
     }
 }
 
-/// The active tool (`snap.tool`).
-fn active_tool(cx: &Cx) -> ToolId {
+/// The active tool (`snap.tool`; the select tool when it cannot be read).
+pub fn active_tool(cx: &Cx) -> ToolId {
     cx.session()
         .settings()
         .get("snap.tool")
@@ -261,15 +269,8 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
     let Some(map) = view.map else {
         return;
     };
-    let stage = ui.max_rect();
-    let view_zoom = View::new(map.zoom());
-    let (tool, style) = view.canvas.options(cx);
-    let controller = &view.canvas.controller;
-    let list = with_context(cx, view_zoom, tool, style.as_ref(), |ctx| {
-        controller.display(ctx)
-    });
-    if let Some(list) = list {
-        let painter = ui.painter_at(stage);
+    if let Some(list) = view.canvas.display(cx, map.zoom()) {
+        let painter = ui.painter_at(ui.max_rect());
         for item in &list.items {
             draw(&painter, &cx.tokens, &map, item);
         }
@@ -285,15 +286,16 @@ fn mods_of(m: egui::Modifiers) -> Modifiers {
     }
 }
 
+/// The canvas button of egui's. The middle button pans the stage, so it has none.
 fn button_of(b: PointerButton) -> Option<Button> {
     match b {
         PointerButton::Primary => Some(Button::Primary),
         PointerButton::Secondary => Some(Button::Secondary),
-        PointerButton::Middle => Some(Button::Middle),
         _ => None,
     }
 }
 
+/// The canvas key of egui's: the editing keys, arrows, letters and digits.
 fn key_of(key: EKey) -> Option<Key> {
     Some(match key {
         EKey::Escape => Key::Escape,
@@ -342,12 +344,9 @@ fn route_input(ui: &Ui, cx: &mut Cx, view: &mut StageView, map: DocMap, stage: R
             } => {
                 let Some(b) = button_of(button) else { continue };
                 let mods = mods_of(modifiers);
-                // The middle button pans the stage. Only a primary press is captured (the
-                // canvas drags with it alone); others reach the canvas on the stage only.
-                let primary = button == PointerButton::Primary;
-                if button == PointerButton::Middle {
-                    continue;
-                }
+                // Only a primary press is captured (the canvas drags with it alone); the
+                // secondary button reaches the canvas on the stage only.
+                let primary = b == Button::Primary;
                 if pressed {
                     if !on_stage(pos) {
                         continue;
@@ -612,18 +611,7 @@ fn crop_dim(
     let outer = map.rect(bounds);
     let inner = map.rect(keep).intersect(outer);
     let dim = Color32::BLACK.gamma_multiply(CROP_DIM);
-    for r in [
-        Rect::from_min_max(outer.min, pos2(outer.max.x, inner.min.y)),
-        Rect::from_min_max(pos2(outer.min.x, inner.max.y), outer.max),
-        Rect::from_min_max(
-            pos2(outer.min.x, inner.min.y),
-            pos2(inner.min.x, inner.max.y),
-        ),
-        Rect::from_min_max(
-            pos2(inner.max.x, inner.min.y),
-            pos2(outer.max.x, inner.max.y),
-        ),
-    ] {
+    for r in crate::select::around(outer, inner) {
         if r.is_positive() {
             painter.rect_filled(r, 0.0, dim);
         }
