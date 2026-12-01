@@ -89,6 +89,12 @@ impl SnapState {
         self.document.as_ref()
     }
 
+    /// The open document, or `disabled` when there is none. Commands whose `enabled` check is
+    /// [`needs_document`] use it as a bug guard.
+    pub(crate) fn require_document(&self) -> Result<&Document, Error> {
+        self.document().ok_or_else(no_document)
+    }
+
     /// The file the document was opened from, if any.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
@@ -240,16 +246,18 @@ pub(crate) fn apply(session: &mut Session, op: Op) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Why a command that needs an open document is disabled.
+const NO_DOCUMENT: &str = "No image is open";
+
 fn no_document() -> Error {
-    Error::new(shade_core::ErrorCode::Disabled, "No image is open")
+    Disabled::new(NO_DOCUMENT).into()
 }
 
 /// `enabled` for commands that need an open document.
 pub(crate) fn needs_document(session: &Session, _: &Value) -> Result<(), Disabled> {
-    if session.snap().document().is_some() {
-        Ok(())
-    } else {
-        Err(Disabled::new("No image is open"))
+    match session.snap().document() {
+        Some(_) => Ok(()),
+        None => Err(Disabled::new(NO_DOCUMENT)),
     }
 }
 

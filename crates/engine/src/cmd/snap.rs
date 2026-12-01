@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shade_core::geometry::PixelRect;
-use shade_core::{Error, ErrorCode, RgbaImage, ScaleFactor};
+use shade_core::{Error, RgbaImage, ScaleFactor};
 use shade_doc::{Aspect, CropTarget, Document, Op};
 use shade_platform::{CaptureMode, CaptureRequest, ClipboardData};
 
@@ -304,9 +304,8 @@ fn crop_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         (None, CropTarget::Shot) if ratio.is_some() => {
             let img = session
                 .snap()
-                .document()
-                .map(|d| (d.source().image().width(), d.source().image().height()))
-                .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))?;
+                .require_document()
+                .map(|d| (d.source().image().width(), d.source().image().height()))?;
             PixelRect {
                 x: 0,
                 y: 0,

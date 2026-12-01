@@ -206,11 +206,7 @@ struct DeleteParams {
 
 /// The open document's frame, or the `disabled` error `needs_document` gives.
 fn frame(session: &Session) -> Result<&FrameSettings, Error> {
-    session
-        .snap()
-        .document()
-        .map(|d| d.frame())
-        .ok_or_else(|| Error::new(shade_core::ErrorCode::Disabled, "No image is open"))
+    session.snap().require_document().map(|d| d.frame())
 }
 
 /// Applies `field` unless it changes nothing, and returns the document state.

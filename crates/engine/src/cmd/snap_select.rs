@@ -44,10 +44,13 @@ struct CommitParams {
     rect: PixelRect,
 }
 
+/// Why the selector commands are disabled while it is closed.
+const NOT_OPEN: &str = "No capture is being selected";
+
 fn is_open(session: &Session, _: &Value) -> Result<(), Disabled> {
     match session.selection() {
         Some(_) => Ok(()),
-        None => Err(Disabled::new("No capture is being selected")),
+        None => Err(Disabled::new(NOT_OPEN)),
     }
 }
 
@@ -58,7 +61,7 @@ fn commit(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: CommitParams = parse(params)?;
     let selection = session
         .selection()
-        .ok_or_else(|| CmdError::from(Disabled::new("No capture is being selected")))?;
+        .ok_or_else(|| CmdError::from(Disabled::new(NOT_OPEN)))?;
     let image = selection.crop(p.rect)?;
     let scale = selection.scale();
     let mut out = super::snap::finish_capture(session, image, scale)?;

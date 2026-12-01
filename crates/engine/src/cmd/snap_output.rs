@@ -121,14 +121,11 @@ struct CopyParams {
 
 /// The open document rendered at `scale`.
 pub(crate) fn rendered(session: &Session, scale: f64) -> Result<RgbaImage, Error> {
-    output::render(&mut Renderer::new(), open_document(session)?, scale)
-}
-
-fn open_document(session: &Session) -> Result<&Document, Error> {
-    session
-        .snap()
-        .document()
-        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))
+    output::render(
+        &mut Renderer::new(),
+        session.snap().require_document()?,
+        scale,
+    )
 }
 
 /// `doc` with `draft` added on top, as `snap.annot.add` adds a new annotation: a copy, so
@@ -153,12 +150,12 @@ fn render(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         return preview(session, scale, p.path.is_some(), p.draft);
     }
     let drafted = match p.draft {
-        Some(draft) => Some(with_draft(open_document(session)?, draft)?),
+        Some(draft) => Some(with_draft(session.snap().require_document()?, draft)?),
         None => None,
     };
     let doc = match &drafted {
         Some(doc) => doc,
-        None => open_document(session)?,
+        None => session.snap().require_document()?,
     };
     let image = output::render(&mut Renderer::new(), doc, scale)?;
     let place = output::placement(doc, scale)?;
@@ -206,9 +203,7 @@ fn preview(
         ));
     }
     let (snap, cache) = session.snap_and_preview();
-    let doc = snap
-        .document()
-        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))?;
+    let doc = snap.require_document()?;
     let drafted = draft.map(|d| with_draft(doc, d)).transpose()?;
     let shown = cache.render(drafted.as_ref().unwrap_or(doc), scale)?;
     Ok(json!({
@@ -281,9 +276,7 @@ fn save(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
 /// the session's save dir. Returns where it went.
 pub(crate) fn save_document(session: &mut Session) -> Result<(PathBuf, SourceFormat), Error> {
     let state = session.snap();
-    let doc = state
-        .document()
-        .ok_or_else(|| Error::new(ErrorCode::Disabled, "No image is open"))?;
+    let doc = state.require_document()?;
     let (path, format, bytes, version) = match (state.path(), state.format()) {
         (Some(path), Some(format)) => {
             let bytes = match format {

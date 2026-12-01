@@ -51,11 +51,19 @@ struct CommitParams {
     add: bool,
 }
 
+/// Why the loupe commands are disabled while it is closed.
+const NOT_OPEN: &str = "The loupe is not open";
+
 fn is_open(session: &Session, _: &Value) -> Result<(), Disabled> {
     match session.loupe() {
         Some(_) => Ok(()),
-        None => Err(Disabled::new("The loupe is not open")),
+        None => Err(Disabled::new(NOT_OPEN)),
     }
+}
+
+/// The colors a multi-pick has collected, as JSON.
+fn picks_json(loupe: &Loupe) -> Vec<Value> {
+    loupe.picks().iter().copied().map(color_json).collect()
 }
 
 /// `{ width, height, scale, monitors, picks }` of the open loupe.
@@ -65,7 +73,7 @@ fn info(loupe: &Loupe) -> Value {
         "height": loupe.image().height(),
         "scale": loupe.scale().get(),
         "monitors": crate::select::monitors_json(loupe.monitors(), loupe.image()),
-        "picks": loupe.picks().iter().copied().map(color_json).collect::<Vec<_>>(),
+        "picks": picks_json(loupe),
     })
 }
 
@@ -91,12 +99,13 @@ fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 fn open_loupe(session: &Session) -> Result<&Loupe, CmdError> {
     session
         .loupe()
-        .ok_or_else(|| Disabled::new("The loupe is not open").into())
+        .ok_or_else(|| Disabled::new(NOT_OPEN).into())
 }
 
 /// Samples the frozen pixel. With `add`, collects it and returns `{ open: true, picks, color,
-/// copied: null }`, `color` being the unchanged Pick state. Without, picks it (with any colors collected so far) as
-/// [`finish_picks`] describes and closes the loupe: `{ open: false, picks, color, copied }`.
+/// copied: null }`, `color` being the unchanged Pick state. Without, picks it (with any colors
+/// collected so far) as [`finish_picks`] describes and closes the loupe: `{ open: false,
+/// picks, color, copied }`.
 fn commit(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: CommitParams = parse_params(params)?;
     let loupe = open_loupe(session)?;
@@ -106,9 +115,9 @@ fn commit(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         let picks = match session.loupe_mut() {
             Some(l) => {
                 l.push(color)?;
-                info(l)["picks"].take()
+                picks_json(l)
             }
-            None => return Err(Disabled::new("The loupe is not open").into()),
+            None => return Err(Disabled::new(NOT_OPEN).into()),
         };
         return Ok(json!({
             "open": true,
@@ -117,7 +126,6 @@ fn commit(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
             "copied": null,
         }));
     }
-    let loupe = open_loupe(session)?;
     let mut picks = loupe.picks().to_vec();
     let add = !picks.is_empty();
     picks.push(color);

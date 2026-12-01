@@ -336,10 +336,7 @@ fn add(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         (_, None) => {}
     }
     let shape = to_shape(kind, shape)?;
-    let doc = session
-        .snap()
-        .document()
-        .ok_or_else(|| Error::new(shade_core::ErrorCode::Disabled, "No image is open"))?;
+    let doc = session.snap().require_document()?;
     let id = doc
         .next_annotation_id()
         .ok_or_else(|| Error::bad_params("this document has run out of annotation ids"))?;
@@ -380,10 +377,7 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
             "geometry changes one annotation at a time",
         ));
     }
-    let doc = session
-        .snap()
-        .document()
-        .ok_or_else(|| Error::new(shade_core::ErrorCode::Disabled, "No image is open"))?;
+    let doc = session.snap().require_document()?;
     let mut ops = Vec::with_capacity(p.ids.len());
     for &id in &p.ids {
         let old = doc
@@ -467,10 +461,7 @@ fn reorder(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     };
     // Try it on a copy first (cheap: the image is shared), so a reorder that changes nothing
     // records no step and leaves the document clean.
-    let doc = session
-        .snap()
-        .document()
-        .ok_or_else(|| Error::new(shade_core::ErrorCode::Disabled, "No image is open"))?;
+    let doc = session.snap().require_document()?;
     let order = |d: &shade_doc::Document| d.annotations().iter().map(|a| a.id).collect::<Vec<_>>();
     let mut probe = doc.clone();
     probe.apply(op.clone())?;
