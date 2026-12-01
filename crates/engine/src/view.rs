@@ -19,12 +19,50 @@ pub enum Tool {
     /// The Pick window.
     #[serde(rename = "pick")]
     Pick,
-    /// The mini picker.
-    #[serde(rename = "pick-mini")]
-    PickMini,
     /// The ruler.
     #[serde(rename = "ruler")]
     Ruler,
+}
+
+impl Tool {
+    /// The setting that holds the size the main window shows this tool in (`snap.mode`,
+    /// `pick.mode`), or `None` for the ruler, which has one size.
+    pub const fn mode_key(self) -> Option<&'static str> {
+        match self {
+            Tool::Snap => Some("snap.mode"),
+            Tool::Pick => Some("pick.mode"),
+            Tool::Ruler => None,
+        }
+    }
+}
+
+/// The size the main window shows a tool in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// The whole editor: tool switcher, rail, stage and inspector.
+    #[default]
+    Full,
+    /// A small fixed-size window with the tool's essentials.
+    Mini,
+}
+
+impl Mode {
+    /// The other size.
+    pub const fn other(self) -> Mode {
+        match self {
+            Mode::Full => Mode::Mini,
+            Mode::Mini => Mode::Full,
+        }
+    }
+
+    /// The id stored in settings: `full` or `mini`.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Mode::Full => "full",
+            Mode::Mini => "mini",
+        }
+    }
 }
 
 /// One thing the UI should do with its windows.
@@ -100,7 +138,9 @@ mod tests {
 
     #[test]
     fn tools_and_requests_serialize_as_the_catalogue_names() {
-        assert_eq!(json!(Tool::PickMini), json!("pick-mini"));
+        assert_eq!(json!(Tool::Pick), json!("pick"));
+        assert_eq!(json!(Mode::Mini), json!(Mode::Mini.id()));
+        assert_eq!(Mode::Full.other(), Mode::Mini);
         assert_eq!(
             json!(WindowRequest::ShowWindowMenu { tool: Tool::Ruler }),
             json!({"kind": "show_window_menu", "tool": "ruler"})

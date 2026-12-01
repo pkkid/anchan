@@ -1,8 +1,9 @@
-//! The mini picker window (docs/ux-guidelines.md §3): a compact Pick, 360 × 556, with its own
-//! header (Adjust and Palettes tabs, title, pin, menu and close).
+//! The mini picker (docs/ux-guidelines.md §3): Pick's mini window, 360 × 556, with its own
+//! header (the full-window button, Adjust and Palettes tabs, title, pin, menu and close).
 //!
-//! The app opens it as its own viewport for `app.open { tool: "pick-mini" }` and calls [`show`]
-//! each frame with the window's whole area. Its keys resolve in the `pick` context.
+//! The app draws it in the main window, in place of the shell, while `pick.mode` is mini, and
+//! calls [`show`] each frame with the window's whole area. Its keys resolve in the `pick`
+//! context.
 //!
 //! - [`adjust`]: the swatch, the value row, the sliders and the active palette strip.
 //! - [`palettes`]: search and new, the active palette as a grid, the others as strips, Import
@@ -24,17 +25,22 @@ use egui::{
 };
 use shade_ui_kit::Tokens;
 use shade_ui_kit::widgets::{
-    Button, ButtonLayout, HeaderBar, Icon, Segmented, WindowButton, headerbar, menu as kit_menu,
-    window,
+    Button, ButtonLayout, HeaderBar, Icon, Segmented, headerbar, menu as kit_menu, window,
 };
 
+use serde_json::json;
+
 use crate::dispatch::{Cx, Ticket};
+use crate::mode;
+use crate::shell::ShellOutput;
 
 /// The window's size in points.
 pub const SIZE: Vec2 = Vec2::new(360.0, 556.0);
 
-/// The tabs, in order.
+/// The tabs, in order: their accessible names and tooltips.
 pub const TABS: &[&str] = &["Adjust", "Palettes"];
+/// The tabs' icons, in [`TABS`] order.
+pub const TAB_ICONS: &[Icon] = &[Icon::Adjust, Icon::Palettes];
 
 /// The accessible name of the header's pin button (Always on Top).
 pub const PIN_NAME: &str = "Pin window";
@@ -117,14 +123,15 @@ impl Default for MiniState {
     }
 }
 
-/// Draws the mini picker over `rect`. Returns the window button clicked, if any.
+/// Draws the mini picker over `rect` and reports what the user did to the window: a window
+/// button, or a drag on the header that moves it.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     cx: &mut Cx,
     state: &mut MiniState,
     layout: &ButtonLayout,
-) -> Option<WindowButton> {
+) -> ShellOutput {
     let t = cx.tokens;
     palettes::collect_files(cx, state);
     // A new viewport starts at the normal level: a window reopened while pinned asks again.
@@ -143,13 +150,12 @@ pub fn show(
     // The whole window, header included, takes the right-click for the context menu;
     // everything drawn after it sits on top and keeps its own clicks.
     let background = ui.interact(rect, ui.scope_id().with("shade-mini-body"), Sense::click());
+    let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
+    let grab = mode::header_grab(ui, header_rect, "shade-mini-header");
 
     let mut header = ui.new_child(
         UiBuilder::new()
-            .max_rect(Rect::from_min_size(
-                rect.min,
-                Vec2::new(rect.width(), header_h),
-            ))
+            .max_rect(header_rect)
             .layout(Layout::top_down(Align::Min)),
     );
     let title = match state.tab {
@@ -158,13 +164,18 @@ pub fn show(
     };
     let shown = state.tab;
     let mut tab = shown;
+    let mut expand = false;
     let out = HeaderBar::new(&t, title)
         .button_layout(layout.clone())
         .top_radius(window::radius(&t, rounded))
         .show(
             &mut header,
             |ui| {
-                let _ = ui.add(Segmented::new(&t, "shade-mini-tabs", &mut tab, TABS));
+                expand = ui
+                    .add(Button::icon(&t, Icon::Expand, mode::TO_FULL).flat())
+                    .clicked();
+                let tabs = Segmented::new(&t, "shade-mini-tabs", &mut tab, TABS).icons(TAB_ICONS);
+                let _ = ui.add(tabs);
             },
             |ui| {
                 let button = ui.add(Button::icon(&t, Icon::Menu, MENU_NAME).flat());
@@ -177,6 +188,9 @@ pub fn show(
     if tab != shown {
         state.tab = tab;
     }
+    if expand {
+        let _ = cx.run("app.mode", json!({ "tool": "pick", "mode": "full" }));
+    }
 
     let mut inner = ui.new_child(
         UiBuilder::new()
@@ -188,9 +202,15 @@ pub fn show(
         _ => adjust::show(&mut inner, cx, state),
     }
     let _ = kit_menu::context(&t, &background, |m| menu::context(m, cx, state));
+    let _ = kit_menu::context(&t, &grab, |m| menu::context(m, cx, state));
     // Fixed size: an outline, and no resize edges.
     window::border(ui.painter(), rect, &t, rounded);
-    out.window
+    ShellOutput {
+        window: out.window,
+        drag: grab.drag_started(),
+        toggle_maximize: false,
+        resize: None,
+    }
 }
 
 /// Turns Always on Top on or off. The window level is a request to the compositor: GNOME on

@@ -14,7 +14,7 @@ only reports what the user did; the caller sends the command.
 | Widget module | What it holds |
 |---|---|
 | `button` | `Button` (flat, raised, accent, destructive; label, icon or both, with a tooltip) and the `Icon` set |
-| `segmented` | `Segmented`, the segmented control |
+| `segmented` | `Segmented`, the segmented control; `icons` shows icons in place of the labels (which stay the names and tooltips) |
 | `headerbar` | `HeaderBar` with GNOME's `ButtonLayout` |
 | `card` | `Card` of `Row`s (libadwaita's boxed list) |
 | `entry`, `switch` | `Entry` and `Switch` |

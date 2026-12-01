@@ -24,7 +24,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use shade_control::ControlInstance;
 use shade_core::{Error, ErrorCode, SystemClock};
-use shade_engine::{Config, Envelope, Session, Tool, WindowRequest};
+use shade_engine::{Config, Envelope, Mode, Session, Tool, WindowRequest};
 use shade_fs::AppDirs;
 use shade_platform::{Fixture, Incoming, Instance, InstanceRequest, Platform, Role};
 
@@ -54,6 +54,11 @@ impl Launch {
     /// `app.open { tool }`: a new UI primary starts with that tool's window.
     pub fn open(tool: Tool) -> Launch {
         Launch::in_window(tool, "app.open", json!({ "tool": tool }))
+    }
+
+    /// `app.open { tool, mode }`: as [`Launch::open`], showing Snap or Pick in `mode`.
+    pub fn open_in(tool: Tool, mode: Mode) -> Launch {
+        Launch::in_window(tool, "app.open", json!({ "tool": tool, "mode": mode }))
     }
 
     /// A command a new UI primary runs in `tool`'s window, just after making it
@@ -644,13 +649,13 @@ mod tests {
     }
 
     #[test]
-    fn a_new_ui_primary_for_the_mini_picker_makes_it_the_root_window() {
-        let launch = Launch::open(Tool::PickMini);
+    fn a_new_ui_primary_for_the_mini_picker_starts_the_main_window_mini() {
+        let launch = Launch::open_in(Tool::Pick, Mode::Mini);
         let mut out = Vec::new();
         let (app, options) = ui_of(prepare_ui(fixture_session(1), &launch, &mut out));
-        assert!(app.is_open(shade_ui::Window::Mini));
-        assert_eq!(app.main_tool(), None);
-        assert_eq!(app.root_window(), shade_ui::Window::Mini);
+        assert_eq!(app.main_tool(), Some(Tool::Pick));
+        assert_eq!(app.session().mode(Tool::Pick), Mode::Mini);
+        assert_eq!(app.root_window(), shade_ui::Window::Main);
         assert_eq!(options.viewport.title.as_deref(), Some("Pick"));
         assert_eq!(options.viewport.inner_size, Some(shade_ui::mini::SIZE));
         assert_eq!(options.viewport.resizable, Some(false));

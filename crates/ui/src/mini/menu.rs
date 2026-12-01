@@ -2,9 +2,9 @@
 //!
 //! - [`context`]: right-click anywhere on the window, or the header's menu button. Always on
 //!   Top and Show Opacity are view state; Color Format picks the format of the value entry and
-//!   lists every format with the current color written in it (`pick.format.list`); Open Full
-//!   Window runs `app.open { tool: pick }`; Paste Color runs `pick.paste`. Preferences waits for
-//!   its window and is shown disabled.
+//!   lists every format with the current color written in it (`pick.format.list`); Full Window
+//!   runs `app.mode { tool: pick, mode: full }`, as the header's expand button does; Paste
+//!   Color runs `pick.paste`. Preferences waits for its window and is shown disabled.
 //! - [`swatch`]: right-click on a palette color: Use Color (`pick.set`), Rename… (in place, then
 //!   `palette.color.rename`), Move to Palette (`palette.color.move`), Set as Active Palette
 //!   (`palette.activate`, on a palette that is not active) and Remove (`palette.color.remove`).
@@ -22,7 +22,7 @@ use crate::pick::formats;
 pub const ALWAYS_ON_TOP: &str = "Always on Top";
 pub const SHOW_OPACITY: &str = "Show Opacity";
 pub const COLOR_FORMAT: &str = "Color Format";
-pub const OPEN_FULL: &str = "Open Full Window";
+pub const FULL_WINDOW: &str = "Full Window";
 pub const PASTE: &str = "Paste Color";
 pub const PREFERENCES: &str = "Preferences";
 
@@ -76,8 +76,8 @@ pub fn context(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState) {
         m.ui().close();
     }
     m.separator();
-    if m.item(OPEN_FULL, None).clicked() {
-        let _ = cx.run("app.open", json!({ "tool": "pick" }));
+    if m.item(FULL_WINDOW, None).clicked() {
+        let _ = cx.run("app.mode", json!({ "tool": "pick", "mode": "full" }));
     }
     if m.item(PASTE, None).clicked() {
         let _ = cx.run("pick.paste", json!({}));

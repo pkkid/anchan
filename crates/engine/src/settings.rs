@@ -123,6 +123,8 @@ const fn format_ids() -> [&'static str; Format::ALL.len()] {
     }
     ids
 }
+/// The main window's sizes, as `snap.mode` and `pick.mode` store them.
+pub const MODES: &[&str] = &["full", "mini"];
 /// The ruler orientations, as `ruler.orientation` stores them.
 pub const ORIENTATIONS: &[&str] = &["horizontal", "vertical"];
 /// The ruler preset ids, as `ruler.preset` stores them.
@@ -313,6 +315,8 @@ pub static KEYS: &[KeySpec] = &[
         Kind::Choice(SNAP_TOOLS),
         DefaultValue::Str("select"),
     ),
+    key("snap.mode", Kind::Choice(MODES), DefaultValue::Str("full")),
+    key("pick.mode", Kind::Choice(MODES), DefaultValue::Str("full")),
     style_key("snap.style.pen", AnnotationKind::Pen),
     style_key("snap.style.highlighter", AnnotationKind::Highlighter),
     style_key("snap.style.line", AnnotationKind::Line),

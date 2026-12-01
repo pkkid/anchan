@@ -23,12 +23,24 @@ pub const NARROW: Vec2 = Vec2::new(760.0, 600.0);
 /// An app on a Fixture session (no screen), styled `scheme` through the `general.style`
 /// setting, with `tool` open.
 pub fn app(scheme: Scheme, tool: Tool) -> App {
-    let session = Session::new().unwrap();
+    styled(Session::new().unwrap(), scheme, tool)
+}
+
+/// As [`app`], with `tool` in its mini window (`app.mode`).
+pub fn mini_app(scheme: Scheme, tool: Tool) -> App {
+    let mut session = Session::new().unwrap();
+    session
+        .execute("app.mode", json!({ "tool": tool, "mode": "mini" }))
+        .unwrap();
+    styled(session, scheme, tool)
+}
+
+/// An app over `session` with `tool` open, styled `scheme`.
+fn styled(session: Session, scheme: Scheme, tool: Tool) -> App {
     let mut app = ShadeApp::new(session, tool).unwrap();
-    let style = scheme.name();
     let set = app.run(
         "settings.set",
-        json!({ "key": "general.style", "value": style }),
+        json!({ "key": "general.style", "value": scheme.name() }),
     );
     assert!(matches!(set, Run::Done(_)), "{set:?}");
     Rc::new(RefCell::new(app))

@@ -587,9 +587,7 @@ pub(crate) fn finish_picks(
     let model = session.pick().current().model();
     apply(session, ModelColor::from_color(model, last), None)?;
     if after.ends_with("show") {
-        session.push_window_request(WindowRequest::OpenTool {
-            tool: Tool::PickMini,
-        });
+        session.push_window_request(WindowRequest::OpenTool { tool: Tool::Pick });
     }
     Ok(json!({
         "color": session.pick().to_json(),

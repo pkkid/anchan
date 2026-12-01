@@ -20,7 +20,7 @@ use crate::select::Selection;
 use crate::settings::{Settings, SettingsMut};
 use crate::snap::SnapState;
 use crate::spec::{CmdError, Effect, Needs};
-use crate::view::{Outbox, WindowRequest};
+use crate::view::{Mode, Outbox, Tool, WindowRequest};
 
 /// One running Shade: the registry plus all state commands read and change.
 ///
@@ -134,6 +134,15 @@ impl Session {
 
     pub(crate) fn settings_mut(&mut self) -> SettingsMut<'_> {
         SettingsMut::of(self.config_mut())
+    }
+
+    /// The size the main window shows `tool` in (`snap.mode`, `pick.mode`); always full for
+    /// the ruler. Change it with `app.mode`.
+    pub fn mode(&self, tool: Tool) -> Mode {
+        match tool.mode_key().map(|key| self.settings().get_str(key)) {
+            Some(id) if id == Mode::Mini.id() => Mode::Mini,
+            _ => Mode::Full,
+        }
     }
 
     /// The Pick color: current color, model and "Was". Change it only through `pick.*`.

@@ -91,14 +91,14 @@ fn pick_window_and_mini_forward_app_open() -> TestResult {
     let home = Home::new("M2.19-open")?;
     let screen = home.screen(&[BLUE])?;
     let _primary = home.spawn(&["serve", "--screen", &screen])?;
-    for (flag, tool) in [("--window", "pick"), ("--mini", "pick-mini")] {
+    for (flag, mode) in [("--window", "full"), ("--mini", "mini")] {
         let out = home.run(&["pick", flag])?;
         let got = out.json()?;
         // The headless primary has no window, so it refuses `app.open` with its own envelope.
         assert_eq!(got["ok"], false, "{flag}: {got}");
         assert_eq!(out.code, Some(1), "{flag}");
-        let direct = home.request("app.open", json!({"tool": tool}))?;
-        assert_eq!(got, direct, "{flag} forwards app.open {{ tool: {tool} }}");
+        let direct = home.request("app.open", json!({"tool": "pick", "mode": mode}))?;
+        assert_eq!(got, direct, "{flag} forwards app.open {{ mode: {mode} }}");
     }
     Ok(())
 }

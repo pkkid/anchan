@@ -18,7 +18,8 @@
 //! | [`export`] | `export::header(ui, cx, &mut export)` | The header's end (right to left): Copy split button |
 //! | [`close`] | `close::show(ui, cx, &mut close)` | The stage, every frame: the "Keep this screenshot?" dialog |
 //!
-//! [`controls`] has the captions, slider and color row the Style and Frame tabs share.
+//! [`controls`] has the captions, slider and color row the Style and Frame tabs share, and
+//! [`mini`] is Snap's mini window (`snap.mode` mini), drawn by the app in place of the shell.
 
 pub mod close;
 pub mod controls;
@@ -26,6 +27,7 @@ pub mod export;
 pub mod frame;
 pub mod layers;
 pub mod looks;
+pub mod mini;
 pub mod overlay;
 pub mod stage;
 pub mod start;
@@ -154,6 +156,8 @@ pub struct SnapScreen {
     pub export: export::ExportState,
     /// The close dialog's state.
     pub close: close::CloseState,
+    /// The mini window's preview.
+    pub thumb: mini::Thumb,
     /// An `app.choose_file` for "Open" in flight.
     opening: Option<Ticket>,
     /// A Select tool click or drag on the stage ended with something selected: the inspector
@@ -175,7 +179,7 @@ impl SnapScreen {
     }
 
     /// Collects the results of queued commands: the chosen file of "Open" and a capture.
-    fn poll(&mut self, ui: &Ui, cx: &mut Cx) {
+    pub(crate) fn poll(&mut self, ui: &Ui, cx: &mut Cx) {
         if let Some(ticket) = self.opening
             && let Some(result) = cx.finished(ticket)
         {

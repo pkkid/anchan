@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 
 use egui::{Key, Modifiers};
 use serde_json::json;
-use shade_engine::Tool;
+use shade_engine::{Mode, Tool};
 use shade_ui::Window;
 use shade_ui::shell::{INSPECTOR_WIDTH, NARROW_BELOW, TRAY_HEIGHT};
 use shade_ui_kit::{Scheme, assert_snapshot};
 
-use crate::support::{NARROW, WIDE, app, harness, pick_hex, sent};
+use crate::support::{NARROW, WIDE, app, harness, mini_app, pick_hex, sent};
 
 #[test]
 fn shell_snapshots_match_in_dark_light_and_narrow() {
@@ -173,9 +173,9 @@ fn an_image_paste_reaches_the_paste_key() {
 
 #[test]
 fn toasts_and_busy_show_in_the_mini_picker_when_it_is_alone() {
-    let app = app(Scheme::Dark, Tool::PickMini);
+    let app = mini_app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
-    assert!(!app.borrow().is_open(Window::Main));
+    assert_eq!(app.borrow().main_mode(), Some(Mode::Mini));
     let _ = app.borrow_mut().run("pick.sample", json!({}));
     ui.step();
     assert!(
@@ -204,26 +204,14 @@ fn closing_the_last_window_requests_quit() {
 }
 
 #[test]
-fn closing_one_of_two_windows_keeps_running() {
-    let app = app(Scheme::Dark, Tool::Pick);
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
-    let _ = app
-        .borrow_mut()
-        .run("app.open", json!({ "tool": "pick-mini" }));
-    ui.run().unwrap();
-    assert!(app.borrow().is_open(Window::Mini));
-    assert!(ui.has(shade_ui::mini::PIN_NAME), "the mini picker is drawn");
-
-    app.borrow_mut().close(Window::Main);
-    ui.run().unwrap();
-    assert!(
-        !app.borrow().session().quit_requested(),
-        "the mini picker is still open"
-    );
-
-    ui.click("Close").unwrap();
-    assert!(!app.borrow().is_open(Window::Mini));
-    assert!(app.borrow().session().quit_requested());
+fn closing_a_mini_window_closes_the_main_window() {
+    for tool in [Tool::Pick, Tool::Snap] {
+        let app = mini_app(Scheme::Dark, tool);
+        let mut ui = harness(&app, Scheme::Dark, WIDE);
+        ui.click("Close").unwrap();
+        assert!(!app.borrow().is_open(Window::Main), "{tool:?}");
+        assert!(app.borrow().session().quit_requested(), "{tool:?}");
+    }
 }
 
 #[test]

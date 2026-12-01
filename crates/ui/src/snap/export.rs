@@ -242,7 +242,7 @@ fn separator(ui: &mut Ui, t: &shade_ui_kit::Tokens) {
 }
 
 /// Collects the results of the queued copy, Open with and Save as.
-fn poll(ui: &Ui, cx: &mut Cx, state: &mut ExportState) {
+pub(crate) fn poll(ui: &Ui, cx: &mut Cx, state: &mut ExportState) {
     if let Some((ticket, as_file, started)) = state.copying
         && let Some(result) = cx.finished(ticket)
     {
@@ -260,7 +260,7 @@ fn poll(ui: &Ui, cx: &mut Cx, state: &mut ExportState) {
 }
 
 /// Runs `snap.copy`, as a file when `as_file`.
-fn start_copy(cx: &mut Cx, state: &mut ExportState, as_file: bool) {
+pub(crate) fn start_copy(cx: &mut Cx, state: &mut ExportState, as_file: bool) {
     if state.copying.is_some() {
         return;
     }
@@ -287,7 +287,7 @@ fn copied(cx: &mut Cx, state: &mut ExportState, as_file: bool, started: Option<u
 }
 
 /// Runs `snap.save` and names the file it wrote.
-fn save(cx: &mut Cx) {
+pub(crate) fn save(cx: &mut Cx) {
     if let Run::Done(v) = cx.run("snap.save", json!({})) {
         cx.toast(saved_message(&v));
     }

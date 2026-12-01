@@ -5,6 +5,7 @@
 //! - [`keys`]: key presses through the engine keymap.
 //! - [`grab`]: moving and resizing a window through the compositor.
 //! - [`screen`] and [`shell`]: the [`Screen`] trait and the shared shell that lays it out.
+//! - [`mode`]: the main window's full and mini sizes and the button that swaps them.
 //! - The tools: [`pick`] (screen, stage, adjust, formats, library), [`palette_tray`], [`mini`],
 //!   [`snap`], [`ruler`], and [`loupe`] and [`select`] (full-screen over a frozen desktop,
 //!   sharing [`magnifier`] and [`monitor`]).
@@ -20,6 +21,7 @@ pub mod keys;
 pub mod loupe;
 pub mod magnifier;
 pub mod mini;
+pub mod mode;
 pub mod monitor;
 pub mod palette_tray;
 pub mod pick;

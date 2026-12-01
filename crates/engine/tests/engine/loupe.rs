@@ -79,10 +79,8 @@ fn open_then_commit_sets_copies_and_records_in_the_config_file() {
     assert_eq!(picked_today(&mut s), ["#00FF00"]);
     assert_eq!(
         s.take_window_requests(),
-        [WindowRequest::OpenTool {
-            tool: Tool::PickMini
-        }],
-        "copy-show asks for the mini picker"
+        [WindowRequest::OpenTool { tool: Tool::Pick }],
+        "copy-show shows Pick, in the size it was left in"
     );
 
     // It is in shade.json on disk.

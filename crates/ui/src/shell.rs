@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! +--------------------------------------------------------------+-------------+
-//! | [Snap|Pick|Ruler] [start actions]   Title / subtitle   [end] [≡] [x]        |  header 48
+//! | [Snap|Pick|Ruler] [start actions]   Title / subtitle  [end] [⤡] [≡] [x]     |  header 48
 //! +------+-------------------------------------------------------+-------------+
 //! | rail |                     stage                             |  inspector  |
 //! +------+-------------------------------------------------------+  340 px     |
@@ -12,7 +12,8 @@
 //!
 //! Under [`NARROW_BELOW`] points wide, the inspector becomes an overlay sidebar toggled by the
 //! "Inspector" header button, and the tray shows the active palette only. The shell draws the
-//! layout and the switcher; a [`Screen`] fills each slot.
+//! layout, the switcher and the mini-window button ([`mode::button`]); a [`Screen`] fills each
+//! slot.
 
 use std::cell::RefCell;
 
@@ -29,6 +30,7 @@ use shade_ui_kit::widgets::{
 };
 
 use crate::dispatch::Cx;
+use crate::mode;
 use crate::screen::{RailItem, Screen};
 
 /// The inspector's width.
@@ -254,6 +256,7 @@ fn header(
             if quit == Some(true) {
                 let _ = cx.run("app.quit", json!({}));
             }
+            let _ = mode::button(ui, cx, screen.tool());
             screen.header_end(ui, cx);
             if narrow
                 && ui

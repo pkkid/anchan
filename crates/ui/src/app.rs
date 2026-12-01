@@ -3,9 +3,11 @@
 //!
 //! Windows:
 //!
-//! - **Main**: the shared shell showing the Snap or the Pick screen.
-//!   `app.open { tool: "snap" | "pick" }` shows it with that screen.
-//! - **Mini picker** (`pick-mini`), **ruler**: from `app.open`.
+//! - **Main**: Snap or Pick, from `app.open { tool: "snap" | "pick" }`. It shows the tool in
+//!   the size its mode setting names ([`Session::mode`], set by `app.mode`): the shared shell
+//!   when full, the tool's mini window ([`mini`], [`crate::snap::mini`]) when mini. A swap
+//!   resizes the window in place; the full size the person left is kept for the way back.
+//! - **Ruler**: from `app.open { tool: "ruler" }`.
 //! - **Loupe**: full screen while the session has a loupe (`pick.loupe.open`).
 //! - **Select**: Snap's area selector, full screen while the session has a selection
 //!   (`snap.capture` in area or screen mode).
@@ -30,13 +32,14 @@
 
 use egui::{Color32, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
 use serde_json::{Value, json};
-use shade_engine::{CmdError, Context, Keymap, Session, Tool, WindowRequest};
+use shade_engine::{CmdError, Context, Keymap, Mode, Session, Tool, WindowRequest};
 use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::widgets::{ButtonLayout, WindowButton};
 use shade_ui_kit::{Scheme, Tokens, apply};
 
 use crate::dispatch::{Cx, Dispatcher, Run};
 use crate::mini::{self, MiniState};
+use crate::mode;
 use crate::monitor::{self, Probe};
 use crate::pick::PickScreen;
 use crate::ruler;
@@ -54,10 +57,8 @@ pub const APP_ID: &str = "io.github.pkkid.Shade";
 /// A Shade window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Window {
-    /// The main window with the shell (Snap or Pick).
+    /// The main window: Snap or Pick, full or mini.
     Main,
-    /// The mini picker.
-    Mini,
     /// The ruler.
     Ruler,
     /// The eyedropper's loupe.
@@ -68,19 +69,12 @@ pub enum Window {
 
 impl Window {
     /// Every window, in the order the root viewport prefers them when it takes one over.
-    pub const ALL: [Window; 5] = [
-        Window::Main,
-        Window::Mini,
-        Window::Ruler,
-        Window::Loupe,
-        Window::Select,
-    ];
+    pub const ALL: [Window; 4] = [Window::Main, Window::Ruler, Window::Loupe, Window::Select];
 
     /// The window a tool opens in.
     pub fn of(tool: Tool) -> Window {
         match tool {
             Tool::Snap | Tool::Pick => Window::Main,
-            Tool::PickMini => Window::Mini,
             Tool::Ruler => Window::Ruler,
         }
     }
@@ -113,7 +107,10 @@ pub struct ShadeApp {
     applied: Option<Tokens>,
     /// The screen the main window shows, or `None` when it is closed.
     main: Option<Tool>,
-    mini: bool,
+    /// The size the main window showed last frame, to tell a swap.
+    main_mode: Option<Mode>,
+    /// The main window's full size, kept while it is mini. `None` is [`MAIN_SIZE`].
+    full_size: Option<Vec2>,
     ruler: bool,
     pick: PickScreen,
     snap: SnapScreen,
@@ -161,7 +158,8 @@ impl ShadeApp {
             tokens: Tokens::adwaita(Scheme::Light, ADWAITA_BLUE),
             applied: None,
             main: None,
-            mini: false,
+            main_mode: None,
+            full_size: None,
             ruler: false,
             pick: PickScreen::default(),
             snap: SnapScreen::default(),
@@ -249,7 +247,6 @@ impl ShadeApp {
     pub fn is_open(&self, window: Window) -> bool {
         match window {
             Window::Main => self.main.is_some(),
-            Window::Mini => self.mini,
             Window::Ruler => self.ruler,
             Window::Loupe => self.session.loupe().is_some(),
             Window::Select => self.session.selection().is_some(),
@@ -266,7 +263,6 @@ impl ShadeApp {
     pub fn close(&mut self, window: Window) {
         match window {
             Window::Main => self.main = None,
-            Window::Mini => self.mini = false,
             Window::Ruler => self.ruler = false,
             Window::Loupe => {
                 let _ = self.run("pick.loupe.cancel", json!({}));
@@ -315,7 +311,6 @@ impl ShadeApp {
     fn open(&mut self, tool: Tool) {
         match tool {
             Tool::Snap | Tool::Pick => self.main = Some(tool),
-            Tool::PickMini => self.mini = true,
             Tool::Ruler => self.ruler = true,
         }
     }
@@ -327,7 +322,6 @@ impl ShadeApp {
                     self.close_main();
                 }
             }
-            Tool::PickMini => self.mini = false,
             Tool::Ruler => self.ruler = false,
         }
     }
@@ -408,6 +402,7 @@ impl ShadeApp {
             _ if self.ruler => self.builder(Window::Ruler).inner_size,
             _ => None,
         };
+        self.follow_mode(&ctx);
         self.sync_root(&ctx);
         let first = Window::ALL.into_iter().filter(|w| self.in_root(*w));
         let rest = Window::ALL.into_iter().filter(|w| !self.in_root(*w));
@@ -431,6 +426,35 @@ impl ShadeApp {
             self.quitting = true;
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
         }
+    }
+
+    /// The size the main window shows its tool in, while it is open.
+    pub fn main_mode(&self) -> Option<Mode> {
+        self.main.map(|tool| self.session.mode(tool))
+    }
+
+    /// Notices a swap of the main window's size. Going mini keeps the full size the person
+    /// left (none when maximized, which the swap ends) for the way back; the builder
+    /// ([`Self::builder`]) then asks for the new size.
+    fn follow_mode(&mut self, ctx: &egui::Context) {
+        let mode = self.main_mode();
+        if mode == self.main_mode {
+            return;
+        }
+        let was = std::mem::replace(&mut self.main_mode, mode);
+        if was == Some(Mode::Full) && mode == Some(Mode::Mini) && !self.embedded {
+            let id = self.viewport(Window::Main);
+            let info = ctx
+                .input(|i| i.raw.viewports.get(&id).cloned())
+                .unwrap_or_default();
+            if info.maximized == Some(true) || info.fullscreen == Some(true) {
+                ctx.send_viewport_cmd_to(id, ViewportCommand::Fullscreen(false));
+                ctx.send_viewport_cmd_to(id, ViewportCommand::Maximized(false));
+            } else if let Some(rect) = info.inner_rect {
+                self.full_size = Some(rect.size());
+            }
+        }
+        ctx.request_repaint();
     }
 
     /// Asks for the ruler's background blur on the root viewport's native `window` (the eframe
@@ -523,18 +547,20 @@ impl ShadeApp {
     /// so the root can be reshaped from any window into any other.
     fn builder(&self, window: Window) -> ViewportBuilder {
         let base = match window {
-            Window::Main => ViewportBuilder::default()
-                .with_title("Shade")
-                .with_inner_size(MAIN_SIZE)
-                .with_min_inner_size([360.0, 400.0])
-                .with_resizable(true)
-                .with_transparent(true),
-            Window::Mini => ViewportBuilder::default()
-                .with_title("Pick")
-                .with_inner_size(mini::SIZE)
-                .with_min_inner_size(mini::SIZE)
-                .with_resizable(false)
-                .with_transparent(true),
+            Window::Main => match self.main.filter(|_| self.main_mode() == Some(Mode::Mini)) {
+                Some(tool) => ViewportBuilder::default()
+                    .with_title(if tool == Tool::Snap { "Snap" } else { "Pick" })
+                    .with_inner_size(mode::mini_size(tool))
+                    .with_min_inner_size(mode::mini_size(tool))
+                    .with_resizable(false)
+                    .with_transparent(true),
+                None => ViewportBuilder::default()
+                    .with_title("Shade")
+                    .with_inner_size(self.full_size.unwrap_or(Vec2::from(MAIN_SIZE)))
+                    .with_min_inner_size([360.0, 400.0])
+                    .with_resizable(true)
+                    .with_transparent(true),
+            },
             Window::Ruler => {
                 let mut builder = ruler::viewport(&self.session, APP_ID);
                 if let Some(size) = self.ruler_size {
@@ -552,7 +578,10 @@ impl ShadeApp {
                 .with_resizable(false)
                 .with_transparent(true),
         };
-        let on_top = window == Window::Mini && self.mini_state.on_top;
+        let on_top = window == Window::Main
+            && self.main == Some(Tool::Pick)
+            && self.main_mode() == Some(Mode::Mini)
+            && self.mini_state.on_top;
         base.with_app_id(APP_ID)
             .with_decorations(false)
             .with_fullscreen(matches!(window, Window::Loupe | Window::Select))
@@ -571,29 +600,26 @@ impl ShadeApp {
         }
         if self.in_root(window) {
             let rect = ui.ctx().content_rect();
-            if self.draw(window, ui, rect) {
-                self.close(window);
-            }
+            self.draw(window, ui, rect);
             return;
         }
         let builder = self.builder(window);
         let id = self.viewport(window);
         let closed = ui.ctx().show_viewport_immediate(id, builder, |ui, _| {
             let rect = ui.max_rect();
-            let closed = self.draw(window, ui, rect);
-            closed || close_requested(ui.ctx())
+            self.draw(window, ui, rect);
+            close_requested(ui.ctx())
         });
         if closed {
             self.close_window(window);
         }
     }
 
-    /// Draws `window` over `rect` of `ui`, whichever viewport that is. Returns whether its
-    /// own close button was clicked (the main window handles its own).
-    fn draw(&mut self, window: Window, ui: &mut Ui, rect: egui::Rect) -> bool {
+    /// Draws `window` over `rect` of `ui`, whichever viewport that is. The main window acts
+    /// on its own window buttons; the others have none.
+    fn draw(&mut self, window: Window, ui: &mut Ui, rect: egui::Rect) {
         let ctx = ui.ctx().clone();
         let host = self.overlay_host();
-        let mut closed = false;
         if window == Window::Main {
             self.main_window(ui, &ctx, rect);
         } else {
@@ -605,16 +631,12 @@ impl ShadeApp {
                 Window::Ruler => Some(Context::Ruler),
                 Window::Loupe => Some(Context::Loupe),
                 Window::Select => Some(Context::Select),
-                Window::Main | Window::Mini => Some(Context::Pick),
+                Window::Main => None,
             };
             if let Some(context) = keys {
                 keys::handle(&ctx, &self.keymap, context, &mut cx);
             }
             match window {
-                Window::Mini => {
-                    let button = mini::show(ui, rect, &mut cx, &mut self.mini_state, &self.layout);
-                    closed = button == Some(WindowButton::Close);
-                }
                 Window::Ruler => ruler::show(ui, rect, &mut cx),
                 Window::Loupe => loupe::show(ui, rect, &mut cx, area),
                 Window::Select => select::show(ui, rect, &mut cx, area),
@@ -622,21 +644,28 @@ impl ShadeApp {
             }
         }
         if host == Some(window) {
-            overlays(&mut self.dispatch, &self.tokens, window != Window::Main, ui);
+            // The shell's header shows the busy state itself; a mini window has no room.
+            let in_shell = window == Window::Main && self.main_mode() == Some(Mode::Full);
+            overlays(&mut self.dispatch, &self.tokens, !in_shell, ui);
         }
-        closed
     }
 
-    /// Draws the main window's shell and acts on what it reports: keys, the header grab, the
-    /// window buttons and a close the screen held back.
+    /// Draws the main window, the shell or the tool's mini window, and acts on what it
+    /// reports: keys, the header grab, the window buttons and a close the screen held back.
     fn main_window(&mut self, ui: &mut Ui, ctx: &egui::Context, rect: egui::Rect) {
         let Some(tool) = self.main else {
             return;
         };
+        let mini = self.session.mode(tool) == Mode::Mini;
         let screen = screen_of(tool, &mut self.snap, &mut self.pick);
         let mut cx = Cx::new(&mut self.session, &mut self.dispatch, self.tokens);
         keys::handle(ctx, &self.keymap, screen.context(), &mut cx);
-        let out = shell::show(ui, rect, &mut cx, screen, &mut self.shell, &self.layout);
+        let out = match tool {
+            _ if !mini => shell::show(ui, rect, &mut cx, screen, &mut self.shell, &self.layout),
+            Tool::Snap => crate::snap::mini::show(ui, rect, &mut cx, &mut self.snap, &self.layout),
+            _ => mini::show(ui, rect, &mut cx, &mut self.mini_state, &self.layout),
+        };
+        let screen = screen_of(tool, &mut self.snap, &mut self.pick);
         // Through `grab`: a move on a window that does not have the focus yet waits for it.
         let start = out
             .resize
@@ -680,7 +709,6 @@ impl ShadeApp {
     fn viewport_when_not_root(&self, window: Window) -> ViewportId {
         ViewportId::from_hash_of(match window {
             Window::Main => "shade-main",
-            Window::Mini => "shade-pick-mini",
             Window::Ruler => "shade-ruler",
             Window::Loupe => "shade-loupe",
             Window::Select => "shade-select",
@@ -775,7 +803,7 @@ impl Reshape {
 
 impl eframe::App for ShadeApp {
     /// Transparent, for the ruler's translucent surface, the rounded corners of the main
-    /// window and the mini picker, and the loupe, which draws only its magnifier over the
+    /// window, and the loupe, which draws only its magnifier over the
     /// live desktop.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         ruler::CLEAR.to_normalized_gamma_f32()

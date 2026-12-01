@@ -42,7 +42,7 @@ This file holds the rules behind them.
   - In the center: the title and a subtitle, for example the file name and size, or the color
     name and palette.
   - At the end: the primary action (accent: Copy in Snap, Pick color in Pick), secondary icon
-    buttons, the main menu and the close button.
+    buttons, the mini-window button (§3), the main menu and the close button.
 - **Tool rail:**
   - A floating vertical pill on the left of the stage, with 40 px buttons and 16 px icons. The
     active tool gets an accent fill. A separator splits drawing tools from utility tools.
@@ -82,16 +82,31 @@ This file holds the rules behind them.
     cursor. The 16 px nearest each corner resize from the corner. The band sits inside the
     header bar's padding, so it never covers a window button, and the minimum size (360 × 400)
     holds. A maximized or full screen window has no band.
-  - The mini picker gets the same rounded shape and outline, but stays a fixed size, with no
+  - A mini window (§3) gets the same rounded shape and outline, but stays a fixed size, with no
     resize band.
-- **Closing:** Shade quits when its last window closes. Closing the main window while the mini
-  picker or the ruler is open only hides it.
+- **Closing:** Shade quits when its last window closes. Closing the main window while the
+  ruler is open only hides it.
 
 ## 3. Mini windows
 
+Snap and Pick each have two sizes of the one main window: **full** (the shell, §2) and
+**mini**, a small fixed-size window with the tool's essentials. One header button swaps them
+in place (`app.mode`): collapse (`close_fullscreen`) beside the main menu in the full window,
+expand (`open_in_full`) at the start of a mini window's header. Each tool remembers its own
+size (`snap.mode`, `pick.mode`), so Snap can stay mini while Pick opens full; a new install
+opens both full. The swap keeps the window where it is and the full size the person left. A
+mini window has no tool switcher; its header bar is the window's drag handle.
+
+- **Snap mini** (400 × 380), wide enough for the close dialog:
+  - **Header:** expand, the title "Snap", close.
+  - **With a screenshot:** the preview as it will export (annotations and frame), fit on the
+    view background; the file name and size; then Copy (accent), Save and New (an area
+    capture). A double-click on the preview opens the full editor.
+  - **Without one:** "No screenshot yet", then New capture (accent) and Open.
+  - Closing with unsaved work asks "Keep this screenshot?" as the editor does.
 - **Mini picker** (360 × 556): a compact Pick for quick work.
-  - **Header:** a two-tab segmented control (Adjust, Palettes), the title, a pin (always on top
-    where possible), a menu and close.
+  - **Header:** expand, a two-tab segmented control with icons (Adjust, Palettes; their names
+    are tooltips), the title, a pin (always on top where possible), a menu and close.
   - **Adjust tab:**
     - the swatch on top (150 px tall), with the color name, a round eyedropper button and a
       "Was" chip;
@@ -100,7 +115,8 @@ This file holds the rules behind them.
     - the active palette strip.
   - **Palettes tab:** search and new; the active palette expanded as a grid; the other palettes
     as cards with a color strip; Import and Export at the bottom.
-  - Right-click anywhere, or the header's menu button, opens the context menu. Right-click on
+  - Right-click anywhere, or the header's menu button, opens the context menu (Always on Top,
+    Show Opacity, Color Format, Full Window, Paste Color, Preferences). Right-click on
     a palette color opens the swatch menu (Use Color, Rename…, Move to Palette, Set as Active
     Palette, Remove).
   - Always on Top asks the compositor for the window level. GNOME on Wayland decides that
@@ -172,7 +188,7 @@ mockups:
 | Card of rows | Adwaita-style boxed list. Title left, optional subtitle, trailing switch, value, button or chevron. |
 | Popover menu | Items are 32 px tall, with accelerators right-aligned and dim. Radio and check marks are in a leading column, and submenus get a trailing chevron. Format menus show live values as item labels. |
 | OSD pill | Floating, rounded 14, icon buttons in groups with thin separators. |
-| Icons | 16 px, in the current text color. Tool, layer, OSD and view icons, and Copy (`content_copy`), come from Google's Material Symbols Rounded (weight 400, fill 0, optical size 20), bundled as a small subset; the window and menu chrome (close, minimize, maximize, menu, chevrons, check, plus) is drawn as strokes. Pick each icon by meaning, never a letter or a Unicode stand-in. |
+| Icons | 16 px, in the current text color. Tool, layer, OSD and view icons, Copy (`content_copy`), Save (`download`), New capture (`photo_camera`) and the mini-window swap (`open_in_full`, `close_fullscreen`) come from Google's Material Symbols Rounded (weight 400, fill 0, optical size 20), bundled as a small subset; the window and menu chrome (close, minimize, maximize, menu, chevrons, check, plus) is drawn as strokes. Pick each icon by meaning, never a letter or a Unicode stand-in. |
 | Value pill | Dark translucent capsule for readouts over content: loupe value, ruler readout, multi-pick bar, hint bar. |
 | Hint bar | Bottom-center pill listing keys as small key caps followed by dim verbs. Shown in full-screen modes (loupe, crop, measure). |
 | Handles | Selection: dashed accent outline, 10 px white round handles with an accent ring, plus a filled accent handle for bend or special points. |

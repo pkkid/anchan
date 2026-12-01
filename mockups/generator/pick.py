@@ -125,7 +125,7 @@ def stage_hero(stage, rgb=CUR, name="Shade Blue"):
 def pick_editor(px, py, model="RGB", menu=False):
     win, hd, stage, ins, tray = shell(f"Pick / Editor ({model})" + (" + copy menu" if menu else ""), px, py, "pick", "Shade Blue", "Shade Brand palette")
     button(hd, 290, 7, 130, 34, "Pick color", "eyedropper", style="accent")
-    button(hd, W - 116, 7, 34, 34, ic="pin")
+    button(hd, W - 156, 7, 34, 34, ic="pin")
     rail(stage, PICK_TOOLS, "sliders")
     stage_hero(stage)
     palette_tray(tray, "pick", active=2)
@@ -303,7 +303,8 @@ MW = 360
 
 def mini_header(win, tab):
     hd = frame(win, 0, 0, MW, 48, name="Header", fill=HEAD)
-    segmented(hd, 10, 8, ["sliders", "palette"], tab, h=32, w=80, icons=True)
+    button(hd, 8, 8, 32, 32, ic="expand")  # swap to the full window
+    segmented(hd, 46, 8, ["sliders", "palette"], tab, h=32, w=80, icons=True)
     text(hd, 0, 16, ["Pick", "Palettes"][tab], 13, FG, "Bold", w=MW, align="center")
     button(hd, MW - 112, 8, 32, 32, ic="pin", style="active")
     button(hd, MW - 76, 8, 32, 32, ic="menu")
@@ -338,7 +339,7 @@ def pick_mini(px, py):
     button(win, 16 + 9 * 32, cy + 40, 26, 26, ic="plus", style="raised", r=8)
     pop = popover(None, px + 200, py + 300, 250, 236, name="Pick mini / Context menu")
     menu_items(pop, [("Always on Top", None, "checked"), ("Show Opacity", None, "checked"), ("Color Format", None, "sub"), "sep",
-                     ("Open Full Window", "Ctrl+O", None), ("Paste Color", "Ctrl+V", None), "sep", ("Preferences", "Ctrl+,", None)], w=238)
+                     ("Full Window", None, None), ("Paste Color", "Ctrl+V", None), "sep", ("Preferences", "Ctrl+,", None)], w=238)
     sub = popover(None, px + 452, py + 350, 250, 240, name="Pick mini / Color Format submenu (live values)")
     menu_items(sub, [("#3584E4", None, "radioed"), ("rgb(53, 132, 228)", None, "radio"), ("rgb(21%, 52%, 89%)", None, "radio"),
                      ("rgb(0.21, 0.52, 0.89)", None, "radio"), ("hsl(213, 76%, 55%)", None, "radio"), ("hsv(213, 77%, 89%)", None, "radio"),

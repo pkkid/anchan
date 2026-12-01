@@ -430,3 +430,45 @@ def snap_area_select(px, py):
         x += len(k_) * 7.5 + 24
         vtext(hb, x, 0, 44, v, 12, DIM); x += len(v) * 6.6 + 22
     return d
+
+
+SMW, SMH = 400, 380
+
+def snap_mini(px, py, empty=False):
+    """Snap's mini window: the screenshot as it exports, its name and size, Copy, Save, New."""
+    name = "Snap mini / No screenshot" if empty else "Snap mini / Screenshot"
+    win = window(px, py, SMW, SMH, name)
+    hd = frame(win, 0, 0, SMW, 48, name="Header", fill=HEAD)
+    button(hd, 8, 8, 32, 32, ic="expand")  # swap to the full window
+    text(hd, 0, 16, "Snap", 13, FG, "Bold", w=SMW, align="center")
+    win_close(hd, SMW - 36, 12)
+    sep(hd, 0, 47, SMW, "#00000066")
+    pad = 16
+    by = SMH - pad - 36
+    if empty:
+        box = frame(win, pad, 48 + pad, SMW - 2 * pad, by - 12 - 48 - pad, name="Empty", fill=VIEW, r=12)
+        ctext(box, 0, 0, SMW - 2 * pad, by - 12 - 48 - pad, "No screenshot yet", 13, DIM, "Medium")
+        bw = (SMW - 2 * pad - 8) / 2
+        button(win, pad, by, bw, 36, "New capture", "camera", style="accent")
+        button(win, pad + bw + 8, by, bw, 36, "Open", style="raised")
+        return win
+    meta_y = by - 12 - 20
+    box_h = meta_y - 12 - 48 - pad
+    box = frame(win, pad, 48 + pad, SMW - 2 * pad, box_h, name="Preview", fill=VIEW, r=12)
+    tw, th = 300, box_h - 24
+    shot = frame(box, (SMW - 2 * pad - tw) / 2, 12, tw, th, name="Framed image", fills=lin(GRAD, frm=[0, 0], to=[1, 1]))
+    app = frame(shot, 22, 18, tw - 44, th - 36, name="App", fill="#242428", r=6)
+    rect(app, 0, 0, 70, th - 36, fill="#2c2c31")
+    for i in range(5):
+        rect(app, 10, 12 + i * 16, 46, 6, fill="#ffffff26", r=3)
+        rect(app, 84, 14 + i * 22, 150, 14, fill="#ffffff12", r=4)
+    rect(app, 80, 54, 160, 22, fill="none", stroke=RED, sw=2, r=4, name="Annot rect")
+    b = frame(app, 72, 46, 16, 16, name="Badge", fill=RED, r=8, stroke="#ffffff", sw=1.5)
+    ctext(b, 0, 0, 16, 16, "1", 9, FG, "Bold")
+    text(win, pad, meta_y, "Screenshot 2026-12-01 10.42.17", 13, FG, "Bold")
+    text(win, 0, meta_y, "1920 × 1080", 12, DIM, w=SMW - pad, align="right")
+    bw = (SMW - 2 * pad - 16) / 3
+    button(win, pad, by, bw, 36, "Copy", "copy", style="accent")
+    button(win, pad + bw + 8, by, bw, 36, "Save", "save", style="raised")
+    button(win, pad + 2 * (bw + 8), by, bw, 36, "New", "camera", style="raised")
+    return win

@@ -10,7 +10,7 @@ use shade_platform::{ColorScheme, FileFilter, FileRequest};
 use crate::pick::color_json;
 use crate::session::Session;
 use crate::spec::{CmdError, CommandSpec, Context, Effect, Needs, NoParams, parse};
-use crate::view::{Tool, WindowRequest};
+use crate::view::{Mode, Tool, WindowRequest};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new::<NoParams>("app.quit", "Quit Shade", Effect::System, quit)
@@ -19,6 +19,7 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new::<CommandsParams>("app.commands", "List commands", Effect::Query, commands),
     CommandSpec::new::<OpenParams>("app.open", "Open tool", Effect::System, open)
         .with_needs(Needs::Window),
+    CommandSpec::new::<ModeParams>("app.mode", "Switch window size", Effect::Write, mode),
     CommandSpec::new::<NoParams>("app.appearance", "Appearance", Effect::Query, appearance),
     CommandSpec::new::<ChooseFileParams>(
         "app.choose_file",
@@ -35,13 +36,52 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
 struct OpenParams {
     /// The window to open or raise.
     tool: Tool,
+    /// The size to show Snap or Pick in, saved as with `app.mode`. Omitted keeps the last one.
+    #[serde(default)]
+    mode: Option<Mode>,
 }
 
-/// Asks the UI to open (or raise) a tool's window. Returns `{ tool }`.
+/// Asks the UI to open (or raise) a tool's window, first saving `mode` when given. Returns
+/// `{ tool }`, plus `mode` for Snap and Pick.
 fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
-    let OpenParams { tool } = parse(params)?;
+    let OpenParams { tool, mode } = parse(params)?;
+    if let Some(mode) = mode {
+        set_mode(session, tool, mode)?;
+    }
     session.push_window_request(WindowRequest::OpenTool { tool });
-    Ok(json!({ "tool": tool }))
+    Ok(match tool.mode_key() {
+        Some(_) => json!({ "tool": tool, "mode": session.mode(tool) }),
+        None => json!({ "tool": tool }),
+    })
+}
+
+/// Params for `app.mode`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ModeParams {
+    /// Snap or Pick.
+    tool: Tool,
+    /// The size to show it in. Omitted switches to the other one.
+    #[serde(default)]
+    mode: Option<Mode>,
+}
+
+/// Sets the size the main window shows a tool in. Returns `{ tool, mode, previous }`.
+fn mode(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let ModeParams { tool, mode } = parse(params)?;
+    let previous = session.mode(tool);
+    let mode = mode.unwrap_or(previous.other());
+    set_mode(session, tool, mode)?;
+    Ok(json!({ "tool": tool, "mode": mode, "previous": previous }))
+}
+
+/// Saves `tool`'s size; the ruler has only one, so any mode for it is `bad_params`.
+fn set_mode(session: &mut Session, tool: Tool, mode: Mode) -> Result<(), CmdError> {
+    let key = tool
+        .mode_key()
+        .ok_or_else(|| Error::bad_params("the ruler has only one size"))?;
+    session.settings_mut().set(key, &json!(mode.id()))?;
+    Ok(())
 }
 
 /// `{ style: light | dark, accent: color | null }`: `general.style` when it is `light` or

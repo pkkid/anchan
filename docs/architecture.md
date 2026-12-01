@@ -226,19 +226,23 @@ Error codes:
 
 ### Windows
 
-Shade's windows are the main window (the Snap or Pick screen), the mini picker, the ruler and
-the loupe. They are egui viewports of one eframe app (`crates/ui/src/app.rs`). eframe's root
+Shade's windows are the main window (Snap or Pick, in its full or mini size), the ruler, the
+loupe and the area selector. They are egui viewports of one eframe app (`crates/ui/src/app.rs`). eframe's root
 viewport is always one of these real windows, never a hidden helper: Wayland cannot hide a
 window, so a hidden root would still show as an empty toplevel (and in the overview and
 Alt+Tab).
 
-- The root hosts the window the process starts with: `shade pick --mini` makes the mini picker
-  the root, `shade ruler` the ruler, `shade pick` the loupe.
+- The root hosts the window the process starts with: `shade pick --mini` makes the main window
+  the root in its mini size, `shade ruler` the ruler, `shade pick` the loupe.
+- Full and mini are sizes of the main window, not windows of their own. The tool's mode setting
+  (`snap.mode`, `pick.mode`, set by `app.mode`) picks the size: the main window's viewport
+  builder follows it, so a swap goes out as a resize (and the resizable flag) of the same
+  toplevel, and the full size the person left is kept for the way back.
 - The root hosts the main window whenever it is open. The other windows are immediate
   viewports drawn from the root's frame, and a compositor stops giving frames to a fully
   covered window, so the window that covers the others must not be a child of one of them.
 - When the root's window closes and others stay open, the root takes one of them over (main,
-  mini, ruler, loupe order). The root is reshaped into that window (title, flags, then its size
+  ruler, loupe order). The root is reshaped into that window (title, flags, then its size
   once the compositor has the root out of the maximized or full screen state) and that
   window's own viewport closes. The window that moved gets a new toplevel, so on Wayland
   the compositor places it again.
@@ -335,7 +339,7 @@ The `Session` holds one `Platform`, a boxed service per trait, set with
 `HasWindowHandle` and `HasDisplayHandle`, which `eframe::Frame` is). eframe hands those out for
 the root viewport only, so the ruler is blurred while the root hosts it (the process started
 with it, or it is the last window left open), and not as a child viewport beside the main
-window or the mini picker. Each frame `ShadeApp::sync_blur` passes the root's `Frame` and the
+window. Each frame `ShadeApp::sync_blur` passes the root's `Frame` and the
 ruler's shape (or none when the root hosts another window) to `Session::sync_ruler_blur`, which
 asks the platform only when the region changes. While the compositor moves the ruler,
 `Session::hold_ruler_blur` asks for no blur and the region comes back when the move ends: the

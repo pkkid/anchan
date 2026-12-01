@@ -32,8 +32,8 @@ shade snap --area | --window | --screen [--delay N] [--pointer]
 shade snap --open FILE
 shade snap                    # open the Snap window
 shade pick                    # loupe straight away; the result is copied
-shade pick --window           # open the Pick editor
-shade pick --mini             # open the mini picker
+shade pick --window           # open the Pick editor (full size)
+shade pick --mini             # open the mini picker (Pick, mini size)
 shade ruler [--horizontal | --vertical]   # show the ruler
 shade run <command-id> --params '{...}'
 shade mcp
@@ -134,6 +134,14 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
 - Undo and redo cover every edit, including moves, style changes, deletes, crop and frame
   changes.
 
+### Mini window
+
+For people who only want to grab, copy and go. The main window has a full and a mini size per
+tool, swapped in place by one header button (ux-guidelines.md §3). Snap's mini window shows the
+screenshot as it will export, its name and size, and Copy, Save and New capture; with nothing
+open it offers New capture and Open. A double-click on the preview opens the full editor. Each
+tool remembers the size it was left in, so captures keep opening mini once you choose it.
+
 ### Later (not v1)
 
 - **Find sensitive text:** on-device OCR finds emails, phone numbers, IPs and keys and hides
@@ -186,8 +194,8 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
 
 ### Mini picker
 
-A compact window for people who just want sliders, keeping everything the earlier Colorpecker
-app had.
+Pick's mini window (the same swap as Snap's, see Snap ▸ Mini window), for people who just want
+sliders, keeping everything the earlier Colorpecker app had.
 
 - **Adjust tab:**
   - the swatch on top, with its nearest color name, an eyedropper button and a "Was" chip
@@ -247,10 +255,9 @@ app had.
   behind the ruler's shape, so a translucent ruler stays readable over busy content. It needs a
   compositor with the Wayland `ext-background-effect-v1` protocol (GNOME 51, KDE Plasma 6.7);
   elsewhere (X11, older GNOME, Windows and macOS for now) the switch says it is not available.
-  The blur shows while the ruler is the window Shade started with (alone or with the mini
-  picker beside it) or the last Shade window open. A ruler opened beside the main window or an
-  earlier mini picker is not blurred, and the switch says it shows when the ruler is Shade's
-  only window. No preset turns it on. While the ruler is being moved the blur is held off and
+  The blur shows while the ruler is the window Shade started with, or the last Shade window
+  open. A ruler beside the main window (full or mini) is not blurred, and the switch says it
+  shows when the ruler is Shade's only window. No preset turns it on. While the ruler is being moved the blur is held off and
   it comes back where the ruler lands: the compositor cannot keep a blur in step with a window
   it is moving, and a stale blur looked worse than none.
 - Settings are saved on every change, including orientation, length and position where the
@@ -299,6 +306,7 @@ actions that run `shade snap --area`, `shade pick` and `shade ruler`.
 | 2026-11-29 | Pick v1 includes the zoom loupe, the slider editor and everything Colorpecker had, plus palettes |
 | 2026-11-29 | Snap and Pick share one window layout and the palette tray (see ux-guidelines.md) |
 | 2026-11-29 | Mini picker: swatch on top, Adjust and Palettes tabs |
+| 2026-12-01 | Mini is a size of the main window, not a second window: one header button swaps full and mini in place, per tool (`snap.mode`, `pick.mode`), and Snap gets a mini window too (preview, Copy, Save, New capture) |
 | 2026-11-29 | UI is egui on every platform; the whole product stays pure Rust |
 | 2026-11-29 | The app is Shade; Snap, Pick and Ruler are its tools |
 | 2026-11-29 | Tasks are tracked as GitHub issues on a project board |

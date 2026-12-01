@@ -27,6 +27,7 @@ def shell(name, x, y, tool="snap", title="", subtitle="", right=None):
         text(hd, 0, 25, subtitle, 12, DIM, w=W, align="center")
     win_close(hd, W - 36, 12)
     button(hd, W - 76, 7, 34, 34, ic="menu")
+    button(hd, W - 116, 7, 34, 34, ic="collapse")  # swap to the mini window
     # inspector
     ins = frame(win, STAGE_W, HDR, INS, H - HDR, name="Inspector", fill=SIDE)
     rect(ins, 0, 0, 1, H - HDR, fill="#00000066")

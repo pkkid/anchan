@@ -315,6 +315,30 @@ fn segmented_control_switches_by_click_and_arrow_keys() {
 }
 
 #[test]
+fn icon_segments_are_narrow_and_keep_their_labels_as_names() {
+    let t = tokens(Scheme::Dark);
+    let tab = Rc::new(Cell::new(0));
+    let shared = Rc::clone(&tab);
+    let mut ui = TestUi::new(t, Vec2::new(240.0, 60.0), move |ui| {
+        let mut chosen = shared.get();
+        let icons = [Icon::Adjust, Icon::Palettes];
+        let tabs = Segmented::new(&t, "tabs", &mut chosen, &["Adjust", "Palettes"]);
+        let _ = ui.add(tabs.icons(&icons));
+        let _ = ui.add(Segmented::new(&t, "text", &mut 0, &["Color", "Swatches"]));
+        shared.set(chosen);
+    })
+    .unwrap();
+    ui.run().unwrap();
+    ui.click("Palettes").unwrap();
+    assert_eq!(tab.get(), 1);
+    let width = |label: &str| ui.get(label).unwrap().rect().width();
+    assert!(
+        width("Palettes") < width("Swatches"),
+        "an icon segment is narrower than a text one"
+    );
+}
+
+#[test]
 fn menu_items_fire_by_click_and_enter() {
     let (mut ui, seen) = open(Scheme::Dark, false).unwrap();
     ui.click("Main menu").unwrap();
@@ -745,7 +769,7 @@ fn icon_gallery(t: Tokens) -> impl FnMut(&mut egui::Ui) {
 fn icons_match_baselines() {
     for scheme in SCHEMES {
         let t = tokens(scheme);
-        let mut ui = TestUi::new(t, Vec2::new(480.0, 130.0), icon_gallery(t)).unwrap();
+        let mut ui = TestUi::new(t, Vec2::new(480.0, 172.0), icon_gallery(t)).unwrap();
         for icon in Icon::ALL {
             assert!(
                 ui.has(&format!("{icon:?}")),

@@ -7,10 +7,10 @@ use std::rc::Rc;
 use egui::{Event, Modifiers, PointerButton, Pos2, ViewportCommand, pos2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_engine::{ClipboardData, Fixture, Platform, Session, Tool};
+use shade_engine::{ClipboardData, Fixture, Mode, Platform, Session, Tool};
 use shade_ui::mini::{self, MiniState, adjust, menu, palettes};
 use shade_ui::pick::adjust::ENTRY_NAME as VALUE;
-use shade_ui::{Cx, Dispatcher, Run, ShadeApp, Window};
+use shade_ui::{Cx, Dispatcher, Run, ShadeApp, mode};
 use shade_ui_kit::testing::TestUi;
 use shade_ui_kit::tokens::ADWAITA_BLUE;
 use shade_ui_kit::widgets::ButtonLayout;
@@ -69,7 +69,12 @@ fn mini_app() -> (Fixture, App) {
         .unwrap()
         .with_platform(Platform::fixture(&fx));
     add_palettes(&mut session);
-    let mut app = ShadeApp::new(session, Tool::PickMini).unwrap();
+    exec(
+        &mut session,
+        "app.mode",
+        json!({ "tool": "pick", "mode": "mini" }),
+    );
+    let mut app = ShadeApp::new(session, Tool::Pick).unwrap();
     let style = app.run(
         "settings.set",
         json!({ "key": "general.style", "value": "dark" }),
@@ -138,16 +143,27 @@ fn paste_color_sets_the_color_from_the_clipboard() {
 }
 
 #[test]
-fn open_full_window_opens_the_pick_window() {
-    let (_fx, app) = mini_app();
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
-    assert!(!app.borrow().is_open(Window::Main));
-    ui.click(mini::MENU_NAME).unwrap();
-    ui.click(menu::OPEN_FULL).unwrap();
-    assert!(sent(&app, "app.open", Some(json!({ "tool": "pick" }))));
-    assert!(app.borrow().is_open(Window::Main));
-    assert_eq!(app.borrow().main_tool(), Some(Tool::Pick));
-    assert!(app.borrow().is_open(Window::Mini), "the mini picker stays");
+fn full_window_swaps_to_the_pick_editor_in_place() {
+    for open in [
+        |ui: &mut TestUi<'_>| ui.click(mode::TO_FULL).unwrap(),
+        |ui: &mut TestUi<'_>| {
+            ui.click(mini::MENU_NAME).unwrap();
+            ui.click(menu::FULL_WINDOW).unwrap();
+        },
+    ] {
+        let (_fx, app) = mini_app();
+        let mut ui = harness(&app, Scheme::Dark, WIDE);
+        open(&mut ui);
+        ui.run().unwrap();
+        assert!(sent(
+            &app,
+            "app.mode",
+            Some(json!({ "tool": "pick", "mode": "full" }))
+        ));
+        assert_eq!(app.borrow().main_mode(), Some(Mode::Full));
+        assert_eq!(app.borrow().main_tool(), Some(Tool::Pick));
+        assert!(ui.has(mode::TO_MINI), "the shell, with its mini button");
+    }
 }
 
 #[test]
@@ -437,11 +453,9 @@ fn a_pinned_window_reopens_on_top() {
     let (_fx, app) = mini_app();
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     ui.click(mini::PIN_NAME).unwrap();
-    run(&app, "app.open", json!({ "tool": "pick" }));
+    run(&app, "app.mode", json!({ "tool": "pick", "mode": "full" }));
     ui.run().unwrap();
-    app.borrow_mut().close(Window::Mini);
-    ui.run().unwrap();
-    run(&app, "app.open", json!({ "tool": "pick-mini" }));
+    run(&app, "app.mode", json!({ "tool": "pick", "mode": "mini" }));
     let mut commands = Vec::new();
     for _ in 0..3 {
         ui.step();

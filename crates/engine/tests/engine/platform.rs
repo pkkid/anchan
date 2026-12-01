@@ -44,7 +44,7 @@ fn the_session_uses_the_fixture_screen_and_clipboard() {
 
 use serde_json::json;
 use shade_core::Color;
-use shade_engine::{Tool, WindowRequest};
+use shade_engine::{Mode, Tool, WindowRequest};
 use shade_platform::{ColorScheme, FileFilter, FileRequest, Service};
 
 #[test]
@@ -55,18 +55,54 @@ fn app_open_is_unsupported_headless_and_queues_one_request_with_a_window() {
     assert_eq!(s.pending_window_requests(), 0);
 
     s.set_has_window(true);
-    let v = s.execute("app.open", json!({"tool": "pick-mini"})).unwrap();
-    assert_eq!(v, json!({"tool": "pick-mini"}));
+    let v = s
+        .execute("app.open", json!({"tool": "pick", "mode": "mini"}))
+        .unwrap();
+    assert_eq!(v, json!({"tool": "pick", "mode": "mini"}));
+    assert_eq!(s.mode(Tool::Pick), Mode::Mini, "the mode is saved first");
     assert_eq!(
         s.take_window_requests(),
-        [WindowRequest::OpenTool {
-            tool: Tool::PickMini
-        }]
+        [WindowRequest::OpenTool { tool: Tool::Pick }]
     );
     assert!(s.take_window_requests().is_empty());
-    let bad = s.execute("app.open", json!({"tool": "paint"})).unwrap_err();
-    assert_eq!(bad.code, ErrorCode::BadParams);
+    let v = s.execute("app.open", json!({"tool": "ruler"})).unwrap();
+    assert_eq!(v, json!({"tool": "ruler"}), "the ruler has no mode");
+    s.take_window_requests();
+    for bad in [
+        json!({"tool": "paint"}),
+        json!({"tool": "pick-mini"}),
+        json!({"tool": "ruler", "mode": "mini"}),
+    ] {
+        let err = s.execute("app.open", bad.clone()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadParams, "{bad}");
+    }
     assert_eq!(s.pending_window_requests(), 0);
+}
+
+#[test]
+fn app_mode_saves_the_size_per_tool_and_toggles_without_a_mode() {
+    let mut s = Session::new().unwrap();
+    assert_eq!(s.mode(Tool::Snap), Mode::Full, "full by default");
+    let v = s.execute("app.mode", json!({"tool": "snap"})).unwrap();
+    assert_eq!(
+        v,
+        json!({"tool": "snap", "mode": "mini", "previous": "full"})
+    );
+    assert_eq!(s.mode(Tool::Snap), Mode::Mini);
+    assert_eq!(s.mode(Tool::Pick), Mode::Full, "each tool keeps its own");
+    let v = s
+        .execute("app.mode", json!({"tool": "snap", "mode": "mini"}))
+        .unwrap();
+    assert_eq!(v["previous"], "mini");
+    s.execute("app.mode", json!({"tool": "snap"})).unwrap();
+    assert_eq!(s.settings().get_str("snap.mode"), "full");
+    let err = s.execute("app.mode", json!({"tool": "ruler"})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadParams);
+    assert_eq!(
+        s.pending_window_requests(),
+        0,
+        "the window follows the setting"
+    );
 }
 
 #[cfg(test)]

@@ -82,11 +82,19 @@ pub enum Icon {
     Adjust,
     /// The palettes view (`palette`).
     Palettes,
+    /// Switch to the full window (`open_in_full`).
+    Expand,
+    /// Switch to the mini window (`close_fullscreen`).
+    Collapse,
+    /// Save (`download`).
+    Save,
+    /// A new capture (`photo_camera`).
+    Camera,
 }
 
 impl Icon {
     /// Every icon, for galleries and tests.
-    pub const ALL: [Icon; 33] = [
+    pub const ALL: [Icon; 37] = [
         Icon::Close,
         Icon::Minimize,
         Icon::Maximize,
@@ -120,6 +128,10 @@ impl Icon {
         Icon::Reset,
         Icon::Adjust,
         Icon::Palettes,
+        Icon::Expand,
+        Icon::Collapse,
+        Icon::Save,
+        Icon::Camera,
     ];
 
     /// The Material Symbols code point of a font icon, or `None` for a stroked one. Each is
@@ -159,6 +171,10 @@ impl Icon {
             Icon::Reset => '\u{f053}',
             Icon::Adjust => '\u{e429}',
             Icon::Palettes => '\u{e40a}',
+            Icon::Expand => '\u{f1ce}',
+            Icon::Collapse => '\u{f1cf}',
+            Icon::Save => '\u{f090}',
+            Icon::Camera => '\u{e412}',
         })
     }
 

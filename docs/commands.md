@@ -18,7 +18,8 @@ UI.
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
-| `app.open` | Open tool | `{ tool: snap \| pick \| pick-mini \| ruler }` | S | Wn | available |
+| `app.open` | Open tool | `{ tool: snap \| pick \| ruler, mode?: full \| mini }` | S | Wn | available |
+| `app.mode` | Switch window size | `{ tool: snap \| pick, mode?: full \| mini }` | W | H | available |
 | `app.quit` | Quit Shade | `{}` | S | H | available |
 | `app.about` | About | `{}` | Q | H | available |
 | `app.commands` | List commands | `{ filter? }` | Q | H | available |
@@ -26,9 +27,15 @@ UI.
 | `app.choose_file` | Choose file | `{ mode: open \| save, title, filters?: [{ name, patterns }], suggested_name? }` returns `{ path }` | S | Dp | available |
 
 - `app.open` asks the UI to open the tool's window, or raise it when open, and returns
-  `{ tool }`. It pushes an `OpenTool` request onto the session's window outbox
-  (`Session::take_window_requests`, which the UI drains each frame); without a window it is
-  `unsupported`.
+  `{ tool }`, plus `mode` for Snap and Pick. It pushes an `OpenTool` request onto the
+  session's window outbox (`Session::take_window_requests`, which the UI drains each frame);
+  without a window it is `unsupported`. Snap and Pick share the main window; a `mode` is saved
+  first, as `app.mode` does, and without one the tool opens in the size it was last left in.
+- `app.mode` sets the size the main window shows Snap or Pick in (`snap.mode`, `pick.mode`)
+  and returns `{ tool, mode, previous }`. `full` is the whole editor, `mini` a small fixed-size
+  window with the tool's essentials; without `mode` it switches to the other size. The main
+  window follows the setting of the tool it shows, so the change shows at once. The ruler has
+  one size: a `mode` for it is `bad_params` (here and in `app.open`).
 - `app.appearance` is `{ style: light | dark, accent }`. `style` is `general.style` when that is
   `light` or `dark`; for `system` it follows the desktop's color scheme, and light when the
   desktop states no preference. `accent` is the desktop's accent color (a color as in pick),
@@ -94,6 +101,8 @@ changes fail with `io` until it is fixed.
 | `ruler.blur` | bool: blur what is behind the ruler, where the compositor can | false |
 | `ruler.position` | point: `[x, y]` px, each -65536 to 65536, or null to let the desktop place it | null |
 | `snap.tool` | select \| pen \| highlighter \| line \| arrow \| rect \| oval \| text \| number \| hide \| crop \| eyedropper: the active tool | select |
+| `snap.mode` | full \| mini: the size the main window shows Snap in (`app.mode`) | full |
+| `pick.mode` | full \| mini: the size the main window shows Pick in (`app.mode`) | full |
 | `snap.style.<kind>` | style: one key per drawing tool (pen, highlighter, line, arrow, rect, oval, text, number, hide), a full style object of that kind | the built-in style |
 
 ## snap
@@ -368,8 +377,8 @@ Eyedropper:
 
 - Every finished pick runs the same steps, as one step on the Pick undo stack: a multi-pick
   adds its colors to the active palette; then, per `pick.after_pick`, the last color is
-  copied in the first starred format (`copy`, `copy-show`) and the mini picker is asked to
-  open (`show`, `copy-show`, only with a window); each color is added to "Picked today"; and
+  copied in the first starred format (`copy`, `copy-show`) and Pick is asked to open, in the
+  size it was left in (`show`, `copy-show`, only with a window); each color is added to "Picked today"; and
   the last color becomes the current color. Results carry `color` (the Pick state), `picks`
   (every color picked) and `copied` (`{ format, text }`, or `null`).
 - `pick.loupe.open` captures the whole desktop without interaction (`ScreenSource`) and holds
@@ -511,8 +520,8 @@ Behaviour:
   and drops the request when it is turned off. The UI asks through
   `Session::sync_ruler_blur`, window plumbing rather than a command, since it takes the
   window's native handle. Only a ruler in Shade's root window is blurred (the window the
-  process started with, or the last one left open); a ruler opened beside the main window or
-  the mini picker is not, and its switch says so. Where the compositor lacks the protocol (X11,
+  process started with, or the last one left open); a ruler opened beside the main window
+  (full or mini) is not, and its switch says so. Where the compositor lacks the protocol (X11,
   older GNOME, Windows and macOS for now) the setting stays on but has no effect, and the
   ruler's menu and settings say the blur is unavailable. No preset changes it.
 

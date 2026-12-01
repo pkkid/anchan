@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use shade_core::{Error, app};
-use shade_engine::{Config, Envelope, Session, Tool};
+use shade_engine::{Config, Envelope, Mode, Session, Tool};
 use shade_fs::AppDirs;
 use shade_platform::{Fixture, Platform};
 
@@ -251,32 +251,32 @@ fn screen_only(command: &str, rest: Vec<OsString>) -> Result<Option<PathBuf>, Us
     only_option(command, "--screen", rest, |_, v| Ok(PathBuf::from(v)))
 }
 
-/// `pick` opens the loupe (`pick.loupe.open`); `--window` the Pick editor and `--mini` the
-/// mini picker (`app.open`).
+/// `pick` opens the loupe (`pick.loupe.open`); `--window` opens the Pick editor and `--mini`
+/// the mini picker (`app.open` with `mode` full or mini).
 fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
     let mut screen = None;
-    let mut window: Option<Tool> = None;
+    let mut window: Option<Mode> = None;
     let mut rest = rest.into_iter();
     while let Some(arg) = rest.next() {
         let (name, inline) = option(arg)?;
-        let tool = match name.as_str() {
+        let mode = match name.as_str() {
             "--screen" => {
                 screen = Some(PathBuf::from(value_of(&name, inline, &mut rest)?));
                 continue;
             }
-            "--window" => Tool::Pick,
-            "--mini" => Tool::PickMini,
+            "--window" => Mode::Full,
+            "--mini" => Mode::Mini,
             _ => return usage(format!("unknown option '{name}' for pick")),
         };
         switch(&name, inline)?;
         exclusive(
             &mut window,
-            tool,
+            mode,
             "--window and --mini cannot be used together",
         )?;
     }
     let launch = match window {
-        Some(tool) => Launch::open(tool),
+        Some(mode) => Launch::open_in(Tool::Pick, mode),
         None => Launch::command("pick.loupe.open", json!({})),
     };
     Ok(Action::Launch { launch, screen })
@@ -753,16 +753,13 @@ mod tests {
         assert_eq!(screen, None);
         let (window, _) = pick(&["pick", "--window"]);
         assert_eq!(window.id, "app.open");
-        assert_eq!(window.params, json!({"tool": "pick"}));
+        assert_eq!(window.params, json!({"tool": "pick", "mode": "full"}));
         assert_eq!(window.opens, Some(Tool::Pick));
         let (mini, screen) = pick(&["pick", "--mini", "--screen=s.png"]);
-        assert_eq!(mini.params, json!({"tool": "pick-mini"}));
-        assert_eq!(mini.opens, Some(Tool::PickMini));
+        assert_eq!(mini.params, json!({"tool": "pick", "mode": "mini"}));
+        assert_eq!(mini.opens, Some(Tool::Pick));
         assert_eq!(screen, Some(PathBuf::from("s.png")));
-        assert_eq!(
-            pick(&["pick", "--mini", "--mini"]).0.opens,
-            Some(Tool::PickMini)
-        );
+        assert_eq!(pick(&["pick", "--mini", "--mini"]).0.params["mode"], "mini");
         assert!(err(&["pick", "--window", "--mini"]).contains("cannot be used together"));
         assert!(err(&["pick", "--mini=yes"]).contains("takes no value"));
         assert!(err(&["pick", "--area"]).contains("unknown option '--area' for pick"));

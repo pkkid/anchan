@@ -41,7 +41,7 @@ shade serve [--screen <png>]          # headless primary for tests
 ## Launch (`src/launch.rs`)
 
 A shortcut line is one command, a `Launch`: `shade pick` is `pick.loupe.open`, `--window` is
-`app.open { tool: pick }` and `--mini` is `app.open { tool: pick-mini }`.
+`app.open { tool: pick, mode: full }` and `--mini` is `app.open { tool: pick, mode: mini }`.
 
 - **Single instance** first (`launch::settle`). The transport is `Single`: D-Bus name
   ownership (`DbusInstance::session()`) on Linux, or the control channel

@@ -1,13 +1,15 @@
 //! The segmented control (docs/ux-guidelines.md §5): 2 to 5 exclusive choices in a track, the
 //! active one raised in `segment_active_bg` with a soft shadow and a medium label, the others in
 //! dim text. Click a segment to choose it; with a segment focused, Left and Right (and Home and
-//! End) move the choice and the focus together.
+//! End) move the choice and the focus together. [`Segmented::icons`] shows icons in place of
+//! the labels.
 
 use egui::{
     CornerRadius, FontId, Id, IdSalt, Key, Modifiers, Pos2, Rect, Response, Role, Sense, TextStyle,
     Ui, Vec2, Widget, WidgetInfo,
 };
 
+use super::button::{ICON_SIZE, Icon};
 use super::{enabled_color, flat_overlay, focus_ring, lock_arrows};
 use crate::{Tokens, fonts};
 
@@ -49,6 +51,7 @@ pub struct Segmented<'a> {
     id_salt: IdSalt,
     selected: &'a mut usize,
     labels: &'a [&'a str],
+    icons: Option<&'a [Icon]>,
     expand: bool,
 }
 
@@ -65,8 +68,16 @@ impl<'a> Segmented<'a> {
             id_salt: IdSalt::new(id_salt),
             selected,
             labels,
+            icons: None,
             expand: false,
         }
+    }
+
+    /// Shows `icons` (one per label) in place of the labels, which stay the accessible names
+    /// and become tooltips (the mini picker's header tabs).
+    pub fn icons(mut self, icons: &'a [Icon]) -> Self {
+        self.icons = Some(icons);
+        self
     }
 
     /// Stretches the control over the available width, with equal segments (inspector tabs).
@@ -92,12 +103,20 @@ impl Widget for Segmented<'_> {
         let layout = |label: &str, font: &FontId, color| {
             text.layout_no_wrap(label.to_string(), font.clone(), color)
         };
-        let widest = self
-            .labels
-            .iter()
-            .map(|l| layout(l, &active_font, fg).size().x)
-            .fold(0.0, f32::max);
-        let segment_w = widest + 2.0 * m.padding_x;
+        let widest = match self.icons {
+            Some(_) => ICON_SIZE,
+            None => self
+                .labels
+                .iter()
+                .map(|l| layout(l, &active_font, fg).size().x)
+                .fold(0.0, f32::max),
+        };
+        let padding = if self.icons.is_some() {
+            m.padding_x / 2.0
+        } else {
+            m.padding_x
+        };
+        let segment_w = widest + 2.0 * padding;
         let natural = segment_w * count as f32 + 2.0 * m.inset;
         let width = if self.expand {
             ui.available_width().max(natural)
@@ -178,18 +197,27 @@ impl Widget for Segmented<'_> {
                 } else if let Some(fill) = flat_overlay(self.tokens, r) {
                     painter.rect_filled(r.rect, radius, fill);
                 }
-                let (galley, color) = if on {
-                    (layout(label, &active_font, fg), fg)
+                if let Some(icon) = self.icons.and_then(|icons| icons.get(i)) {
+                    icon.paint(painter, r.rect, if on { fg } else { dim });
                 } else {
-                    (layout(label, &font, dim), dim)
-                };
-                let pos = r.rect.center() - galley.size() / 2.0;
-                painter.galley(pos, galley, color);
+                    let (galley, color) = if on {
+                        (layout(label, &active_font, fg), fg)
+                    } else {
+                        (layout(label, &font, dim), dim)
+                    };
+                    let pos = r.rect.center() - galley.size() / 2.0;
+                    painter.galley(pos, galley, color);
+                }
                 focus_ring(painter, self.tokens, r, r.rect, radius);
             }
         }
 
-        for r in segments {
+        for (r, label) in segments.into_iter().zip(self.labels) {
+            let r = if self.icons.is_some() {
+                r.on_hover_text(*label)
+            } else {
+                r
+            };
             response = response.union(r);
         }
         if *self.selected != before {

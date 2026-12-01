@@ -37,11 +37,14 @@ grid([snap.snap_start, snap.snap_main, snap.snap_text, snap.snap_blur, snap.snap
 snap.snap_layers_panel(2 * (1360 + GAP), 0)
 snap.snap_close_dialog(1360 + GAP, 3 * (860 + GAP + 60))
 snap.snap_area_select(0, 4 * (860 + GAP + 60))
+snap.snap_mini(1360 + GAP, 4 * (860 + GAP + 60))
+snap.snap_mini(1360 + GAP + 460, 4 * (860 + GAP + 60), empty=True)
 note("Snap", 1400, 300, "New layout idea: tool rail floats on the stage, inspector on the right has Style / Frame / Layers tabs. Style follows the active tool or the selected annotation.")
 note("Snap", 600, 830, "Palette tray (bottom) is shared with Pick. Clicking a swatch recolors the selection. The eyedropper at the right picks from the screenshot itself.")
 note("Snap", 2300, 1500, "'Find sensitive text' is a new idea (OCR-based auto-redact). Could be v1.1. Keep or cut?")
 note("Snap", 2200, 2400, "'Looks' = saved frame presets (background + padding + corners + shadow + border). Apply one automatically to every new capture.")
 note("Snap", 600, 3400, "Close behaviour: Ask / Copy and close / Close. This dialog is the 'Ask' option.")
+note("Snap", 1400, 4720, "Mini window: the same main window at a small fixed size, swapped in place by the header button (collapse in the full editor, expand here). Snap and Pick each remember their own size. Double-click the preview for the full editor.")
 note("Snap", 1500, 4200, "Area capture uses Shade's own selector, not GNOME's: the frozen screen of the current monitor, 1 px accent outline, small square handles, a dimmed outside, the size in pixels and a magnifier beside the pointer. Arrows nudge (Shift 10 px), Enter or double-click captures, Esc cancels. Window capture keeps GNOME's UI.")
 
 page("Pick")
@@ -55,7 +58,7 @@ note("Pick", 2700, 2050, "Mini Palettes tab: the active palette is open (blue do
 note("Pick", 400, 120, "Stage shows the color big, with tints/shades and harmonies underneath. Inspector keeps the earlier picker's live gradient sliders, with RGB / HSL / HSV / CMYK / OKLCH tabs.")
 note("Pick", 1400, 300, "Copy-as menu keeps the earlier picker's best idea: every entry shows the current color already in that format. Ctrl+1/2/3 copy the starred formats.")
 note("Pick", 500, 2200, "Loupe works on a frozen screenshot (portal), so it works on Wayland. Its window is transparent on the current monitor: the live desktop shows through and only the magnifier (frozen pixels under the pointer) and its pills are drawn. The magnifier stays on the pointer even at edges. Ctrl+click picks several colors into a palette in one go.")
-note("Pick", 1700, 2000, "Mini picker = the earlier picker's compact window, now with the swatch on top and two tabs (Adjust, Palettes). Same right-click menu (Always on Top, Show Opacity, Color Format with live values). Is this the default when you press the Pick shortcut, or the full window?")
+note("Pick", 1700, 2000, "Mini picker = Pick's mini window: the main window at a small fixed size, swapped in place with the full editor by the header button (expand here, collapse in the full window). The swatch is on top, with two icon tabs (Adjust, Palettes) and the earlier picker's right-click menu (Always on Top, Show Opacity, Color Format with live values, Full Window).")
 note("Pick", 1600, 1200, "Contrast checker: v1 or later? Mix tab (blend two colors) is also a placeholder.")
 
 page("Ruler")

@@ -25,3 +25,7 @@ tune
 undo
 zoom_in
 zoom_out
+open_in_full
+close_fullscreen
+download
+photo_camera

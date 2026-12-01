@@ -8,12 +8,13 @@ use std::rc::Rc;
 use egui::Vec2;
 use serde_json::json;
 use shade_core::RgbaImage;
-use shade_engine::{Fixture, Platform, Session, Tool};
+use shade_engine::{Fixture, Mode, Platform, Session, Tool};
 use shade_ui::app::next_root;
-use shade_ui::{Run, ShadeApp, Window, mini};
+use shade_ui::snap::mini as snap_mini;
+use shade_ui::{Run, ShadeApp, Window, mini, mode};
 use shade_ui_kit::Scheme;
 
-use crate::support::{App, WIDE, app, harness};
+use crate::support::{App, WIDE, app, harness, sent};
 
 /// The root viewport's title, size and flags after the last frame.
 fn root(app: &App) -> (Window, Option<String>, Option<Vec2>, Option<bool>) {
@@ -37,18 +38,14 @@ fn next_root_prefers_the_main_window_then_keeps_the_current_one() {
     let only = |open: &'static [Window]| move |w: Window| open.contains(&w);
     // The current window stays while it is open, unless the main window is.
     assert_eq!(
-        next_root(Window::Mini, only(&[Window::Mini, Window::Ruler])),
-        Some(Window::Mini)
-    );
-    assert_eq!(
-        next_root(Window::Ruler, only(&[Window::Mini, Window::Ruler])),
+        next_root(Window::Ruler, only(&[Window::Ruler, Window::Loupe])),
         Some(Window::Ruler)
     );
     assert_eq!(
-        next_root(Window::Mini, only(&[Window::Main, Window::Mini])),
+        next_root(Window::Ruler, only(&[Window::Main, Window::Ruler])),
         Some(Window::Main)
     );
-    // When it closed, the first open window takes over, in Main, Mini, Ruler, Loupe order.
+    // When it closed, the first open window takes over, in Main, Ruler, Loupe order.
     assert_eq!(
         next_root(Window::Main, only(&[Window::Ruler, Window::Loupe])),
         Some(Window::Ruler)
@@ -63,13 +60,20 @@ fn next_root_prefers_the_main_window_then_keeps_the_current_one() {
 
 #[test]
 fn the_root_hosts_the_window_the_process_starts_with() {
-    for (tool, window, title) in [
-        (Tool::Pick, Window::Main, "Shade"),
-        (Tool::Snap, Window::Main, "Shade"),
-        (Tool::PickMini, Window::Mini, "Pick"),
-        (Tool::Ruler, Window::Ruler, "Ruler"),
+    for (tool, mini, window, title) in [
+        (Tool::Pick, false, Window::Main, "Shade"),
+        (Tool::Snap, false, Window::Main, "Shade"),
+        (Tool::Pick, true, Window::Main, "Pick"),
+        (Tool::Snap, true, Window::Main, "Snap"),
+        (Tool::Ruler, false, Window::Ruler, "Ruler"),
     ] {
-        let mut app = ShadeApp::new(Session::new().unwrap(), tool).unwrap();
+        let mut session = Session::new().unwrap();
+        if mini {
+            session
+                .execute("app.mode", json!({ "tool": tool, "mode": "mini" }))
+                .unwrap();
+        }
+        let mut app = ShadeApp::new(session, tool).unwrap();
         assert_eq!(app.root_window(), window, "{tool:?}");
         let options = app.native_options();
         assert_eq!(options.viewport.title.as_deref(), Some(title), "{tool:?}");
@@ -81,61 +85,61 @@ fn the_root_hosts_the_window_the_process_starts_with() {
 }
 
 #[test]
-fn the_mini_root_hands_over_to_the_editor_and_takes_back_when_it_closes() {
-    let app = app(Scheme::Dark, Tool::PickMini);
+fn a_mode_swap_reshapes_the_main_window_in_place() {
+    let app = app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
-    assert_eq!(
-        root(&app),
-        (
-            Window::Mini,
-            Some("Pick".into()),
-            Some(mini::SIZE),
-            Some(false)
-        )
+    let full = (
+        Window::Main,
+        Some("Shade".into()),
+        Some(shade_ui::app::MAIN_SIZE.into()),
+        Some(false),
     );
+    assert_eq!(root(&app), full);
 
-    // Opening the editor makes it the root: it is the window that covers the others.
-    open(&app, "pick");
+    // The header button runs `app.mode`, and the same window becomes the mini picker.
+    ui.click(mode::TO_MINI).unwrap();
     ui.run().unwrap();
+    assert!(sent(&app, "app.mode", Some(json!({ "tool": "pick" }))));
+    assert_eq!(app.borrow().main_mode(), Some(Mode::Mini));
     assert_eq!(
         root(&app),
         (
             Window::Main,
-            Some("Shade".into()),
-            Some(shade_ui::app::MAIN_SIZE.into()),
-            Some(false)
-        )
-    );
-    assert!(app.borrow().is_open(Window::Mini), "the mini picker stays");
-    assert!(ui.has(mini::PIN_NAME), "and is still drawn");
-
-    // Closing the editor gives the root back to the mini picker; nothing quits.
-    app.borrow_mut().close(Window::Main);
-    ui.run().unwrap();
-    assert_eq!(
-        root(&app),
-        (
-            Window::Mini,
             Some("Pick".into()),
             Some(mini::SIZE),
             Some(false)
         )
     );
     let builder = app.borrow().root_viewport().cloned().unwrap();
-    assert_eq!(builder.resizable, Some(false));
-    assert!(!app.borrow().session().quit_requested());
-}
+    assert_eq!(builder.resizable, Some(false), "a mini window has one size");
+    assert!(ui.has(mini::PIN_NAME), "the mini picker is drawn");
+    assert!(!ui.has("Snap"), "with no tool switcher");
 
-#[test]
-fn closing_the_mini_root_under_the_editor_keeps_the_editor_as_root() {
-    let app = app(Scheme::Dark, Tool::PickMini);
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
-    open(&app, "pick");
+    // Each tool keeps its own size: Snap opens full in the same window.
+    open(&app, "snap");
     ui.run().unwrap();
-    app.borrow_mut().close(Window::Mini);
+    assert_eq!(root(&app), full);
+    ui.click(mode::TO_MINI).unwrap();
     ui.run().unwrap();
-    assert_eq!(root(&app).0, Window::Main);
-    assert!(!app.borrow().is_open(Window::Mini));
+    assert_eq!(
+        root(&app),
+        (
+            Window::Main,
+            Some("Snap".into()),
+            Some(snap_mini::SIZE),
+            Some(false)
+        )
+    );
+    assert!(
+        ui.has(snap_mini::EMPTY),
+        "Snap's mini window, with no screenshot"
+    );
+
+    // Back to full, from the expand button.
+    ui.click(mode::TO_FULL).unwrap();
+    ui.run().unwrap();
+    assert_eq!(root(&app), full);
+    assert_eq!(app.borrow().session().mode(Tool::Pick), Mode::Mini);
     assert!(!app.borrow().session().quit_requested());
 }
 

@@ -70,3 +70,6 @@ mod window_grab;
 
 #[path = "ui/select.rs"]
 mod select;
+
+#[path = "ui/snap_mini.rs"]
+mod snap_mini;

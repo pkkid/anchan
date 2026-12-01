@@ -36,7 +36,7 @@ pub use session::Session;
 pub use settings::{Settings, SettingsMut};
 pub use snap::SnapState;
 pub use spec::{CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, ParamsSpec};
-pub use view::{Tool, WindowRequest};
+pub use view::{Mode, Tool, WindowRequest};
 
 /// The platform types [`Session::with_platform`] takes, so a frontend's tests can run a session
 /// on a [`Fixture`] (a scripted screen and an in-memory clipboard) without depending on the
