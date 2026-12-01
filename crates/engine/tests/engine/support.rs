@@ -1,4 +1,5 @@
 //! Helpers the area tests share: running commands, reading results and checking undo steps.
+#![cfg(test)]
 
 use serde_json::{Value, json};
 use shade_core::{ErrorCode, PixelRect};
