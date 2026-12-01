@@ -142,7 +142,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::{Effect, History, Needs, NoParams, ParamsSpec, always};
+    use crate::spec::{Effect, NoParams};
     use serde_json::{Value, json};
 
     fn ok(_: &mut crate::Session, _: &Value) -> Result<Value, Error> {
@@ -150,18 +150,7 @@ mod tests {
     }
 
     const fn spec(id: &'static str) -> CommandSpec {
-        CommandSpec {
-            id,
-            label: "x",
-            menu: "",
-            keys: &[],
-            params: ParamsSpec::of::<NoParams>(),
-            effect: Effect::Query,
-            history: History::None,
-            needs: Needs::Headless,
-            enabled: always,
-            run: ok,
-        }
+        CommandSpec::new::<NoParams>(id, "x", Effect::Query, ok)
     }
 
     static SPECS: [CommandSpec; 4] = [

@@ -204,9 +204,59 @@ pub struct CommandSpec {
     /// What the session must provide.
     pub needs: Needs,
     /// Whether the command can run now, given the session and the (valid) params.
-    pub enabled: fn(&Session, &Value) -> Result<(), Disabled>,
+    pub enabled: EnabledFn,
     /// Runs the command and returns plain JSON data.
-    pub run: fn(&mut Session, &Value) -> Result<Value, CmdError>,
+    pub run: RunFn,
+}
+
+/// A command's `run` function.
+pub type RunFn = fn(&mut Session, &Value) -> Result<Value, CmdError>;
+
+/// A command's `enabled` check.
+pub type EnabledFn = fn(&Session, &Value) -> Result<(), Disabled>;
+
+impl CommandSpec {
+    /// A command with params struct `P` and the common defaults: no menu, no keys, no history,
+    /// [`Needs::Headless`] and [`always`] enabled. Change a default with the `with_*` methods.
+    pub const fn new<P: DeserializeOwned + JsonSchema>(
+        id: &'static str,
+        label: &'static str,
+        effect: Effect,
+        run: RunFn,
+    ) -> CommandSpec {
+        CommandSpec {
+            id,
+            label,
+            menu: "",
+            keys: &[],
+            params: ParamsSpec::of::<P>(),
+            effect,
+            history: History::None,
+            needs: Needs::Headless,
+            enabled: always,
+            run,
+        }
+    }
+
+    /// This command with default key bindings `keys`.
+    pub const fn with_keys(self, keys: &'static [(Context, &'static str)]) -> CommandSpec {
+        CommandSpec { keys, ..self }
+    }
+
+    /// This command recording on the `history` undo stack.
+    pub const fn with_history(self, history: History) -> CommandSpec {
+        CommandSpec { history, ..self }
+    }
+
+    /// This command needing `needs` from the session.
+    pub const fn with_needs(self, needs: Needs) -> CommandSpec {
+        CommandSpec { needs, ..self }
+    }
+
+    /// This command with the `enabled` check.
+    pub const fn with_enabled(self, enabled: EnabledFn) -> CommandSpec {
+        CommandSpec { enabled, ..self }
+    }
 }
 
 impl std::fmt::Debug for CommandSpec {

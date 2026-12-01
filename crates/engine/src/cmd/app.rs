@@ -3,90 +3,30 @@
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::{json, Value};
-use shade_core::{app, Error, ErrorCode};
+use serde_json::{Value, json};
+use shade_core::{Error, ErrorCode, app};
 use shade_platform::{ColorScheme, FileFilter, FileRequest};
 
 use crate::pick::color_json;
 use crate::session::Session;
-use crate::spec::{
-    always, parse, CmdError, CommandSpec, Context, Effect, History, Needs, NoParams, ParamsSpec,
-};
+use crate::spec::{CmdError, CommandSpec, Context, Effect, Needs, NoParams, parse};
 use crate::view::{Tool, WindowRequest};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "app.quit",
-        label: "Quit Shade",
-        menu: "",
-        keys: &[(Context::Global, "Ctrl+Q")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: quit,
-    },
-    CommandSpec {
-        id: "app.about",
-        label: "About",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: about,
-    },
-    CommandSpec {
-        id: "app.commands",
-        label: "List commands",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<CommandsParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: commands,
-    },
-    CommandSpec {
-        id: "app.open",
-        label: "Open tool",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<OpenParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Window,
-        enabled: always,
-        run: open,
-    },
-    CommandSpec {
-        id: "app.appearance",
-        label: "Appearance",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: appearance,
-    },
-    CommandSpec {
-        id: "app.choose_file",
-        label: "Choose file",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<ChooseFileParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Display,
-        enabled: always,
-        run: choose_file,
-    },
+    CommandSpec::new::<NoParams>("app.quit", "Quit Shade", Effect::System, quit)
+        .with_keys(&[(Context::Global, "Ctrl+Q")]),
+    CommandSpec::new::<NoParams>("app.about", "About", Effect::Query, about),
+    CommandSpec::new::<CommandsParams>("app.commands", "List commands", Effect::Query, commands),
+    CommandSpec::new::<OpenParams>("app.open", "Open tool", Effect::System, open)
+        .with_needs(Needs::Window),
+    CommandSpec::new::<NoParams>("app.appearance", "Appearance", Effect::Query, appearance),
+    CommandSpec::new::<ChooseFileParams>(
+        "app.choose_file",
+        "Choose file",
+        Effect::System,
+        choose_file,
+    )
+    .with_needs(Needs::Display),
 ];
 
 /// Params for `app.open`.
@@ -172,7 +112,9 @@ fn check_text(what: &str, text: &str, max: usize) -> Result<(), CmdError> {
         )));
     }
     if text.chars().any(char::is_control) {
-        return Err(Error::bad_params(format!("{what} holds a control character")));
+        return Err(Error::bad_params(format!(
+            "{what} holds a control character"
+        )));
     }
     Ok(())
 }
@@ -181,9 +123,7 @@ impl ChooseFileParams {
     fn request(self) -> Result<FileRequest, CmdError> {
         check_text("title", &self.title, MAX_TEXT)?;
         if self.filters.len() > MAX_FILTERS {
-            return Err(Error::bad_params(format!(
-                "at most {MAX_FILTERS} filters"
-            )));
+            return Err(Error::bad_params(format!("at most {MAX_FILTERS} filters")));
         }
         let mut filters = Vec::with_capacity(self.filters.len());
         for f in self.filters {
@@ -279,9 +219,9 @@ fn commands(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
         .registry()
         .iter()
         .filter(|spec| {
-            filter.as_deref().is_none_or(|f| {
-                spec.id.contains(f) || spec.label.to_lowercase().contains(f)
-            })
+            filter
+                .as_deref()
+                .is_none_or(|f| spec.id.contains(f) || spec.label.to_lowercase().contains(f))
         })
         .map(|spec| {
             let keys: Vec<Value> = spec
@@ -342,7 +282,10 @@ mod tests {
         assert_eq!(about["history"], "none");
         assert_eq!(about["params"]["type"], "object");
         let quit = list.iter().find(|c| c["id"] == "app.quit").unwrap();
-        assert_eq!(quit["keys"], json!([{ "context": "global", "key": "Ctrl+Q" }]));
+        assert_eq!(
+            quit["keys"],
+            json!([{ "context": "global", "key": "Ctrl+Q" }])
+        );
     }
 
     #[test]
@@ -356,9 +299,13 @@ mod tests {
                 .map(|c| c["id"].as_str().unwrap().to_owned())
                 .collect()
         };
-        let by_id = s.execute("app.commands", json!({"filter": "ABOUT"})).unwrap();
+        let by_id = s
+            .execute("app.commands", json!({"filter": "ABOUT"}))
+            .unwrap();
         assert_eq!(ids(by_id), ["app.about"]);
-        let by_label = s.execute("app.commands", json!({"filter": "quit shade"})).unwrap();
+        let by_label = s
+            .execute("app.commands", json!({"filter": "quit shade"}))
+            .unwrap();
         assert_eq!(ids(by_label), ["app.quit"]);
         let none = s.execute("app.commands", json!({"filter": "zzz"})).unwrap();
         assert!(ids(none).is_empty());

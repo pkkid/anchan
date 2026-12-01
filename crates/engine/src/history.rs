@@ -386,7 +386,7 @@ fn state(session: &Session, target: History) -> Value {
 mod tests {
     use super::*;
     use crate::registry::Registry;
-    use crate::spec::{Effect, Needs, NoParams, ParamsSpec, always, parse};
+    use crate::spec::{Effect, NoParams, parse};
     use schemars::JsonSchema;
     use serde::Deserialize;
     use serde_json::json;
@@ -523,45 +523,18 @@ mod tests {
         }
     }
 
-    const fn spec(
-        id: &'static str,
-        history: History,
-        run: fn(&mut Session, &Value) -> Result<Value, CmdError>,
-    ) -> CommandSpec {
-        CommandSpec {
-            id,
-            label: "x",
-            menu: "",
-            keys: &[],
-            params: ParamsSpec::of::<SetParams>(),
-            effect: Effect::Write,
-            history,
-            needs: Needs::Headless,
-            enabled: always,
-            run,
-        }
-    }
-
     static SPECS: [CommandSpec; 6] = [
-        spec("test.set", History::Doc, set),
-        spec("test.panic", History::Doc, set_panics),
-        CommandSpec {
-            params: ParamsSpec::of::<OtherParams>(),
-            ..spec("test.other", History::Palette, set_other)
-        },
-        CommandSpec {
-            params: ParamsSpec::of::<SetParams>(),
-            ..spec("test.untracked", History::None, set)
-        },
-        CommandSpec {
-            params: ParamsSpec::of::<NoParams>(),
-            ..spec("test.two", History::Doc, two)
-        },
-        CommandSpec {
-            params: ParamsSpec::of::<NoParams>(),
-            enabled: can_undo_doc,
-            ..spec("test.undo", History::None, undo_doc)
-        },
+        CommandSpec::new::<SetParams>("test.set", "x", Effect::Write, set)
+            .with_history(History::Doc),
+        CommandSpec::new::<SetParams>("test.panic", "x", Effect::Write, set_panics)
+            .with_history(History::Doc),
+        CommandSpec::new::<OtherParams>("test.other", "x", Effect::Write, set_other)
+            .with_history(History::Palette),
+        CommandSpec::new::<SetParams>("test.untracked", "x", Effect::Write, set),
+        CommandSpec::new::<NoParams>("test.two", "x", Effect::Write, two)
+            .with_history(History::Doc),
+        CommandSpec::new::<NoParams>("test.undo", "x", Effect::Write, undo_doc)
+            .with_enabled(can_undo_doc),
     ];
 
     fn session() -> Session {

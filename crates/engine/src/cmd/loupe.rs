@@ -17,59 +17,25 @@ use crate::palettes;
 use crate::pick::color_json;
 use crate::session::Session;
 use crate::spec::{
-    CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, NoParams, ParamsSpec,
-    always, parse as parse_params,
+    CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, NoParams,
+    parse as parse_params,
 };
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "pick.loupe.open",
-        label: "Open loupe",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Display,
-        enabled: always,
-        run: open,
-    },
-    CommandSpec {
-        id: "pick.loupe.commit",
-        label: "Pick pixel",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<CommitParams>(),
-        effect: Effect::System,
-        history: History::Pick,
-        needs: Needs::Display,
-        enabled: is_open,
-        run: commit,
-    },
-    CommandSpec {
-        id: "pick.loupe.finish",
-        label: "Save picks",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::Pick,
-        needs: Needs::Display,
-        enabled: is_open,
-        run: finish,
-    },
-    CommandSpec {
-        id: "pick.loupe.cancel",
-        label: "Cancel pick",
-        menu: "",
-        keys: &[(Context::Loupe, "Escape")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Display,
-        enabled: is_open,
-        run: cancel,
-    },
+    CommandSpec::new::<NoParams>("pick.loupe.open", "Open loupe", Effect::System, open)
+        .with_needs(Needs::Display),
+    CommandSpec::new::<CommitParams>("pick.loupe.commit", "Pick pixel", Effect::System, commit)
+        .with_history(History::Pick)
+        .with_needs(Needs::Display)
+        .with_enabled(is_open),
+    CommandSpec::new::<NoParams>("pick.loupe.finish", "Save picks", Effect::System, finish)
+        .with_history(History::Pick)
+        .with_needs(Needs::Display)
+        .with_enabled(is_open),
+    CommandSpec::new::<NoParams>("pick.loupe.cancel", "Cancel pick", Effect::System, cancel)
+        .with_keys(&[(Context::Loupe, "Escape")])
+        .with_needs(Needs::Display)
+        .with_enabled(is_open),
 ];
 
 /// `pick.loupe.commit`.

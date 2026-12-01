@@ -23,131 +23,53 @@ use shade_doc::{Annotation, AnnotationKind, Op, ReorderTo, Shape};
 use crate::session::Session;
 use crate::settings::{self, SNAP_TOOLS};
 use crate::snap::{self, needs_document};
-use crate::spec::{
-    CmdError, CommandSpec, Disabled, Effect, History, Needs, NoParams, ParamsSpec, always, parse,
-};
+use crate::spec::{CmdError, CommandSpec, Disabled, Effect, History, NoParams, parse};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "snap.annot.add",
-        label: "Add annotation",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<AddParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: add,
-    },
-    CommandSpec {
-        id: "snap.annot.update",
-        label: "Edit annotation",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<UpdateParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: update,
-    },
-    CommandSpec {
-        id: "snap.annot.move",
-        label: "Move",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<MoveParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: move_by,
-    },
-    CommandSpec {
-        id: "snap.annot.delete",
-        label: "Delete",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<IdsParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: delete,
-    },
-    CommandSpec {
-        id: "snap.annot.reorder",
-        label: "Reorder",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<ReorderParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: reorder,
-    },
-    CommandSpec {
-        id: "snap.annot.select",
-        label: "Select",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<SelectParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: select,
-    },
-    CommandSpec {
-        id: "snap.annot.clear",
-        label: "Remove all annotations",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: has_annotations,
-        run: clear,
-    },
-    CommandSpec {
-        id: "snap.tool.set",
-        label: "Choose tool",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<ToolParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: tool_set,
-    },
-    CommandSpec {
-        id: "snap.tool.style.set",
-        label: "Set tool default style",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<ToolStyleParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: tool_style_set,
-    },
-    CommandSpec {
-        id: "snap.tool.style.save",
-        label: "Save as default",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: has_new_default,
-        run: tool_style_save,
-    },
+    CommandSpec::new::<AddParams>("snap.annot.add", "Add annotation", Effect::Write, add)
+        .with_history(History::Doc)
+        .with_enabled(needs_document),
+    CommandSpec::new::<UpdateParams>(
+        "snap.annot.update",
+        "Edit annotation",
+        Effect::Write,
+        update,
+    )
+    .with_history(History::Doc)
+    .with_enabled(needs_document),
+    CommandSpec::new::<MoveParams>("snap.annot.move", "Move", Effect::Write, move_by)
+        .with_history(History::Doc)
+        .with_enabled(needs_document),
+    CommandSpec::new::<IdsParams>("snap.annot.delete", "Delete", Effect::Write, delete)
+        .with_history(History::Doc)
+        .with_enabled(needs_document),
+    CommandSpec::new::<ReorderParams>("snap.annot.reorder", "Reorder", Effect::Write, reorder)
+        .with_history(History::Doc)
+        .with_enabled(needs_document),
+    CommandSpec::new::<SelectParams>("snap.annot.select", "Select", Effect::Query, select)
+        .with_enabled(needs_document),
+    CommandSpec::new::<NoParams>(
+        "snap.annot.clear",
+        "Remove all annotations",
+        Effect::Write,
+        clear,
+    )
+    .with_history(History::Doc)
+    .with_enabled(has_annotations),
+    CommandSpec::new::<ToolParams>("snap.tool.set", "Choose tool", Effect::Write, tool_set),
+    CommandSpec::new::<ToolStyleParams>(
+        "snap.tool.style.set",
+        "Set tool default style",
+        Effect::Write,
+        tool_style_set,
+    ),
+    CommandSpec::new::<NoParams>(
+        "snap.tool.style.save",
+        "Save as default",
+        Effect::Write,
+        tool_style_save,
+    )
+    .with_enabled(has_new_default),
 ];
 
 /// `snap.annot.add`: a new annotation on top of the others.
@@ -327,11 +249,7 @@ fn merge_geometry(
 
 /// `base` (a serialized style of `kind`) with the `patch` keys laid over it. An arrow's flat
 /// stroke keys go into its `line`.
-pub(crate) fn merge_style(
-    kind: AnnotationKind,
-    base: &Value,
-    patch: &Map<String, Value>,
-) -> Value {
+pub(crate) fn merge_style(kind: AnnotationKind, base: &Value, patch: &Map<String, Value>) -> Value {
     const ARROW_OWN: &[&str] = &["line", "heads", "path"];
     let mut out = base.as_object().cloned().unwrap_or_default();
     for (k, v) in patch {
@@ -379,7 +297,9 @@ fn to_shape(kind: AnnotationKind, shape: Map<String, Value>) -> Result<Shape, Er
 fn shape_object(shape: &Shape) -> Result<Map<String, Value>, Error> {
     match serde_json::to_value(shape) {
         Ok(Value::Object(m)) => Ok(m),
-        _ => Err(Error::internal("an annotation did not serialize to an object")),
+        _ => Err(Error::internal(
+            "an annotation did not serialize to an object",
+        )),
     }
 }
 
@@ -444,7 +364,9 @@ fn check_ids(ids: &[AnnotationId]) -> Result<(), Error> {
     let mut seen = HashSet::with_capacity(ids.len());
     for id in ids {
         if !seen.insert(*id) {
-            return Err(Error::bad_params(format!("annotation {id} is listed twice")));
+            return Err(Error::bad_params(format!(
+                "annotation {id} is listed twice"
+            )));
         }
     }
     Ok(())
@@ -454,7 +376,9 @@ fn update(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: UpdateParams = parse(params)?;
     check_ids(&p.ids)?;
     if p.geometry.is_some() && p.ids.len() != 1 {
-        return Err(Error::bad_params("geometry changes one annotation at a time"));
+        return Err(Error::bad_params(
+            "geometry changes one annotation at a time",
+        ));
     }
     let doc = session
         .snap()
@@ -628,7 +552,11 @@ fn new_defaults(session: &Session) -> Vec<(AnnotationKind, Value)> {
     let selected = session.snap().selection();
     let mut out: Vec<(AnnotationKind, Value)> = Vec::new();
     let mut seen = HashSet::new();
-    for a in doc.annotations().iter().filter(|a| selected.contains(&a.id)) {
+    for a in doc
+        .annotations()
+        .iter()
+        .filter(|a| selected.contains(&a.id))
+    {
         let kind = a.shape.kind();
         if !seen.insert(kind) {
             continue;
@@ -637,7 +565,11 @@ fn new_defaults(session: &Session) -> Vec<(AnnotationKind, Value)> {
         // Both in canonical form, so a stored `4` and a drawn `4.0` compare equal.
         let canon = |v: &Value| settings::check_style(kind, v).ok();
         let current = tool_style(session, kind).ok();
-        if current.as_ref().and_then(canon).is_none_or(|c| Some(c) != canon(&style)) {
+        if current
+            .as_ref()
+            .and_then(canon)
+            .is_none_or(|c| Some(c) != canon(&style))
+        {
             out.push((kind, style));
         }
     }
@@ -682,7 +614,10 @@ mod tests {
             unreachable!()
         };
         let out = merge_style(AnnotationKind::Arrow, &base, &patch);
-        assert_eq!(out["line"]["color"], json!({"r": 0.0, "g": 1.0, "b": 0.0, "a": 1.0}));
+        assert_eq!(
+            out["line"]["color"],
+            json!({"r": 0.0, "g": 1.0, "b": 0.0, "a": 1.0})
+        );
         assert_eq!(out["line"]["width"], 9.0);
         assert_eq!(out["heads"], "both");
         assert!(out.get("color").is_none());

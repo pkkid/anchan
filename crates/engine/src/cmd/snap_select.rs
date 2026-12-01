@@ -11,35 +11,28 @@ use shade_core::PixelRect;
 
 use crate::session::Session;
 use crate::spec::{
-    CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, NoParams, ParamsSpec,
-    parse,
+    CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, NoParams, parse,
 };
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "snap.select.commit",
-        label: "Capture selection",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<CommitParams>(),
-        effect: Effect::System,
-        history: History::Doc,
-        needs: Needs::Display,
-        enabled: is_open,
-        run: commit,
-    },
-    CommandSpec {
-        id: "snap.select.cancel",
-        label: "Cancel capture",
-        menu: "",
-        keys: &[(Context::Select, "Escape")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Display,
-        enabled: is_open,
-        run: cancel,
-    },
+    CommandSpec::new::<CommitParams>(
+        "snap.select.commit",
+        "Capture selection",
+        Effect::System,
+        commit,
+    )
+    .with_history(History::Doc)
+    .with_needs(Needs::Display)
+    .with_enabled(is_open),
+    CommandSpec::new::<NoParams>(
+        "snap.select.cancel",
+        "Cancel capture",
+        Effect::System,
+        cancel,
+    )
+    .with_keys(&[(Context::Select, "Escape")])
+    .with_needs(Needs::Display)
+    .with_enabled(is_open),
 ];
 
 /// `snap.select.commit`.

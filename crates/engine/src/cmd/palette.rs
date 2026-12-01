@@ -22,56 +22,69 @@ use crate::palettes::{
 };
 use crate::session::Session;
 use crate::spec::{
-    CmdError, CommandSpec, Disabled, Effect, History, Needs, NoParams, ParamsSpec, always,
-    parse as parse_params,
+    CmdError, CommandSpec, Disabled, Effect, History, NoParams, parse as parse_params,
 };
-
-const fn spec(
-    id: &'static str,
-    label: &'static str,
-    params: ParamsSpec,
-    effect: Effect,
-    history: History,
-    run: fn(&mut Session, &Value) -> Result<Value, CmdError>,
-) -> CommandSpec {
-    CommandSpec {
-        id,
-        label,
-        menu: "",
-        keys: &[],
-        params,
-        effect,
-        history,
-        needs: Needs::Headless,
-        enabled: always,
-        run,
-    }
-}
 
 const P: History = History::Palette;
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    spec("palette.list", "List palettes", ParamsSpec::of::<ListParams>(), Effect::Query, History::None, list),
-    spec("palette.get", "Get palette", ParamsSpec::of::<NameParams>(), Effect::Query, History::None, get),
-    spec("palette.create", "New palette", ParamsSpec::of::<CreateParams>(), Effect::Write, P, create),
-    spec("palette.rename", "Rename palette", ParamsSpec::of::<RenameParams>(), Effect::Write, P, rename),
-    spec("palette.delete", "Delete palette", ParamsSpec::of::<DeleteParams>(), Effect::Destructive, P, delete),
-    spec("palette.activate", "Set active palette", ParamsSpec::of::<NameParams>(), Effect::Write, P, activate),
-    spec("palette.color.add", "Add color", ParamsSpec::of::<ColorAddParams>(), Effect::Write, P, color_add),
-    spec("palette.color.remove", "Remove color", ParamsSpec::of::<IndexParams>(), Effect::Write, P, color_remove),
-    spec("palette.color.rename", "Rename color", ParamsSpec::of::<ColorRenameParams>(), Effect::Write, P, color_rename),
-    spec("palette.color.set", "Change color", ParamsSpec::of::<ColorSetParams>(), Effect::Write, P, color_set),
-    spec("palette.color.move", "Move color", ParamsSpec::of::<ColorMoveParams>(), Effect::Write, P, color_move),
-    spec("palette.import", "Import", ParamsSpec::of::<ImportParams>(), Effect::Write, P, import),
-    spec("palette.export", "Export", ParamsSpec::of::<ExportParams>(), Effect::Write, History::None, export),
-    CommandSpec {
-        enabled: can_undo,
-        ..spec("palette.undo", "Undo", ParamsSpec::of::<NoParams>(), Effect::Write, History::None, undo)
-    },
-    CommandSpec {
-        enabled: can_redo,
-        ..spec("palette.redo", "Redo", ParamsSpec::of::<NoParams>(), Effect::Write, History::None, redo)
-    },
+    CommandSpec::new::<ListParams>("palette.list", "List palettes", Effect::Query, list),
+    CommandSpec::new::<NameParams>("palette.get", "Get palette", Effect::Query, get),
+    CommandSpec::new::<CreateParams>("palette.create", "New palette", Effect::Write, create)
+        .with_history(P),
+    CommandSpec::new::<RenameParams>("palette.rename", "Rename palette", Effect::Write, rename)
+        .with_history(P),
+    CommandSpec::new::<DeleteParams>(
+        "palette.delete",
+        "Delete palette",
+        Effect::Destructive,
+        delete,
+    )
+    .with_history(P),
+    CommandSpec::new::<NameParams>(
+        "palette.activate",
+        "Set active palette",
+        Effect::Write,
+        activate,
+    )
+    .with_history(P),
+    CommandSpec::new::<ColorAddParams>("palette.color.add", "Add color", Effect::Write, color_add)
+        .with_history(P),
+    CommandSpec::new::<IndexParams>(
+        "palette.color.remove",
+        "Remove color",
+        Effect::Write,
+        color_remove,
+    )
+    .with_history(P),
+    CommandSpec::new::<ColorRenameParams>(
+        "palette.color.rename",
+        "Rename color",
+        Effect::Write,
+        color_rename,
+    )
+    .with_history(P),
+    CommandSpec::new::<ColorSetParams>(
+        "palette.color.set",
+        "Change color",
+        Effect::Write,
+        color_set,
+    )
+    .with_history(P),
+    CommandSpec::new::<ColorMoveParams>(
+        "palette.color.move",
+        "Move color",
+        Effect::Write,
+        color_move,
+    )
+    .with_history(P),
+    CommandSpec::new::<ImportParams>("palette.import", "Import", Effect::Write, import)
+        .with_history(P),
+    CommandSpec::new::<ExportParams>("palette.export", "Export", Effect::Write, export),
+    CommandSpec::new::<NoParams>("palette.undo", "Undo", Effect::Write, undo)
+        .with_enabled(can_undo),
+    CommandSpec::new::<NoParams>("palette.redo", "Redo", Effect::Write, redo)
+        .with_enabled(can_redo),
 ];
 
 /// `palette.list`.
@@ -282,7 +295,9 @@ fn palette_json(store: &Store, id: PaletteId) -> Value {
 fn list(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let ListParams { query } = parse_params(params)?;
     let (store, problems) = read_store(session);
-    let query = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty());
+    let query = query
+        .map(|q| q.trim().to_lowercase())
+        .filter(|q| !q.is_empty());
     let palettes: Vec<Value> = store
         .items()
         .iter()

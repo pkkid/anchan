@@ -22,132 +22,39 @@ use crate::select::{SelectMode, Selection};
 use crate::session::Session;
 use crate::snap::{self, SnapState, needs_document};
 use crate::spec::{
-    CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, NoParams, ParamsSpec,
-    always, parse,
+    CmdError, CommandSpec, Context, Disabled, Effect, History, Needs, NoParams, parse,
 };
 use crate::view::{Tool, WindowRequest};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "snap.capture",
-        label: "Take screenshot",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<CaptureParams>(),
-        effect: Effect::System,
-        history: History::Doc,
-        needs: Needs::Display,
-        enabled: always,
-        run: capture,
-    },
-    CommandSpec {
-        id: "snap.open",
-        label: "Open image",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<OpenParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: always,
-        run: open,
-    },
-    CommandSpec {
-        id: "snap.paste",
-        label: "Paste image",
-        menu: "",
-        keys: &[(Context::Snap, "Ctrl+V")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::Doc,
-        needs: Needs::Display,
-        enabled: always,
-        run: paste,
-    },
-    CommandSpec {
-        id: "snap.new",
-        label: "Close current image",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: new,
-    },
-    CommandSpec {
-        id: "snap.inspect",
-        label: "Describe document",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: inspect,
-    },
-    CommandSpec {
-        id: "snap.undo",
-        label: "Undo",
-        menu: "",
-        keys: &[(Context::Snap, "Ctrl+Z")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: can_undo,
-        run: undo,
-    },
-    CommandSpec {
-        id: "snap.redo",
-        label: "Redo",
-        menu: "",
-        keys: &[(Context::Snap, "Ctrl+Shift+Z")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: can_redo,
-        run: redo,
-    },
-    CommandSpec {
-        id: "snap.crop.set",
-        label: "Crop",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<CropParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: crop_set,
-    },
-    CommandSpec {
-        id: "snap.crop.reset",
-        label: "Reset crop",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: has_crop,
-        run: crop_reset,
-    },
-    CommandSpec {
-        id: "snap.rotate",
-        label: "Rotate",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<RotateParams>(),
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: rotate,
-    },
+    CommandSpec::new::<CaptureParams>("snap.capture", "Take screenshot", Effect::System, capture)
+        .with_history(History::Doc)
+        .with_needs(Needs::Display),
+    CommandSpec::new::<OpenParams>("snap.open", "Open image", Effect::Write, open)
+        .with_history(History::Doc),
+    CommandSpec::new::<NoParams>("snap.paste", "Paste image", Effect::System, paste)
+        .with_keys(&[(Context::Snap, "Ctrl+V")])
+        .with_history(History::Doc)
+        .with_needs(Needs::Display),
+    CommandSpec::new::<NoParams>("snap.new", "Close current image", Effect::Write, new)
+        .with_history(History::Doc)
+        .with_enabled(needs_document),
+    CommandSpec::new::<NoParams>("snap.inspect", "Describe document", Effect::Query, inspect),
+    CommandSpec::new::<NoParams>("snap.undo", "Undo", Effect::Write, undo)
+        .with_keys(&[(Context::Snap, "Ctrl+Z")])
+        .with_enabled(can_undo),
+    CommandSpec::new::<NoParams>("snap.redo", "Redo", Effect::Write, redo)
+        .with_keys(&[(Context::Snap, "Ctrl+Shift+Z")])
+        .with_enabled(can_redo),
+    CommandSpec::new::<CropParams>("snap.crop.set", "Crop", Effect::Write, crop_set)
+        .with_history(History::Doc)
+        .with_enabled(needs_document),
+    CommandSpec::new::<NoParams>("snap.crop.reset", "Reset crop", Effect::Write, crop_reset)
+        .with_history(History::Doc)
+        .with_enabled(has_crop),
+    CommandSpec::new::<RotateParams>("snap.rotate", "Rotate", Effect::Write, rotate)
+        .with_history(History::Doc)
+        .with_enabled(needs_document),
 ];
 
 const TARGET: History = History::Doc;
@@ -354,9 +261,7 @@ fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 }
 
 fn paste(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
-    let empty = || {
-        Error::not_found("the clipboard holds no image or image file")
-    };
+    let empty = || Error::not_found("the clipboard holds no image or image file");
     let (doc, format) = match session.platform().clipboard().read()? {
         Some(ClipboardData::Image(image)) => (Document::new(image)?, None),
         Some(ClipboardData::Files(files)) => first_image(&files).map(|(d, f)| (d, Some(f)))?,
@@ -476,12 +381,7 @@ pub(crate) fn fit_aspect(r: PixelRect, w: u32, h: u32) -> PixelRect {
             .ok()
             .and_then(|d| at.checked_add(d))
     };
-    match (
-        fit(nw),
-        fit(nh),
-        shift(rw, nw, r.x),
-        shift(rh, nh, r.y),
-    ) {
+    match (fit(nw), fit(nh), shift(rw, nw, r.x), shift(rh, nh, r.y)) {
         (Some(width), Some(height), Some(x), Some(y)) => PixelRect {
             x,
             y,
@@ -546,9 +446,18 @@ mod tests {
 
     #[test]
     fn fit_aspect_centres_the_largest_fit() {
-        assert_eq!(fit_aspect(rect(0, 0, 200, 100), 1, 1), rect(50, 0, 100, 100));
-        assert_eq!(fit_aspect(rect(0, 0, 100, 200), 1, 1), rect(0, 50, 100, 100));
-        assert_eq!(fit_aspect(rect(10, 10, 160, 90), 16, 9), rect(10, 10, 160, 90));
+        assert_eq!(
+            fit_aspect(rect(0, 0, 200, 100), 1, 1),
+            rect(50, 0, 100, 100)
+        );
+        assert_eq!(
+            fit_aspect(rect(0, 0, 100, 200), 1, 1),
+            rect(0, 50, 100, 100)
+        );
+        assert_eq!(
+            fit_aspect(rect(10, 10, 160, 90), 16, 9),
+            rect(10, 10, 160, 90)
+        );
         assert_eq!(fit_aspect(rect(0, 0, 1, 1), 1000, 1), rect(0, 0, 1, 1));
         assert_eq!(fit_aspect(rect(0, 0, 0, 5), 1, 1), rect(0, 0, 0, 5));
         assert_eq!(fit_aspect(rect(0, 0, 5, 0), 1, 1), rect(0, 0, 5, 0));

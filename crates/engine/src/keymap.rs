@@ -242,7 +242,7 @@ pub fn normalize(accel: &str) -> Result<String, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::{Effect, History, Needs, NoParams, ParamsSpec, always};
+    use crate::spec::{Effect, NoParams};
     use serde_json::json;
     use shade_core::ErrorCode;
 
@@ -265,18 +265,7 @@ mod tests {
     }
 
     const fn spec(id: &'static str, keys: &'static [(Context, &'static str)]) -> CommandSpec {
-        CommandSpec {
-            id,
-            label: "x",
-            menu: "",
-            keys,
-            params: ParamsSpec::of::<NoParams>(),
-            effect: Effect::Query,
-            history: History::None,
-            needs: Needs::Headless,
-            enabled: always,
-            run,
-        }
+        CommandSpec::new::<NoParams>(id, "x", Effect::Query, run).with_keys(keys)
     }
 
     static A: CommandSpec = spec("test.a", &[(Context::Global, "Ctrl+Z")]);

@@ -9,6 +9,7 @@ use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use shade_core::{Color, Error};
 use shade_doc::frame::Offset;
@@ -20,115 +21,37 @@ use shade_doc::{
 use crate::looks;
 use crate::session::Session;
 use crate::snap::{self, needs_document};
-use crate::spec::{
-    CmdError, CommandSpec, Effect, History, Needs, NoParams, ParamsSpec, always, parse,
-};
+use crate::spec::{CmdError, CommandSpec, Effect, History, NoParams, RunFn, parse};
 
-const fn frame_cmd(
+/// A `snap.frame.*` command: one Doc step on the open document.
+const fn frame_cmd<P: DeserializeOwned + JsonSchema>(
     id: &'static str,
     label: &'static str,
-    params: ParamsSpec,
-    run: fn(&mut Session, &Value) -> Result<Value, CmdError>,
+    run: RunFn,
 ) -> CommandSpec {
-    CommandSpec {
-        id,
-        label,
-        menu: "",
-        keys: &[],
-        params,
-        effect: Effect::Write,
-        history: History::Doc,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run,
-    }
+    CommandSpec::new::<P>(id, label, Effect::Write, run)
+        .with_history(History::Doc)
+        .with_enabled(needs_document)
 }
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    frame_cmd(
-        "snap.frame.background.set",
-        "Background",
-        ParamsSpec::of::<BackgroundParams>(),
-        background_set,
+    frame_cmd::<BackgroundParams>("snap.frame.background.set", "Background", background_set),
+    frame_cmd::<PaddingParams>("snap.frame.padding.set", "Padding", padding_set),
+    frame_cmd::<RadiusParams>("snap.frame.radius.set", "Corner radius", radius_set),
+    frame_cmd::<ShadowParams>("snap.frame.shadow.set", "Shadow", shadow_set),
+    frame_cmd::<BorderParams>("snap.frame.border.set", "Border", border_set),
+    frame_cmd::<AspectParams>("snap.frame.aspect.set", "Aspect ratio", aspect_set),
+    frame_cmd::<BalanceParams>("snap.frame.balance.set", "Auto balance", balance_set),
+    CommandSpec::new::<NoParams>("snap.look.list", "List looks", Effect::Query, look_list),
+    frame_cmd::<LookParams>("snap.look.apply", "Apply look", look_apply),
+    CommandSpec::new::<SaveParams>("snap.look.save", "Save look", Effect::Write, look_save)
+        .with_enabled(needs_document),
+    CommandSpec::new::<DeleteParams>(
+        "snap.look.delete",
+        "Delete look",
+        Effect::Destructive,
+        look_delete,
     ),
-    frame_cmd(
-        "snap.frame.padding.set",
-        "Padding",
-        ParamsSpec::of::<PaddingParams>(),
-        padding_set,
-    ),
-    frame_cmd(
-        "snap.frame.radius.set",
-        "Corner radius",
-        ParamsSpec::of::<RadiusParams>(),
-        radius_set,
-    ),
-    frame_cmd(
-        "snap.frame.shadow.set",
-        "Shadow",
-        ParamsSpec::of::<ShadowParams>(),
-        shadow_set,
-    ),
-    frame_cmd(
-        "snap.frame.border.set",
-        "Border",
-        ParamsSpec::of::<BorderParams>(),
-        border_set,
-    ),
-    frame_cmd(
-        "snap.frame.aspect.set",
-        "Aspect ratio",
-        ParamsSpec::of::<AspectParams>(),
-        aspect_set,
-    ),
-    frame_cmd(
-        "snap.frame.balance.set",
-        "Auto balance",
-        ParamsSpec::of::<BalanceParams>(),
-        balance_set,
-    ),
-    CommandSpec {
-        id: "snap.look.list",
-        label: "List looks",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: look_list,
-    },
-    frame_cmd(
-        "snap.look.apply",
-        "Apply look",
-        ParamsSpec::of::<LookParams>(),
-        look_apply,
-    ),
-    CommandSpec {
-        id: "snap.look.save",
-        label: "Save look",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<SaveParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: look_save,
-    },
-    CommandSpec {
-        id: "snap.look.delete",
-        label: "Delete look",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<DeleteParams>(),
-        effect: Effect::Destructive,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: look_delete,
-    },
 ];
 
 /// What fills the canvas behind the screenshot.

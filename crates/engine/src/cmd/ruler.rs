@@ -14,144 +14,47 @@ use serde_json::{Map, Value, json};
 
 use crate::ruler::{self, Preset};
 use crate::session::Session;
+use crate::spec::{CmdError, CommandSpec, Context, Effect, Needs, NoParams, parse};
 use crate::view::{Tool, WindowRequest};
-use crate::spec::{
-    CmdError, CommandSpec, Context, Effect, History, Needs, NoParams, ParamsSpec, always, parse,
-};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "ruler.show",
-        label: "Show ruler",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<ShowParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Window,
-        enabled: always,
-        run: show,
-    },
-    CommandSpec {
-        id: "ruler.hide",
-        label: "Close ruler",
-        menu: "",
-        keys: &[(Context::Ruler, "Escape")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Window,
-        enabled: always,
-        run: hide,
-    },
-    CommandSpec {
-        id: "ruler.rotate",
-        label: "Rotate",
-        menu: "",
-        keys: &[(Context::Ruler, "R")],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: rotate,
-    },
-    CommandSpec {
-        id: "ruler.orientation.set",
-        label: "Orientation",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<OrientationParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: orientation_set,
-    },
-    CommandSpec {
-        id: "ruler.length.set",
-        label: "Length",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<LengthParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: length_set,
-    },
-    CommandSpec {
-        id: "ruler.style.set",
-        label: "Appearance",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<StyleParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: style_set,
-    },
-    CommandSpec {
-        id: "ruler.preset.apply",
-        label: "Apply preset",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<PresetParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: preset_apply,
-    },
-    CommandSpec {
-        id: "ruler.lock.set",
-        label: "Lock position",
-        menu: "",
-        keys: &[(Context::Ruler, "L")],
-        params: ParamsSpec::of::<OnParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: lock_set,
-    },
-    CommandSpec {
-        id: "ruler.keep_on_top",
-        label: "Keep on top",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Window,
-        enabled: always,
-        run: keep_on_top,
-    },
-    CommandSpec {
-        id: "ruler.readout.set",
-        label: "Cursor readout",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<OnParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: readout_set,
-    },
-    CommandSpec {
-        id: "ruler.blur.set",
-        label: "Blur background",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<OnParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: blur_set,
-    },
+    CommandSpec::new::<ShowParams>("ruler.show", "Show ruler", Effect::System, show)
+        .with_needs(Needs::Window),
+    CommandSpec::new::<NoParams>("ruler.hide", "Close ruler", Effect::System, hide)
+        .with_keys(&[(Context::Ruler, "Escape")])
+        .with_needs(Needs::Window),
+    CommandSpec::new::<NoParams>("ruler.rotate", "Rotate", Effect::Write, rotate)
+        .with_keys(&[(Context::Ruler, "R")]),
+    CommandSpec::new::<OrientationParams>(
+        "ruler.orientation.set",
+        "Orientation",
+        Effect::Write,
+        orientation_set,
+    ),
+    CommandSpec::new::<LengthParams>("ruler.length.set", "Length", Effect::Write, length_set),
+    CommandSpec::new::<StyleParams>("ruler.style.set", "Appearance", Effect::Write, style_set),
+    CommandSpec::new::<PresetParams>(
+        "ruler.preset.apply",
+        "Apply preset",
+        Effect::Write,
+        preset_apply,
+    ),
+    CommandSpec::new::<OnParams>("ruler.lock.set", "Lock position", Effect::Write, lock_set)
+        .with_keys(&[(Context::Ruler, "L")]),
+    CommandSpec::new::<NoParams>(
+        "ruler.keep_on_top",
+        "Keep on top",
+        Effect::System,
+        keep_on_top,
+    )
+    .with_needs(Needs::Window),
+    CommandSpec::new::<OnParams>(
+        "ruler.readout.set",
+        "Cursor readout",
+        Effect::Write,
+        readout_set,
+    ),
+    CommandSpec::new::<OnParams>("ruler.blur.set", "Blur background", Effect::Write, blur_set),
 ];
 
 /// A ruler orientation.
@@ -288,7 +191,10 @@ fn flip(
 }
 
 /// Sets ruler fields in one save. Returns `{ ruler, previous }` and the replaced values.
-fn commit(session: &mut Session, fields: Vec<(&str, Value)>) -> Result<(Value, Vec<Value>), CmdError> {
+fn commit(
+    session: &mut Session,
+    fields: Vec<(&str, Value)>,
+) -> Result<(Value, Vec<Value>), CmdError> {
     let keys: Vec<String> = fields.iter().map(|(f, _)| ruler::key(f)).collect();
     let values: Vec<(&str, Value)> = keys
         .iter()

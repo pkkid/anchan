@@ -411,7 +411,7 @@ fn kind(value: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::{CommandSpec, Disabled, History, NoParams, ParamsSpec, always, parse};
+    use crate::spec::{CommandSpec, Disabled, NoParams, parse};
     use schemars::JsonSchema;
     use serde::Deserialize;
     use serde_json::json;
@@ -475,60 +475,21 @@ mod tests {
     }
 
     const fn base(id: &'static str) -> CommandSpec {
-        CommandSpec {
-            id,
-            label: "x",
-            menu: "",
-            keys: &[],
-            params: ParamsSpec::of::<NoParams>(),
-            effect: Effect::Query,
-            history: History::None,
-            needs: Needs::Headless,
-            enabled: always,
-            run: ok,
-        }
+        CommandSpec::new::<NoParams>(id, "x", Effect::Query, ok)
     }
 
     static SPECS: [CommandSpec; 8] = [
-        CommandSpec {
-            enabled: boom_enabled,
-            ..base("test.boom_enabled")
-        },
-        CommandSpec {
-            params: ParamsSpec::of::<EchoParams>(),
-            enabled: only_small,
-            run: echo,
-            ..base("test.echo")
-        },
-        CommandSpec {
-            params: ParamsSpec::of::<FailParams>(),
-            run: fail,
-            ..base("test.fail")
-        },
-        CommandSpec {
-            enabled: never,
-            ..base("test.off")
-        },
-        CommandSpec {
-            params: ParamsSpec::of::<WipeParams>(),
-            effect: Effect::Destructive,
-            run: wipe,
-            ..base("test.wipe")
-        },
-        CommandSpec {
-            needs: Needs::Window,
-            ..base("test.window")
-        },
-        CommandSpec {
-            run: boom,
-            ..base("test.boom")
-        },
-        CommandSpec {
-            needs: Needs::Window,
-            enabled: never,
-            effect: Effect::Destructive,
-            ..base("test.order")
-        },
+        base("test.boom_enabled").with_enabled(boom_enabled),
+        CommandSpec::new::<EchoParams>("test.echo", "x", Effect::Query, echo)
+            .with_enabled(only_small),
+        CommandSpec::new::<FailParams>("test.fail", "x", Effect::Query, fail),
+        base("test.off").with_enabled(never),
+        CommandSpec::new::<WipeParams>("test.wipe", "x", Effect::Destructive, wipe),
+        base("test.window").with_needs(Needs::Window),
+        CommandSpec::new::<NoParams>("test.boom", "x", Effect::Query, boom),
+        CommandSpec::new::<NoParams>("test.order", "x", Effect::Destructive, ok)
+            .with_needs(Needs::Window)
+            .with_enabled(never),
     ];
 
     fn session() -> Session {

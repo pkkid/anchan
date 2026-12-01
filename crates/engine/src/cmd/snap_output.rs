@@ -16,89 +16,29 @@ use shade_core::{Error, ErrorCode, RgbaImage};
 use shade_doc::{Annotation, Document, Op, Shape};
 use shade_fs::Version;
 use shade_platform::ClipboardData;
-use shade_render::codec::{self, Format};
 use shade_render::Renderer;
+use shade_render::codec::{self, Format};
 
 use crate::output;
 use crate::session::Session;
 use crate::snap::{SourceFormat, needs_document};
-use crate::spec::{
-    CmdError, CommandSpec, Disabled, Effect, History, Needs, NoParams, ParamsSpec, parse,
-};
+use crate::spec::{CmdError, CommandSpec, Disabled, Effect, Needs, NoParams, parse};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "snap.render",
-        label: "Render preview",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<RenderParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: render,
-    },
-    CommandSpec {
-        id: "snap.export",
-        label: "Save as",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<ExportParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: export,
-    },
-    CommandSpec {
-        id: "snap.save",
-        label: "Save",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: needs_document,
-        run: save,
-    },
-    CommandSpec {
-        id: "snap.copy",
-        label: "Copy image",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<CopyParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Display,
-        enabled: needs_document,
-        run: copy,
-    },
-    CommandSpec {
-        id: "snap.upload",
-        label: "Upload with command",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: has_upload_command,
-        run: upload,
-    },
-    CommandSpec {
-        id: "snap.open_with",
-        label: "Open with",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<NoParams>(),
-        effect: Effect::System,
-        history: History::None,
-        needs: Needs::Display,
-        enabled: needs_document,
-        run: open_with,
-    },
+    CommandSpec::new::<RenderParams>("snap.render", "Render preview", Effect::Query, render)
+        .with_enabled(needs_document),
+    CommandSpec::new::<ExportParams>("snap.export", "Save as", Effect::Write, export)
+        .with_enabled(needs_document),
+    CommandSpec::new::<NoParams>("snap.save", "Save", Effect::Write, save)
+        .with_enabled(needs_document),
+    CommandSpec::new::<CopyParams>("snap.copy", "Copy image", Effect::System, copy)
+        .with_needs(Needs::Display)
+        .with_enabled(needs_document),
+    CommandSpec::new::<NoParams>("snap.upload", "Upload with command", Effect::System, upload)
+        .with_enabled(has_upload_command),
+    CommandSpec::new::<NoParams>("snap.open_with", "Open with", Effect::System, open_with)
+        .with_needs(Needs::Display)
+        .with_enabled(needs_document),
 ];
 
 /// The PNG a `snap.render` without `path` returns inline is at most this many bytes.
@@ -261,7 +201,9 @@ fn preview(
     draft: Option<Shape>,
 ) -> Result<Value, CmdError> {
     if with_path {
-        return Err(Error::bad_params("preview does not write a file; drop `path`"));
+        return Err(Error::bad_params(
+            "preview does not write a file; drop `path`",
+        ));
     }
     let (snap, cache) = session.snap_and_preview();
     let doc = snap
@@ -296,12 +238,16 @@ fn source_format(f: Format) -> SourceFormat {
 fn export(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: ExportParams = parse(params)?;
     let path = PathBuf::from(&p.path);
-    let format = p.format.map(Format::from).or_else(|| format_of(&path)).ok_or_else(|| {
-        Error::bad_params(format!(
-            "cannot tell the format from \"{}\"; pass `format`",
-            p.path
-        ))
-    })?;
+    let format = p
+        .format
+        .map(Format::from)
+        .or_else(|| format_of(&path))
+        .ok_or_else(|| {
+            Error::bad_params(format!(
+                "cannot tell the format from \"{}\"; pass `format`",
+                p.path
+            ))
+        })?;
     let scale = p.scale.unwrap_or(1.0);
     // Render and encode first, so a bad scale or size fails before anything is asked.
     let bytes = codec::encode(&rendered(session, scale)?, format, p.quality)?;
@@ -417,7 +363,9 @@ fn copy(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
             .platform()
             .clipboard()
             .write(ClipboardData::Files(vec![path.clone()]))?;
-        Ok(json!({ "copied": "file", "path": path.to_string_lossy(), "width": width, "height": height }))
+        Ok(
+            json!({ "copied": "file", "path": path.to_string_lossy(), "width": width, "height": height }),
+        )
     } else {
         session
             .platform()

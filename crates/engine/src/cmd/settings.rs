@@ -10,45 +10,12 @@ use serde_json::{Value, json};
 
 use crate::session::Session;
 use crate::settings::KEYS;
-use crate::spec::{CmdError, CommandSpec, Effect, History, Needs, ParamsSpec, always, parse};
+use crate::spec::{CmdError, CommandSpec, Effect, parse};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        id: "settings.get",
-        label: "Get setting",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<GetParams>(),
-        effect: Effect::Query,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: get,
-    },
-    CommandSpec {
-        id: "settings.set",
-        label: "Set setting",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<SetParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: set,
-    },
-    CommandSpec {
-        id: "settings.reset",
-        label: "Reset setting",
-        menu: "",
-        keys: &[],
-        params: ParamsSpec::of::<KeyParams>(),
-        effect: Effect::Write,
-        history: History::None,
-        needs: Needs::Headless,
-        enabled: always,
-        run: reset,
-    },
+    CommandSpec::new::<GetParams>("settings.get", "Get setting", Effect::Query, get),
+    CommandSpec::new::<SetParams>("settings.set", "Set setting", Effect::Write, set),
+    CommandSpec::new::<KeyParams>("settings.reset", "Reset setting", Effect::Write, reset),
 ];
 
 /// Params for `settings.get`.
@@ -129,22 +96,41 @@ mod tests {
         assert_eq!(list.len(), KEYS.len());
         let style = list.iter().find(|e| e["key"] == "general.style").unwrap();
         assert_eq!(style["value"], "system");
-        assert_eq!(style["accepts"]["values"], json!(["system", "light", "dark"]));
+        assert_eq!(
+            style["accepts"]["values"],
+            json!(["system", "light", "dark"])
+        );
         assert!(v.get("problem").is_none());
-        let one = s.execute("settings.get", json!({"key": "ruler.thickness"})).unwrap();
+        let one = s
+            .execute("settings.get", json!({"key": "ruler.thickness"}))
+            .unwrap();
         assert_eq!(one["value"], 40);
-        assert_eq!(one["accepts"], json!({"type": "int", "min": 16, "max": 256}));
+        assert_eq!(
+            one["accepts"],
+            json!({"type": "int", "min": 16, "max": 256})
+        );
     }
 
     #[test]
     fn set_and_reset_report_value_and_previous() {
         let mut s = Session::new().unwrap();
         let v = s
-            .execute("settings.set", json!({"key": "pick.after_pick", "value": "copy"}))
+            .execute(
+                "settings.set",
+                json!({"key": "pick.after_pick", "value": "copy"}),
+            )
             .unwrap();
-        assert_eq!(v, json!({"key": "pick.after_pick", "value": "copy", "previous": "copy-show"}));
-        let v = s.execute("settings.reset", json!({"key": "pick.after_pick"})).unwrap();
-        assert_eq!(v, json!({"key": "pick.after_pick", "value": "copy-show", "previous": "copy"}));
+        assert_eq!(
+            v,
+            json!({"key": "pick.after_pick", "value": "copy", "previous": "copy-show"})
+        );
+        let v = s
+            .execute("settings.reset", json!({"key": "pick.after_pick"}))
+            .unwrap();
+        assert_eq!(
+            v,
+            json!({"key": "pick.after_pick", "value": "copy-show", "previous": "copy"})
+        );
     }
 
     #[test]
@@ -167,7 +153,9 @@ mod tests {
             code(s.execute("settings.reset", json!({}))),
             ErrorCode::BadParams
         );
-        let v = s.execute("settings.get", json!({"key": "general.tray"})).unwrap();
+        let v = s
+            .execute("settings.get", json!({"key": "general.tray"}))
+            .unwrap();
         assert_eq!(v["value"], true);
     }
 
@@ -182,7 +170,10 @@ mod tests {
         };
         let mut first = open();
         first
-            .execute("settings.set", json!({"key": "general.style", "value": "dark"}))
+            .execute(
+                "settings.set",
+                json!({"key": "general.style", "value": "dark"}),
+            )
             .unwrap();
         first
             .execute(
@@ -193,7 +184,9 @@ mod tests {
         drop(first);
 
         let mut second = open();
-        let v = second.execute("settings.get", json!({"key": "general.style"})).unwrap();
+        let v = second
+            .execute("settings.get", json!({"key": "general.style"}))
+            .unwrap();
         assert_eq!(v["value"], "dark");
         assert_eq!(v["is_default"], false);
         let v = second
@@ -204,7 +197,9 @@ mod tests {
             .execute("settings.reset", json!({"key": "general.style"}))
             .unwrap();
         let mut third = open();
-        let v = third.execute("settings.get", json!({"key": "general.style"})).unwrap();
+        let v = third
+            .execute("settings.get", json!({"key": "general.style"}))
+            .unwrap();
         assert_eq!(v["value"], "system");
     }
 
@@ -219,7 +214,10 @@ mod tests {
         let v = s.execute("settings.get", json!({})).unwrap();
         assert!(v["problem"].as_str().unwrap().contains("not valid JSON"));
         let err = s
-            .execute("settings.set", json!({"key": "general.tray", "value": false}))
+            .execute(
+                "settings.set",
+                json!({"key": "general.tray", "value": false}),
+            )
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::Io);
     }

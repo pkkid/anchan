@@ -6,7 +6,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 
 | Module | What it holds |
 |---|---|
-| `spec` | `CommandSpec` (docs/architecture.md §3), `Effect`, `History`, `Needs`, `Context`, `Disabled`, `ParamsSpec`, `parse`, `NoParams`. |
+| `spec` | `CommandSpec` (docs/architecture.md §3) and its builder (`CommandSpec::new` and the `with_*` methods), `Effect`, `History`, `Needs`, `Context`, `Disabled`, `ParamsSpec`, `parse`, `NoParams`. |
 | `history` | `Undo` (one stack per `History` target), the `Change` trait, coalescing, the cap. |
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
@@ -71,16 +71,18 @@ panics, the recorded changes are undone. An area's undo and redo commands call
 
 1. Create `src/cmd/<area>.rs` exporting `pub(crate) static COMMANDS: &[CommandSpec]`. Copy the
    shape of `cmd/app.rs`.
-2. Add `<area>` to the `areas!` list in `src/cmd/mod.rs`. That one line declares the module
-   and registers its commands.
+2. In `src/cmd/mod.rs`, add its `mod` line and its `COMMANDS` to `AREAS`.
 3. In docs/commands.md, flip each row you built from `planned` to `available`. The catalogue
    test fails until registry and doc agree on ids, labels, effects and needs.
 
 Each command has:
 
-- a params struct, `#[derive(Deserialize, JsonSchema)] #[serde(deny_unknown_fields)]`, wired
-  in with `ParamsSpec::of::<MyParams>()` (use `NoParams` for `{}`). A `Destructive` command's
-  struct has `#[serde(default)] confirm: bool`; a contract test checks for it.
+- a spec, `CommandSpec::new::<MyParams>(id, label, effect, run)`, which defaults to no keys,
+  no history, `Needs::Headless` and always enabled; change those with `with_keys`,
+  `with_history`, `with_needs` and `with_enabled`.
+- a params struct, `#[derive(Deserialize, JsonSchema)] #[serde(deny_unknown_fields)]` (use
+  `NoParams` for `{}`). A `Destructive` command's struct has `#[serde(default)] confirm:
+  bool`; a contract test checks for it.
 - a `run` function `fn(&mut Session, &Value) -> Result<Value, CmdError>` that starts with
   `let p: MyParams = parse(params)?;`. Return plain JSON data, never platform objects.
 - an `enabled` function, or `always`.
