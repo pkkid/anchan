@@ -60,5 +60,7 @@ mod windows;
 #[path = "ui/window_chrome.rs"]
 mod window_chrome;
 
+#[path = "ui/snap_perf.rs"]
+mod snap_perf;
 #[path = "ui/window_grab.rs"]
 mod window_grab;

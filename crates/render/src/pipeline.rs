@@ -19,6 +19,8 @@
 //! A [`Scene`] is the renderer's view of a Snap document. `render` and `doc` share layer L1,
 //! so the renderer has its own types and a higher crate maps `shade_doc::Document` onto them.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use shade_core::geometry::PixelRect;
 use shade_core::image::MAX_PIXELS;
 use shade_core::{Error, RgbaImage};
@@ -26,7 +28,7 @@ use tiny_skia::{IntSize, Pixmap, PixmapMut, PixmapRef, Transform};
 
 use crate::annot_text::Text;
 use crate::frame::{self, Frame, Layout};
-use crate::hide::Hide;
+use crate::hide::{Hide, Patches};
 use crate::shapes::Shape;
 use crate::text::TextEngine;
 
@@ -79,12 +81,17 @@ pub struct DrawCtx<'a> {
     pub radius: f32,
     /// The shared text engine.
     pub text: &'a mut TextEngine,
+    /// The blur and pixelate patches kept from the last render on the same base.
+    pub patches: &'a mut Patches,
 }
 
 /// The renderer. It owns the text engine, so keep one and reuse it across renders.
 #[derive(Debug, Default)]
 pub struct Renderer {
     text: TextEngine,
+    /// Blur and pixelate patches, kept while renders reuse one [`Base`]: a hide that did not
+    /// change is not blurred again (a drag of another annotation redraws every hide).
+    patches: Patches,
 }
 
 /// The output size for `layout` at `scale`, checked against the limits.
@@ -200,7 +207,9 @@ impl Renderer {
         );
         frame::draw_border(&mut out, scene.frame, &layout, scale);
         let radius = frame::clamped_radius(scene.frame.radius, &layout);
+        static NEXT_BASE: AtomicU64 = AtomicU64::new(0);
         Ok(Base {
+            id: NEXT_BASE.fetch_add(1, Ordering::Relaxed),
             scale,
             layout,
             source,
@@ -245,18 +254,25 @@ impl Renderer {
             layout: &base.layout,
             radius: base.radius,
             text: &mut self.text,
+            patches: &mut self.patches,
         };
+        ctx.patches.begin(base.id);
         let mut target = out.as_mut();
-        for item in scene.items {
-            draw_item(&mut target, item, &mut ctx)?;
-        }
-        Ok(())
+        let drawn = scene
+            .items
+            .iter()
+            .try_for_each(|item| draw_item(&mut target, item, &mut ctx));
+        ctx.patches.end();
+        drawn
     }
 }
 
 /// What [`Renderer::base`] draws once for many renders of the same frame and screenshot.
 #[derive(Debug, Clone)]
 pub struct Base {
+    /// Unique to this base (its clones share it: they hold the same source), so cached
+    /// patches never outlive the source they were made from.
+    id: u64,
     scale: f64,
     layout: Layout,
     /// The source, premultiplied and redacted.

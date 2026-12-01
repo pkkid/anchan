@@ -1,6 +1,7 @@
 //! The pipeline's split render: a [`Renderer::base`] reused across annotation edits, through
 //! [`Renderer::render_on`], gives exactly the pixels of a whole [`Renderer::render_pixmap`],
-//! translucent source pixels and redacts included.
+//! translucent source pixels and redacts included. A renderer kept across those edits reuses
+//! the patches of hides that did not change, with the same pixels.
 
 use shade_core::{Color, Point, Rect, RgbaImage};
 use shade_render::frame::{Background, Frame, Shadow};
@@ -72,7 +73,9 @@ fn a_reused_base_renders_the_same_pixels_as_a_whole_render() {
             scale,
         )
         .unwrap();
-        let scene = |items: &[Item]| -> (Pixmap, Pixmap, Pixmap) {
+        // Kept across every edit below, as the stage's preview keeps it.
+        let mut kept = Renderer::new();
+        let mut scene = |items: &[Item]| -> (Pixmap, Pixmap, Pixmap, Pixmap) {
             let scene = Scene {
                 source: &source,
                 crop: None,
@@ -89,14 +92,25 @@ fn a_reused_base_renders_the_same_pixels_as_a_whole_render() {
             let mut reused = whole.clone();
             reused.fill(tiny_skia::Color::from_rgba8(1, 2, 3, 4));
             r.render_on(&mut reused, &base, &scene).unwrap();
-            (whole, fresh, reused)
+            let mut patched = Pixmap::new(1, 1).unwrap();
+            kept.render_on(&mut patched, &base, &scene).unwrap();
+            (whole, fresh, reused, patched)
         };
-        // The redact stays put (it is in the base); the pen and the blur move.
-        for dx in [0.0, 3.0, 7.5] {
-            let items = [redact.clone(), hide(Mode::Blur, 18.0 + dx), pen(dx)];
-            let (whole, fresh, reused) = scene(&items);
+        // The redact stays put (it is in the base); the pen and the blur move, and the
+        // pixelate and the second blur stay (their patches are reused), then go and come back.
+        for (dx, still) in [(0.0, true), (3.0, true), (3.0, false), (7.5, true)] {
+            let mut items = vec![redact.clone(), hide(Mode::Blur, 18.0 + dx), pen(dx)];
+            if still {
+                items.push(hide(Mode::Pixelate, 2.0));
+                items.push(hide(Mode::Blur, 26.0));
+            }
+            let (whole, fresh, reused, patched) = scene(&items);
             assert!(whole.data() == fresh.data(), "fresh at {scale} {dx}");
             assert!(whole.data() == reused.data(), "reused at {scale} {dx}");
+            assert!(
+                whole.data() == patched.data(),
+                "patched at {scale} {dx} {still}"
+            );
         }
     }
 }

@@ -90,3 +90,8 @@ opt-level = 2
 # little slower (docs/development.md).
 [profile.dev.package.shade-ui-kit]
 opt-level = 2
+
+# The renderer draws every Snap preview frame: a drag on a 2560x1440 capture took about 45 ms
+# per frame in it unoptimized, 5 ms at `opt-level = 2` (docs/development.md).
+[profile.dev.package.shade-render]
+opt-level = 2

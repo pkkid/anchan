@@ -13,6 +13,8 @@
 //!
 //! Blur and pixelate sample [`DrawCtx::source`] at render time and work in source pixels, so a
 //! hide looks the same at every scale and stays correct when it moves or the frame changes.
+//! Their pixels depend only on that source and the hide, so renders on one base keep them
+//! ([`Patches`]): a drag of another annotation does not blur every hide again.
 //! Blur reads past the hide's edge (into visible pixels only: never past the crop, where the
 //! edge pixels repeat); pixelate averages only pixels under the hide.
 //!
@@ -132,6 +134,7 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
         Some(m)
     };
     let scale = ctx.scale;
+    let source = ctx.source;
     let (pixels, quality) = match hide.mode {
         Mode::Redact => {
             let mut paint = Paint::default();
@@ -146,12 +149,29 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
             );
             return Ok(());
         }
-        Mode::Pixelate => (
-            pixelate(ctx.source, region, hide, block_size(hide.strength)),
-            FilterQuality::Nearest,
-        ),
+        Mode::Pixelate => {
+            let block = block_size(hide.strength);
+            let key = PatchKey::Pixelate {
+                region,
+                hide: *hide,
+                block,
+            };
+            (
+                ctx.patches
+                    .get(key, || pixelate(source, region, hide, block)),
+                FilterQuality::Nearest,
+            )
+        }
         Mode::Blur => (
-            blur(ctx.source, region, crop, blur_radius(hide.strength)),
+            {
+                let radius = blur_radius(hide.strength);
+                let key = PatchKey::Blur {
+                    region,
+                    crop,
+                    radius,
+                };
+                ctx.patches.get(key, || blur(source, region, crop, radius))
+            },
             if scale == 1.0 {
                 FilterQuality::Nearest
             } else {
@@ -181,6 +201,81 @@ pub fn draw(out: &mut PixmapMut<'_>, hide: &Hide, ctx: &mut DrawCtx<'_>) -> Resu
         mask.as_ref(),
     );
     Ok(())
+}
+
+/// What a blur or pixelate patch was made from, besides the base's source.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PatchKey {
+    Blur {
+        region: PixelRect,
+        crop: PixelRect,
+        radius: usize,
+    },
+    Pixelate {
+        region: PixelRect,
+        hide: Hide,
+        block: u32,
+    },
+}
+
+#[derive(Debug)]
+struct Patch {
+    key: PatchKey,
+    pixels: Pixmap,
+    used: bool,
+}
+
+/// The blur and pixelate patches of the last render on one [`crate::pipeline::Base`].
+///
+/// A patch depends only on the base's redacted source and its [`PatchKey`], so a render on
+/// the same base reuses the patch of every hide that did not change; the pixels are the same
+/// as drawing it again. A render keeps only the patches it used.
+#[derive(Debug, Default)]
+pub struct Patches {
+    base: Option<u64>,
+    entries: Vec<Patch>,
+}
+
+impl Patches {
+    /// Starts a render on the base numbered `base`. Another base drops every patch.
+    pub(crate) fn begin(&mut self, base: u64) {
+        if self.base != Some(base) {
+            self.entries.clear();
+            self.base = Some(base);
+        }
+        for p in &mut self.entries {
+            p.used = false;
+        }
+    }
+
+    /// Ends the render: drops the patches it did not use.
+    pub(crate) fn end(&mut self) {
+        self.entries.retain(|p| p.used);
+    }
+
+    /// The patch for `key`, made by `make` unless kept from the last render.
+    fn get(&mut self, key: PatchKey, make: impl FnOnce() -> Option<Pixmap>) -> Option<&Pixmap> {
+        let i = match self.entries.iter().position(|p| p.key == key) {
+            Some(i) => i,
+            None => {
+                self.entries.push(Patch {
+                    key,
+                    pixels: make()?,
+                    used: false,
+                });
+                self.entries.len() - 1
+            }
+        };
+        let patch = self.entries.get_mut(i)?;
+        patch.used = true;
+        Some(&patch.pixels)
+    }
+
+    /// How many patches are kept.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
 }
 
 /// Calls `paint(index, rgb)` for every pixel of a `w` by `h` image whose center is inside a
@@ -547,6 +642,46 @@ mod tests {
             outline,
             color: Color::BLACK,
         }
+    }
+
+    #[test]
+    fn patches_are_kept_while_used_on_the_same_base() {
+        let key = |x: i32| PatchKey::Blur {
+            region: PixelRect {
+                x,
+                y: 0,
+                width: 2,
+                height: 2,
+            },
+            crop: PixelRect::default(),
+            radius: 3,
+        };
+        let made = std::cell::Cell::new(0);
+        let make = || {
+            made.set(made.get() + 1);
+            Pixmap::new(2, 2)
+        };
+        let mut p = Patches::default();
+        p.begin(1);
+        assert!(p.get(key(0), make).is_some());
+        assert!(p.get(key(5), make).is_some());
+        p.end();
+        assert_eq!((made.get(), p.len()), (2, 2));
+        // The next render uses one of them again and drops the other.
+        p.begin(1);
+        assert!(p.get(key(0), make).is_some());
+        p.end();
+        assert_eq!((made.get(), p.len()), (2, 1));
+        // Another base makes it again.
+        p.begin(2);
+        assert!(p.get(key(0), make).is_some());
+        p.end();
+        assert_eq!((made.get(), p.len()), (3, 1));
+        // A failed patch keeps nothing.
+        p.begin(2);
+        assert!(p.get(key(9), || None).is_none());
+        p.end();
+        assert_eq!(p.len(), 0);
     }
 
     #[test]

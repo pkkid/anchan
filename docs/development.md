@@ -49,7 +49,9 @@ drag take a large part of a second per frame. Our own crates stay at the dev def
 to rebuild and step through, except `shade-ui-kit`: its snapshot rasterizer
 (`testing::raster`) fills every pixel of every UI snapshot, and at `opt-level = 2` the UI
 tests run about four times faster. A ui-kit edit rebuilds in about the same time either way
-(about 5 s for ui-kit and ui tests). The first dev build after a clean takes a little longer.
+(about 5 s for ui-kit and ui tests). `shade-render` is also at `opt-level = 2`: it draws every
+Snap preview frame, and unoptimized a drag on a 2560x1440 capture spent about 45 ms of each
+frame in it (5 ms optimized). The first dev build after a clean takes a little longer.
 
 To time a Snap drag frame (an edit plus the stage's preview) on a 2560x1440 capture:
 
@@ -57,7 +59,14 @@ To time a Snap drag frame (an edit plus the stage's preview) on a 2560x1440 capt
 cargo test -p shade-engine --release --test engine snap_preview -- --nocapture
 ```
 
-A release run also checks it is under 16 ms.
+and the same drag through the real UI path, headless (canvas, commands, the stage's render and
+texture upload, overlay) in a 1920x1080 window, drawing a rectangle and then moving it:
+
+```sh
+cargo test -p shade-ui --release --test ui snap_perf -- --nocapture
+```
+
+A release run of either also checks it is under 16 ms.
 
 ## Test
 
