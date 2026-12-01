@@ -664,25 +664,7 @@ fn export(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 
 const TARGET: History = History::Palette;
 
-fn can_undo(session: &Session, _: &Value) -> Result<(), Disabled> {
-    history::undo_enabled(session, TARGET)
-}
-
-fn can_redo(session: &Session, _: &Value) -> Result<(), Disabled> {
-    history::redo_enabled(session, TARGET)
-}
-
-/// Undoes the newest palette step. `{ can_undo, can_redo }`.
-fn undo(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
-    let NoParams {} = parse_params(params)?;
-    history::undo_command(session, TARGET)
-}
-
-/// Redoes the newest undone palette step. `{ can_undo, can_redo }`.
-fn redo(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
-    let NoParams {} = parse_params(params)?;
-    history::redo_command(session, TARGET)
-}
+history::undo_redo_commands!(TARGET);
 
 #[cfg(test)]
 mod tests {

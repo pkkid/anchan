@@ -26,7 +26,7 @@ use shade_core::{Error, ErrorCode, Result};
 use shade_doc::{FrameField, FrameSettings, Op};
 
 use crate::config::Config;
-use crate::palettes::clean_name;
+use crate::palettes::{clean_name, same_name};
 use crate::session::Session;
 
 /// The config section Looks live in.
@@ -114,10 +114,9 @@ pub fn default_frame(session: &Session) -> Option<FrameSettings> {
 pub fn default_name(session: &Session) -> String {
     session
         .settings()
-        .get(DEFAULT_LOOK_KEY)
-        .ok()
-        .and_then(|v| v.as_str().map(|s| s.trim().to_owned()))
-        .unwrap_or_default()
+        .get_str(DEFAULT_LOOK_KEY)
+        .trim()
+        .to_owned()
 }
 
 /// The one op that sets every frame setting to `frame`.
@@ -234,10 +233,6 @@ fn items_mut(map: &mut Map<String, Value>) -> Result<&mut Vec<Value>> {
              overwrite it",
         )
     })
-}
-
-fn same_name(a: &str, b: &str) -> bool {
-    a == b || a.to_lowercase() == b.to_lowercase()
 }
 
 #[cfg(test)]

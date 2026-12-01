@@ -573,12 +573,7 @@ pub(crate) fn finish_picks(
     if add {
         palettes::add_to_active(session, picks)?;
     }
-    let after = session
-        .settings()
-        .get("pick.after_pick")
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default();
+    let after = session.settings().get_str("pick.after_pick");
     let copied = if after.starts_with("copy") {
         let format = starred_formats(session)
             .first()
@@ -603,25 +598,7 @@ pub(crate) fn finish_picks(
     }))
 }
 
-fn can_undo(session: &Session, _: &Value) -> Result<(), Disabled> {
-    history::undo_enabled(session, TARGET)
-}
-
-fn can_redo(session: &Session, _: &Value) -> Result<(), Disabled> {
-    history::redo_enabled(session, TARGET)
-}
-
-/// Undoes the newest Pick color step. `{ can_undo, can_redo }`.
-fn undo(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
-    let NoParams {} = parse_params(params)?;
-    history::undo_command(session, TARGET)
-}
-
-/// Redoes the newest undone Pick color step. `{ can_undo, can_redo }`.
-fn redo(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
-    let NoParams {} = parse_params(params)?;
-    history::redo_command(session, TARGET)
-}
+history::undo_redo_commands!(TARGET);
 
 #[cfg(test)]
 mod tests {

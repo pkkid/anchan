@@ -379,10 +379,9 @@ fn copy(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 fn upload_command(session: &Session) -> String {
     session
         .settings()
-        .get("snap.upload_command")
-        .ok()
-        .and_then(|v| v.as_str().map(|s| s.trim().to_owned()))
-        .unwrap_or_default()
+        .get_str("snap.upload_command")
+        .trim()
+        .to_owned()
 }
 
 fn has_upload_command(session: &Session, params: &Value) -> Result<(), Disabled> {

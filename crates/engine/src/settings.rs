@@ -424,12 +424,6 @@ impl KeySpec {
         }
     }
 
-    /// The stored value, or `None` when it does not fit this key's type. Stored values are as
-    /// hostile as params, so they get the same check.
-    fn read_stored(&self, value: &Value) -> Option<Value> {
-        self.check(value).ok()
-    }
-
     /// What this key accepts, as JSON: `{ type, values?, min?, max? }`.
     pub fn describe(&self) -> Value {
         match self.kind {
@@ -466,6 +460,22 @@ impl<'a> Settings<'a> {
     pub fn get(&self, key: &str) -> Result<Value> {
         let spec = spec(key)?;
         Ok(current(self.section(), spec))
+    }
+
+    /// The current value of a [`Kind::Bool`] key; `false` for a key that is not one.
+    pub fn get_bool(&self, key: &str) -> bool {
+        self.get(key)
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+
+    /// The current value of a text or choice key; empty for a key that is not one.
+    pub fn get_str(&self, key: &str) -> String {
+        match self.get(key) {
+            Ok(Value::String(s)) => s,
+            _ => String::new(),
+        }
     }
 
     /// `{ key, value, default, is_default, accepts }` for `key`.
@@ -563,8 +573,10 @@ impl<'a> SettingsMut<'a> {
     }
 }
 
+/// The value stored for `spec` in `section`, or `None` when it does not fit the key's type.
+/// Stored values are as hostile as params, so they get the same check.
 fn stored_in(section: Option<&Map<String, Value>>, spec: &KeySpec) -> Option<Value> {
-    lookup(section?, spec.key).and_then(|value| spec.read_stored(value))
+    lookup(section?, spec.key).and_then(|value| spec.check(value).ok())
 }
 
 /// The value `spec` has in `section`: what is stored, or the default.
@@ -722,6 +734,24 @@ mod tests {
         }
         assert_eq!(s.get("general.style").unwrap(), "system");
         assert_eq!(s.get("ruler.thickness").unwrap(), 40);
+    }
+
+    #[test]
+    fn typed_getters_read_the_value_or_fall_back() {
+        let mut c = Config::in_memory();
+        let mut s = SettingsMut::of(&mut c);
+        s.set("general.tray", &json!(false)).unwrap();
+        s.set("snap.upload_command", &json!(" up ")).unwrap();
+        let s = Settings::of(&c);
+        assert!(!s.get_bool("general.tray"));
+        assert!(s.get_bool("snap.after_capture.copy"));
+        assert_eq!(s.get_str("snap.upload_command"), " up ");
+        assert_eq!(s.get_str("pick.after_pick"), "copy-show");
+        // The wrong type, or an unknown key, gives false or empty.
+        assert!(!s.get_bool("general.style"));
+        assert!(!s.get_bool("nope.nope"));
+        assert_eq!(s.get_str("ruler.length"), "");
+        assert_eq!(s.get_str("nope.nope"), "");
     }
 
     #[test]

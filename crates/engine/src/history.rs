@@ -375,6 +375,30 @@ pub(crate) fn redo_enabled(session: &Session, target: History) -> Result<(), Dis
     }
 }
 
+/// Defines an area's undo and redo command functions over the `$target` stack: `undo` and
+/// `redo` (each answering `{ can_undo, can_redo }`) and their `enabled` checks `can_undo` and
+/// `can_redo`.
+macro_rules! undo_redo_commands {
+    ($target:expr) => {
+        fn undo(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
+            $crate::history::undo_command(session, $target)
+        }
+
+        fn redo(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
+            $crate::history::redo_command(session, $target)
+        }
+
+        fn can_undo(session: &Session, _: &Value) -> Result<(), Disabled> {
+            $crate::history::undo_enabled(session, $target)
+        }
+
+        fn can_redo(session: &Session, _: &Value) -> Result<(), Disabled> {
+            $crate::history::redo_enabled(session, $target)
+        }
+    };
+}
+pub(crate) use undo_redo_commands;
+
 fn state(session: &Session, target: History) -> Value {
     serde_json::json!({
         "can_undo": session.undo().can_undo(target),

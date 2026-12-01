@@ -63,9 +63,9 @@ this:
 
 The engine commits the recorded changes as one step after `run` succeeds, clears redo, and
 trims the stack to its cap (`Session::undo_mut().set_cap`, default 200). If `run` fails or
-panics, the recorded changes are undone. An area's undo and redo commands call
-`history::undo_command` / `redo_command` with `history::undo_enabled` / `redo_enabled`; see
-`cmd/pick.rs`. Tests: `src/history.rs` (order, coalescing, redo clearing, cap, rollback).
+panics, the recorded changes are undone. An area gets the functions for its undo and redo
+commands from `history::undo_redo_commands!(History::X)`; see `cmd/pick.rs`. Tests:
+`src/history.rs` (order, coalescing, redo clearing, cap, rollback).
 
 ## Adding a command area
 
@@ -128,16 +128,15 @@ The session has a clock, `session.clock()`. A new session holds a `ManualClock` 
 so `snap.capture`'s `delay_ms` waits by moving it forward and takes no real time in tests and
 headless fixture runs; a real surface passes `Session::with_clock(Arc::new(SystemClock))`.
 
-The palettes are `palettes::Store::read(session.config())`, which also lists any palette it
-had to skip. The `palette.*` commands change them with `palettes::edit(session, |store| ...)`:
-the closure builds `Op`s (insert, remove, rename, activate, color insert, remove and set),
-applies them to the store and returns them with its result; `edit` writes the section once
-and records the ops as one `PaletteChange` on the Palette stack. Undo applies the inverse ops
-in one write,
+The palettes are `palettes::Store::read(session.config())`, which also lists any palette it had
+to skip. The `palette.*` commands change them with `palettes::edit(session, |store| ...)`: the
+closure builds `Op`s (insert, remove, rename, activate, color insert, remove and set), applies
+them to the store and returns them with its result; `edit` writes the section once and records
+the ops as one `PaletteChange` on the Palette stack. Undo applies the inverse ops in one write,
 finding the palette by id and the color by index and value, so a later pick in "Picked today"
-does not throw it off. `palettes::record_pick` adds a pick to "Picked today" without an undo
-step; `pick.sample` (M2) calls it. Import and export read and write files with `shade-fs`
-and convert with `shade_color::palette::{read, write}`.
+does not throw it off. `palettes::record_picks` adds picks to "Picked today" without an undo
+step; the eyedropper (`pick.sample` and `pick.loupe.*`) calls it. Import and export read and
+write files with `shade-fs` and convert with `shade_color::palette::{read, write}`.
 
 Test it alone with `cargo test -p shade-engine`. Unit tests for each execute step live in
 `src/session.rs`. Tests over the whole registry live in `tests/engine/`: `contract.rs`

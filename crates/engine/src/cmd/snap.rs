@@ -191,7 +191,7 @@ pub(crate) fn finish_capture(
     // The after-capture actions are best effort: the capture already succeeded and is on the
     // undo stack, so a clipboard failure is reported, not fatal.
     let mut after = serde_json::Map::new();
-    if setting(session, "snap.after_capture.copy") {
+    if session.settings().get_bool("snap.after_capture.copy") {
         let copied = session
             .platform()
             .clipboard()
@@ -201,7 +201,7 @@ pub(crate) fn finish_capture(
             after.insert("copy_error".into(), json!(e.message));
         }
     }
-    if setting(session, "snap.after_capture.save") {
+    if session.settings().get_bool("snap.after_capture.save") {
         match super::snap_output::save_document(session) {
             Ok((path, _)) => {
                 after.insert("saved".into(), json!(true));
@@ -213,7 +213,10 @@ pub(crate) fn finish_capture(
             }
         }
     }
-    if setting(session, "snap.after_capture.open_editor") {
+    if session
+        .settings()
+        .get_bool("snap.after_capture.open_editor")
+    {
         session.push_window_request(WindowRequest::OpenTool { tool: Tool::Snap });
         after.insert("opened".into(), json!(session.has_window()));
     }
@@ -237,15 +240,6 @@ fn framed(
         doc.apply(crate::looks::frame_op(frame))?;
     }
     Ok(doc)
-}
-
-fn setting(session: &Session, key: &str) -> bool {
-    session
-        .settings()
-        .get(key)
-        .ok()
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
 }
 
 fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
@@ -297,21 +291,7 @@ fn inspect(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
     Ok(out)
 }
 
-fn undo(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
-    history::undo_command(session, TARGET)
-}
-
-fn redo(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
-    history::redo_command(session, TARGET)
-}
-
-fn can_undo(session: &Session, _: &Value) -> Result<(), Disabled> {
-    history::undo_enabled(session, TARGET)
-}
-
-fn can_redo(session: &Session, _: &Value) -> Result<(), Disabled> {
-    history::redo_enabled(session, TARGET)
-}
+history::undo_redo_commands!(TARGET);
 
 fn crop_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: CropParams = parse(params)?;

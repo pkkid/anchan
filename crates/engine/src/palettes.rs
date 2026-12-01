@@ -381,7 +381,8 @@ fn check_size(items: &Value) -> Result<()> {
     Ok(())
 }
 
-fn same_name(a: &str, b: &str) -> bool {
+/// Whether two names are the same, ignoring case.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
     a == b || a.to_lowercase() == b.to_lowercase()
 }
 

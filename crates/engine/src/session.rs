@@ -24,8 +24,7 @@ use crate::view::{Outbox, WindowRequest};
 
 /// One running Shade: the registry plus all state commands read and change.
 ///
-/// Later stories add their state here as private fields with an accessor each (undo history,
-/// settings, the palette store, a platform handle). Commands reach that state through
+/// Each piece of state is a private field with an accessor. Commands reach it through
 /// `&Session` / `&mut Session`, never through globals.
 #[derive(Debug)]
 pub struct Session {
@@ -164,12 +163,7 @@ impl Session {
     /// ([`RulerBlur::unavailable`]). The `ruler.blur` setting itself changes through
     /// `ruler.blur.set`.
     pub fn sync_ruler_blur(&mut self, window: &dyn NativeWindow, shape: Option<RulerShape>) {
-        let on = self
-            .settings()
-            .get("ruler.blur")
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+        let on = self.settings().get_bool("ruler.blur");
         self.ruler_blur.set_hosted(shape.is_some());
         if let Some(request) = self.ruler_blur.next(on, shape) {
             let result = self
