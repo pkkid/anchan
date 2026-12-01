@@ -20,7 +20,7 @@ use ashpd::desktop::open_uri::OpenFileRequest;
 use shade_core::{Error, ErrorCode};
 use shade_platform::{Launcher, MAX_RUN_OUTPUT, RUN_TIMEOUT};
 
-use crate::portal::{Failure, Parent, block_on, connection, failure_of};
+use crate::portal::{Failure, Parent, answer, connection};
 
 /// The shell that runs the upload command.
 pub const SHELL: &str = "/bin/sh";
@@ -62,7 +62,7 @@ impl Opener for DesktopOpener {
             .connection(Some(conn))
             .identifier(call.parent.as_ref().and_then(Parent::identifier))
             .ask(call.ask);
-        block_on(async { request.send_file(&file).await?.response() }).map_err(failure_of)
+        answer(async { request.send_file(&file).await?.response() })
     }
 }
 

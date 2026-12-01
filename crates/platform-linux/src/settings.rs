@@ -11,7 +11,14 @@ use std::time::{Duration, Instant};
 use shade_core::{Color, Error};
 use shade_platform::{Appearance, ColorScheme};
 
-use crate::portal::{Failure, block_on, connection, failure_of};
+use crate::portal::{Failure, answer, block_on, connection, failure_of};
+
+/// The namespace Shade reads.
+pub const NAMESPACE: &str = "org.freedesktop.appearance";
+/// The light or dark preference key.
+pub const COLOR_SCHEME_KEY: &str = "color-scheme";
+/// The accent color key.
+pub const ACCENT_KEY: &str = "accent-color";
 
 /// How long a failed read is kept before the portal is asked again, so a desktop with no
 /// Settings portal is not asked every frame.
@@ -43,17 +50,10 @@ pub trait SettingsBackend: Send {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DesktopSettings;
 
-/// The namespace Shade reads.
-pub const NAMESPACE: &str = "org.freedesktop.appearance";
-/// The light or dark preference key.
-pub const COLOR_SCHEME_KEY: &str = "color-scheme";
-/// The accent color key.
-pub const ACCENT_KEY: &str = "accent-color";
-
 impl DesktopSettings {
     fn proxy() -> Result<ashpd::desktop::settings::Settings, Failure> {
         let conn = connection()?;
-        block_on(ashpd::desktop::settings::Settings::with_connection(conn)).map_err(failure_of)
+        answer(ashpd::desktop::settings::Settings::with_connection(conn))
     }
 
     fn read<T>(key: &str) -> Result<Option<T>, Failure>

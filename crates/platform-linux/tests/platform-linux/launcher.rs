@@ -11,6 +11,8 @@ use shade_platform::{Launcher, MAX_RUN_OUTPUT, RUN_TIMEOUT};
 use shade_platform_linux::launcher::{MAX_STDERR, run};
 use shade_platform_linux::{Failure, LinuxLauncher, OpenFileCall, Opener, Parent};
 
+use super::common::failures;
+
 /// An opener that answers from a script and records every call. Clones share state.
 #[derive(Debug, Clone, Default)]
 struct Fake {
@@ -50,6 +52,20 @@ fn shot(dir: &TempDir) -> std::io::Result<PathBuf> {
     let path = dir.path().join("shot M3.3.png");
     std::fs::write(&path, b"png")?;
     Ok(path)
+}
+
+/// Waits up to 5 s for the process whose pid the command wrote to `pid_file` to be gone
+/// (a killed job is reaped by init shortly after), and fails if it survives.
+fn assert_reaped(pid_file: &Path) {
+    let pid = std::fs::read_to_string(pid_file);
+    assert!(pid.is_ok(), "no pid file: {pid:?}");
+    let pid = pid.unwrap_or_default();
+    let proc = PathBuf::from(format!("/proc/{}", pid.trim()));
+    let gone = Instant::now() + Duration::from_secs(5);
+    while proc.exists() && Instant::now() < gone {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!proc.exists(), "background job {} survived", pid.trim());
 }
 
 fn run_short(cmdline: &str, cap: usize) -> (Result<String, Error>, Duration) {
@@ -209,12 +225,7 @@ fn open_with_asks_the_portal_which_app_over_the_parent() {
 fn open_with_maps_portal_failures_and_refuses_a_missing_file() {
     let dir = TempDir::new("m3.3-open-fail").unwrap();
     let file = shot(&dir).unwrap();
-    for (failure, code) in [
-        (Failure::Cancelled, ErrorCode::Cancelled),
-        (Failure::Refused("no".into()), ErrorCode::PermissionDenied),
-        (Failure::Missing("no portal".into()), ErrorCode::Unsupported),
-        (Failure::Bus("broken".into()), ErrorCode::Io),
-    ] {
+    for (failure, code) in failures() {
         let fake = Fake::default();
         fake.lock().answer = Some(failure.clone());
         let mut l = LinuxLauncher::new(fake);
@@ -238,14 +249,7 @@ fn a_timeout_kills_the_commands_background_jobs() {
     )
     .unwrap_err();
     assert!(err.message.contains("did not finish"), "{}", err.message);
-    let pid = std::fs::read_to_string(&pid_file).unwrap();
-    let proc = PathBuf::from(format!("/proc/{}", pid.trim()));
-    // The killed job is reaped by init shortly after.
-    let gone = Instant::now() + Duration::from_secs(5);
-    while proc.exists() && Instant::now() < gone {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(!proc.exists(), "background job {} survived", pid.trim());
+    assert_reaped(&pid_file);
 }
 
 #[test]
@@ -265,11 +269,5 @@ fn a_background_job_holding_stderr_does_not_delay_a_success_and_is_killed() {
         "{:?}",
         started.elapsed()
     );
-    let pid = std::fs::read_to_string(&pid_file).unwrap();
-    let proc = PathBuf::from(format!("/proc/{}", pid.trim()));
-    let gone = Instant::now() + Duration::from_secs(5);
-    while proc.exists() && Instant::now() < gone {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(!proc.exists(), "background job {} survived", pid.trim());
+    assert_reaped(&pid_file);
 }

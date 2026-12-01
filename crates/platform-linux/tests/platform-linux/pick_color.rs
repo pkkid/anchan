@@ -5,7 +5,8 @@ use shade_platform::ColorSampler;
 use shade_platform_linux::pick_color::color_of;
 use shade_platform_linux::{Parent, PortalSampler};
 
-use super::screenshot::{Fake, failures};
+use super::common::failures;
+use super::screenshot::Fake;
 
 #[test]
 fn a_picked_color_comes_back_as_srgb() {

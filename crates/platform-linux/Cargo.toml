@@ -1,6 +1,6 @@
 [package]
 name = "shade-platform-linux"
-description = "Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray."
+description = "Linux backend: xdg-desktop-portal services, the X11 clipboard, D-Bus single instance and Wayland effects."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

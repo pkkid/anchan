@@ -1,6 +1,7 @@
 # shade-platform-linux
 
-Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
+Linux backend for `shade-platform`: xdg-desktop-portal services via ashpd, the X11 clipboard,
+the upload launcher, single instance over D-Bus, and Wayland window effects and monitor layout.
 
 | Module | What it holds |
 |---|---|
@@ -15,10 +16,14 @@ Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
 | `effects` | `WaylandEffects` (`WindowEffects`, Linux only): the ruler's blur through `ext-background-effect-v1`, bound on the window's own `wl_display` (winit's) with a separate event queue, the surface taken from the window's borrowed Wayland handle. An effect whose surface is gone is only destroyed, since a blur region on a destroyed surface is a protocol error. The crate is `deny(unsafe_code)` for its two scoped `allow`s here. |
 | `instance` | `DbusInstance` (`Instance` on the session bus name `io.github.pkkid.Shade`) and the checks the primary runs on every forwarded call. |
 
+A private `uri` module holds the `file://` URI decoding that the clipboard, Screenshot and
+FileChooser share.
+
 `shade_platform_linux::platform()` builds the Linux `Platform`: the portals (Screenshot,
-PickColor, Settings, FileChooser), the X11 clipboard, the launcher, single instance over
-D-Bus and the Wayland window effects, with `Fixture` services for what is not built yet (shortcuts, tray, notifier). Building
-it touches no desktop; each service connects when first called.
+PickColor, Settings, FileChooser), the X11 clipboard, the launcher, single instance over D-Bus,
+and the Wayland window effects and monitor layout, with `Fixture` services for what is not
+built yet (shortcuts, tray, notifier). Building it touches no desktop; each service connects
+when first called.
 
 ## Portals
 
@@ -26,7 +31,7 @@ Portal services talk to xdg-desktop-portal through `ashpd` 0.13 on `zbus` 5 with
 `async-io` executor: pure Rust, no tokio, and the same zbus AccessKit already brings in. Every
 call goes through the `PortalBackend` seam, so the call Shade builds and the way it handles the
 answer are tested with a fake portal and no bus (`tests/platform-linux/screenshot.rs` and
-`pick_color.rs`). `DesktopPortal` is the only code that touches D-Bus.
+`pick_color.rs`). Only the `Desktop*` backends talk to the portals.
 
 - **Connection.** One session bus connection per process (`portal::connection`), opened on the
   first call. A failed open is not kept, so a later call tries again.
@@ -55,7 +60,9 @@ answer are tested with a fake portal and no bus (`tests/platform-linux/screensho
   `MAX_PIXELS` image stored raw, plus 1 MiB). A larger file is `bad_params` after reading at
   most one byte past the cap. A file that is not a PNG is `io`.
 - The portal does not report the screen's scale, so a screenshot carries the scale set with
-  `PortalScreen::set_scale` (1 until set; the UI knows its monitor's scale).
+  `PortalScreen::set_scale`, 1 until set. `platform()` hands the screen source out boxed and
+  nothing sets it yet, so the app's screenshots carry 1; per-monitor scales come from
+  `WaylandMonitors`.
 - The saved file is left where the portal put it (see the parent issue's open question 3).
 
 ### PickColor
@@ -97,10 +104,10 @@ GNOME shows its own dialog; Shade asks for one local file.
 
 `tests/platform-linux/settings.rs` and `file_chooser.rs` test both with fake backends. Two
 tests also check that `platform()` serves these services: each runs a check in a child test
-process whose `DBUS_SESSION_BUS_ADDRESS` leads nowhere, where a real portal service answers
-`unsupported` (a fixture would answer). No dialog can open there. The child halves do nothing
-unless that dead address is set, so `--include-ignored` or a filtered run never reaches the
-live session.
+process whose `DBUS_SESSION_BUS_ADDRESS` leads nowhere (helpers in
+`tests/platform-linux/common.rs`), where a real portal service answers `unsupported` (a
+fixture would answer). No dialog can open there. The child halves do nothing unless that dead
+address is set, so `--include-ignored` or a filtered run never reaches the live session.
 
 ## Single instance
 
@@ -206,11 +213,11 @@ clipboard. Mutter's own copy reads every size correctly, and Shade reads `INCR` 
   exit or a signal is `io` with up to `MAX_STDERR` (4 KiB) of standard error; the rest is
   drained so a chatty command never blocks. Past the timeout, or once it prints more than the
   cap, the whole group is killed (`/bin/sh`'s `kill` builtin with `-<pgid>`, since the crate
-  forbids `unsafe` and so has no `libc`) and the call is `io`. A background job that keeps
+  keeps `unsafe` to `effects` and so has no `libc`) and the call is `io`. A background job that keeps
   standard output open counts as still running; one that keeps only standard error open does
   not delay the answer (at most 200 ms) and its group is killed. A job that closes or
-  redirects both streams is left running. An empty command line is `bad_params`. `LinuxLauncher` uses `RUN_TIMEOUT` and
-  `MAX_RUN_OUTPUT` unless built `with_limits`.
+  redirects both streams is left running. An empty command line is `bad_params`.
+  `LinuxLauncher` uses `RUN_TIMEOUT` and `MAX_RUN_OUTPUT` unless built `with_limits`.
 - **Open with.** The file must exist (else `io`). `DesktopOpener` opens it and passes the file
   descriptor to OpenURI's `OpenFile` with `ask` set, so GNOME always shows its app chooser over
   the window set with `set_parent`. Errors map like every portal: dismissed is `cancelled`,

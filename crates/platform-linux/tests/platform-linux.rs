@@ -6,6 +6,10 @@
 mod clipboard;
 
 #[cfg(unix)]
+#[path = "platform-linux/common.rs"]
+mod common;
+
+#[cfg(unix)]
 #[path = "platform-linux/screenshot.rs"]
 mod screenshot;
 

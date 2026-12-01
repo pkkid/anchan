@@ -11,7 +11,7 @@ use shade_platform_linux::{
     Failure, FileChooserBackend, FileChooserCall, Parent, PortalFileChooser,
 };
 
-use super::screenshot::failures;
+use super::common::{failures, in_child_without_bus, ran, without_bus};
 
 #[derive(Default)]
 struct State {
@@ -170,8 +170,7 @@ fn bad_requests_are_refused_before_the_portal() {
 #[test]
 fn the_linux_platform_serves_the_portal_file_chooser() {
     let (passed, out) =
-        super::settings::in_child_without_bus("file_chooser::portal_file_chooser_without_a_bus")
-            .unwrap();
+        in_child_without_bus("file_chooser::portal_file_chooser_without_a_bus").unwrap();
     assert!(passed, "{out}");
 }
 
@@ -179,7 +178,7 @@ fn the_linux_platform_serves_the_portal_file_chooser() {
 /// live portal: it does nothing unless the bus address leads nowhere.
 #[test]
 fn portal_file_chooser_without_a_bus() {
-    if !super::settings::without_bus() {
+    if !without_bus() {
         return;
     }
     let mut platform = shade_platform_linux::platform();
@@ -192,5 +191,5 @@ fn portal_file_chooser_without_a_bus() {
         platform.files().save(palettes()).unwrap_err().code,
         ErrorCode::Unsupported
     );
-    super::settings::ran();
+    ran();
 }

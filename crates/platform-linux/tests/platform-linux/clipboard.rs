@@ -416,30 +416,21 @@ fn legacy_text_formats_decode() {
 
 #[test]
 fn choose_prefers_png_then_utf8() {
-    let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(choose(&names(&[])), None);
-    assert_eq!(
-        choose(&names(&[format::STRING, format::TEXT_UTF8])),
-        Some(format::TEXT_UTF8)
-    );
-    assert_eq!(
-        choose(&names(&[format::STRING, format::PNG])),
-        Some(format::PNG)
-    );
-    assert_eq!(choose(&names(&[format::STRING])), Some(format::STRING));
-    // A copied link is text; a list alone or a GNOME file copy is files.
-    assert_eq!(
-        choose(&names(&[format::URI_LIST, format::UTF8_STRING])),
-        Some(format::UTF8_STRING)
-    );
-    assert_eq!(
-        choose(&names(&[format::URI_LIST, format::PNG])),
-        Some(format::URI_LIST)
-    );
-    assert_eq!(
-        choose(&names(&[format::UTF8_STRING, format::GNOME_FILES])),
-        Some(format::GNOME_FILES)
-    );
+    use format::*;
+    let cases: [(&[&str], Option<&str>); 7] = [
+        (&[], None),
+        (&[STRING, TEXT_UTF8], Some(TEXT_UTF8)),
+        (&[STRING, PNG], Some(PNG)),
+        (&[STRING], Some(STRING)),
+        // A copied link is text; a list alone or a GNOME file copy is files.
+        (&[URI_LIST, UTF8_STRING], Some(UTF8_STRING)),
+        (&[URI_LIST, PNG], Some(URI_LIST)),
+        (&[UTF8_STRING, GNOME_FILES], Some(GNOME_FILES)),
+    ];
+    for (offered, chosen) in cases {
+        let names: Vec<String> = offered.iter().map(|s| s.to_string()).collect();
+        assert_eq!(choose(&names), chosen, "{offered:?}");
+    }
 }
 
 #[test]

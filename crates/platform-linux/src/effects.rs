@@ -25,12 +25,10 @@ use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
-use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_manager_v1::{
-    self, Capability, ExtBackgroundEffectManagerV1,
-};
-use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1::{
-    self, ExtBackgroundEffectSurfaceV1,
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::ext::background_effect::v1::client::{
+    ext_background_effect_manager_v1::{self, Capability, ExtBackgroundEffectManagerV1},
+    ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
 };
 
 /// [`WindowEffects`] over Wayland's `ext-background-effect-v1`, on the window's own connection.
@@ -234,29 +232,10 @@ impl Dispatch<WlRegistry, GlobalListContents> for Caps {
     }
 }
 
-impl Dispatch<WlCompositor, ()> for Caps {
-    fn event(
-        _: &mut Self,
-        _: &WlCompositor,
-        _: <WlCompositor as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-impl Dispatch<WlRegion, ()> for Caps {
-    fn event(
-        _: &mut Self,
-        _: &WlRegion,
-        _: <WlRegion as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
+// The compositor, regions and effect objects send nothing Shade needs.
+delegate_noop!(Caps: ignore WlCompositor);
+delegate_noop!(Caps: ignore WlRegion);
+delegate_noop!(Caps: ignore ExtBackgroundEffectSurfaceV1);
 
 impl Dispatch<ExtBackgroundEffectManagerV1, ()> for Caps {
     fn event(
@@ -273,18 +252,6 @@ impl Dispatch<ExtBackgroundEffectManagerV1, ()> for Caps {
                 WEnum::Unknown(bits) => bits & 1 != 0,
             };
         }
-    }
-}
-
-impl Dispatch<ExtBackgroundEffectSurfaceV1, ()> for Caps {
-    fn event(
-        _: &mut Self,
-        _: &ExtBackgroundEffectSurfaceV1,
-        _: ext_background_effect_surface_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
     }
 }
 

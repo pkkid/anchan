@@ -1,4 +1,6 @@
-//! Linux backend: portals via ashpd, clipboard and the StatusNotifierItem tray.
+//! Linux backend for `shade-platform`: xdg-desktop-portal services via ashpd, the X11
+//! clipboard, the upload launcher, single instance over D-Bus, and Wayland window effects and
+//! monitor layout. [`platform`] puts them together; README.md has the behaviour in detail.
 //!
 //! Unsafe code is denied, not forbidden: [`effects`] reads a window's borrowed Wayland display
 //! and surface handles, in two scoped `allow`s with their SAFETY notes.
@@ -24,6 +26,7 @@ pub mod portal;
 pub mod screenshot;
 #[cfg(unix)]
 pub mod settings;
+mod uri;
 
 pub use clipboard::{LinuxClipboard, Offer, Selection};
 #[cfg(unix)]
@@ -52,10 +55,10 @@ pub use settings::{DesktopSettings, LinuxAppearance, PortalAppearance, SettingsB
 use shade_platform::{Fixture, Platform, Services};
 
 /// The Linux [`Platform`]: the Screenshot, PickColor, Settings and FileChooser portals, the
-/// X11 clipboard, the launcher (`/bin/sh` and the OpenURI portal) and single instance over
-/// D-Bus, window effects and the monitor layout over Wayland ([`WaylandEffects`],
-/// [`WaylandMonitors`], on Linux), with [`Fixture`]
-/// services for what is not built yet (shortcuts, tray, notifier).
+/// X11 clipboard, the launcher (`/bin/sh` and the OpenURI portal), single instance over D-Bus,
+/// and on Linux the window effects and monitor layout over Wayland. Shortcuts, tray and
+/// notifier are not built yet and are [`Fixture`] services.
+///
 /// Nothing touches the desktop until a service is called. Off Unix (only built there, never
 /// run) every service is a fixture.
 pub fn platform() -> Platform {

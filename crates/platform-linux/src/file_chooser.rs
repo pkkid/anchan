@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use shade_core::{Error, ErrorCode};
 use shade_platform::{FileChooser, FileFilter, FileRequest};
 
-use crate::portal::{Failure, Parent, block_on, connection, failure_of};
+use crate::portal::{Failure, Parent, answer, connection};
 use crate::screenshot::path_of;
 
 /// Open or save.
@@ -72,7 +72,7 @@ impl FileChooserBackend for DesktopFileChooser {
                     .directory(false)
                     .filters(filters)
                     .current_filter(current);
-                block_on(async { request.send().await?.response() })
+                answer(async { request.send().await?.response() })?
             }
             Mode::Save => {
                 let request = SelectedFiles::save_file()
@@ -83,10 +83,9 @@ impl FileChooserBackend for DesktopFileChooser {
                     .current_name(call.suggested_name.as_deref())
                     .filters(filters)
                     .current_filter(current);
-                block_on(async { request.send().await?.response() })
+                answer(async { request.send().await?.response() })?
             }
-        }
-        .map_err(failure_of)?;
+        };
         Ok(files
             .uris()
             .iter()

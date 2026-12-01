@@ -2,10 +2,11 @@
 //! Shade single-instance.
 //!
 //! [`Instance::acquire`] opens its own session bus connection with the [`OBJECT_PATH`] object
-//! already served on it (see `serve` for why not the shared portal connection), then asks
-//! for [`BUS_NAME`] without queueing. Getting the name makes this process primary; finding it taken makes it
-//! secondary, and the object is taken down again. A secondary's [`Instance::forward`] calls
-//! `Run(id, params_json) -> envelope_json` on the primary and returns the envelope it answers.
+//! already served on it (see `serve` for why not the shared portal connection), then asks for
+//! [`BUS_NAME`] without queueing. Getting the name makes this process primary; finding it
+//! taken makes it secondary, and the object is taken down again. A secondary's
+//! [`Instance::forward`] calls `Run(id, params_json) -> envelope_json` on the primary and
+//! returns the envelope it answers.
 //!
 //! The primary checks every call before it reaches the session: an `id` that is empty or over
 //! [`MAX_ID_BYTES`], params over [`MAX_PARAMS_BYTES`], params that are not JSON, or JSON that

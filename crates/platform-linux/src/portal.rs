@@ -153,8 +153,7 @@ impl PortalBackend for DesktopPortal {
             .identifier(call.parent.as_ref().and_then(Parent::identifier))
             .interactive(call.interactive)
             .modal(call.modal);
-        let shot: PortalScreenshot =
-            block_on(async { request.send().await?.response() }).map_err(failure_of)?;
+        let shot: PortalScreenshot = answer(async { request.send().await?.response() })?;
         Ok(shot.uri().as_str().to_string())
     }
 
@@ -163,8 +162,7 @@ impl PortalBackend for DesktopPortal {
         let request = PortalColor::pick()
             .connection(Some(conn))
             .identifier(call.parent.as_ref().and_then(Parent::identifier));
-        let color: PortalColor =
-            block_on(async { request.send().await?.response() }).map_err(failure_of)?;
+        let color: PortalColor = answer(async { request.send().await?.response() })?;
         Ok([color.red(), color.green(), color.blue()])
     }
 }
@@ -185,6 +183,11 @@ pub fn connection() -> Result<zbus::Connection, Failure> {
 /// Runs a future to its end on the calling thread.
 pub fn block_on<F: Future>(future: F) -> F::Output {
     async_io::block_on(future)
+}
+
+/// Runs one ashpd call to its end on the calling thread, its error sorted into a [`Failure`].
+pub(crate) fn answer<T>(call: impl Future<Output = ashpd::Result<T>>) -> Result<T, Failure> {
+    block_on(call).map_err(failure_of)
 }
 
 /// D-Bus error names that mean "nothing here answers this portal".

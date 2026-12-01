@@ -20,6 +20,8 @@ use shade_core::{Error, ErrorCode};
 use shade_platform::image::MAX_PIXELS;
 use shade_platform::{Clipboard, ClipboardData, RgbaImage};
 
+use crate::uri;
+
 #[cfg(unix)]
 pub use x11::X11Selection;
 
@@ -127,16 +129,6 @@ impl<S: Selection> LinuxClipboard<S> {
     pub fn with_selection(selection: S) -> LinuxClipboard<S> {
         LinuxClipboard { selection }
     }
-
-    /// The selection underneath.
-    pub fn selection(&self) -> &S {
-        &self.selection
-    }
-
-    /// The selection underneath, mutably.
-    pub fn selection_mut(&mut self) -> &mut S {
-        &mut self.selection
-    }
 }
 
 impl<S: Selection> Clipboard for LinuxClipboard<S> {
@@ -236,7 +228,7 @@ pub fn file_uri(path: &Path) -> Result<String, Error> {
         )));
     }
     let mut uri = String::from("file://");
-    for &b in path_bytes(path).iter() {
+    for b in uri::path_bytes(path) {
         if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~') {
             uri.push(char::from(b));
         } else {
@@ -253,55 +245,8 @@ pub fn files_of(text: &str) -> Vec<PathBuf> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#') && *l != "copy" && *l != "cut")
-        .filter_map(local_path)
+        .filter_map(uri::local_path)
         .collect()
-}
-
-/// The local path of a `file://` URI (`file:///p` or `file://localhost/p`), `%XX` decoded.
-fn local_path(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
-    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !rest.starts_with('/') {
-        return None;
-    }
-    let mut out = Vec::with_capacity(rest.len());
-    let mut it = rest.bytes();
-    while let Some(b) = it.next() {
-        if b == b'%' {
-            let hi = char::from(it.next()?).to_digit(16)?;
-            let lo = char::from(it.next()?).to_digit(16)?;
-            out.push(u8::try_from(hi << 4 | lo).ok()?);
-        } else {
-            out.push(b);
-        }
-    }
-    // A NUL cannot be in a path.
-    if out.contains(&0) {
-        return None;
-    }
-    Some(path_from_bytes(out))
-}
-
-#[cfg(unix)]
-fn path_bytes(path: &Path) -> Vec<u8> {
-    use std::os::unix::ffi::OsStrExt;
-    path.as_os_str().as_bytes().to_vec()
-}
-
-#[cfg(not(unix))]
-fn path_bytes(path: &Path) -> Vec<u8> {
-    path.to_string_lossy().replace('\\', "/").into_bytes()
-}
-
-#[cfg(unix)]
-fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
-    use std::os::unix::ffi::OsStringExt;
-    PathBuf::from(std::ffi::OsString::from_vec(bytes))
-}
-
-#[cfg(not(unix))]
-fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
-    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Turns clipboard bytes in `format` back into [`ClipboardData`]. A file copy keeps only its
@@ -428,8 +373,7 @@ mod x11 {
                 return Ok(Vec::new());
             }
             let window = conn.window()?;
-            let Some((data, _)) = conn.convert(window, clipboard, targets, prop, incr, 1 << 20)?
-            else {
+            let Some(data) = conn.convert(window, clipboard, targets, prop, incr, 1 << 20)? else {
                 return Ok(Vec::new());
             };
             let mut found: Vec<String> = Vec::new();
@@ -452,9 +396,7 @@ mod x11 {
                 return Err(io("X11 did not intern the clipboard atoms"));
             };
             let window = conn.window()?;
-            Ok(conn
-                .convert(window, clipboard, target, prop, incr, limit)?
-                .map(|(data, _)| data))
+            conn.convert(window, clipboard, target, prop, incr, limit)
         }
 
         fn offer(&mut self, offers: Vec<Offer>) -> Result<(), Error> {
@@ -1009,7 +951,7 @@ mod x11 {
             prop: Atom,
             incr: Atom,
             limit: usize,
-        ) -> Result<Option<(Vec<u8>, u8)>, Error> {
+        ) -> Result<Option<Vec<u8>>, Error> {
             self.void(ConvertSelectionRequest {
                 requestor: window,
                 selection,
@@ -1037,19 +979,17 @@ mod x11 {
             }
             let first = self.take(window, prop, limit)?;
             if first.type_ != incr {
-                return Ok(Some((first.value, first.format)));
+                return Ok(Some(first.value));
             }
             // INCR: taking the property started the transfer; each new value is a chunk and
             // an empty one ends it.
             let mut data = Vec::new();
-            let mut format = 8;
             loop {
                 self.wait_new_value(window, prop)?;
                 let chunk = self.take(window, prop, limit.saturating_sub(data.len()))?;
                 if chunk.value.is_empty() {
-                    return Ok(Some((data, format)));
+                    return Ok(Some(data));
                 }
-                format = chunk.format;
                 data.extend_from_slice(&chunk.value);
             }
         }

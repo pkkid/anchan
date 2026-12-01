@@ -13,6 +13,8 @@ use shade_platform_linux::{
     Failure, Parent, PickColorCall, PortalBackend, PortalScreen, ScreenshotCall,
 };
 
+use super::common::failures;
+
 /// A portal that answers from a script and records every call. Clones share state.
 #[derive(Debug, Clone, Default)]
 pub struct Fake {
@@ -68,16 +70,6 @@ impl PortalBackend for Fake {
             .clone()
             .unwrap_or(Err(Failure::Missing("fake has no color".into())))
     }
-}
-
-/// The three failures the portal services must tell apart, with the code each maps to.
-pub fn failures() -> [(Failure, ErrorCode); 4] {
-    [
-        (Failure::Cancelled, ErrorCode::Cancelled),
-        (Failure::Refused("no".into()), ErrorCode::PermissionDenied),
-        (Failure::Missing("no portal".into()), ErrorCode::Unsupported),
-        (Failure::Bus("dropped".into()), ErrorCode::Io),
-    ]
 }
 
 /// A 3x2 image with a distinct color per pixel.

@@ -16,7 +16,7 @@ use shade_platform::{Monitor, MonitorLayout, Monitors};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_output::{self, Transform, WlOutput};
 use wayland_client::protocol::wl_registry::WlRegistry;
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::xdg::xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1;
 use wayland_protocols::xdg::xdg_output::zv1::client::zxdg_output_v1::{self, ZxdgOutputV1};
 
@@ -154,17 +154,8 @@ impl Dispatch<WlRegistry, GlobalListContents> for Heard {
     }
 }
 
-impl Dispatch<ZxdgOutputManagerV1, ()> for Heard {
-    fn event(
-        _: &mut Self,
-        _: &ZxdgOutputManagerV1,
-        _: <ZxdgOutputManagerV1 as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
+// The manager sends no events.
+delegate_noop!(Heard: ignore ZxdgOutputManagerV1);
 
 impl Dispatch<WlOutput, usize> for Heard {
     fn event(
