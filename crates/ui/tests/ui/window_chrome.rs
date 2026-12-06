@@ -245,3 +245,25 @@ fn the_mini_picker_has_rounded_corners_in_dark_and_light() {
         assert_snapshot!(&format!("window-mini-{}", scheme.name()), &image);
     }
 }
+
+#[test]
+fn snap_edges_resize_the_main_window() {
+    let app = app(Scheme::Dark, Tool::Snap);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    for (at, dir) in edges(WIDE) {
+        let commands = press(&mut ui, at);
+        assert_eq!(resizes(&commands), vec![dir], "start {at:?}: {commands:?}");
+    }
+    let png = crate::snap_support::TempPng::filled(
+        "edges.png",
+        64,
+        48,
+        anchan_core::Color::from_rgba8(200, 40, 40, 255),
+    );
+    crate::snap_support::run(&app, "snap.open", serde_json::json!({ "path": png.path() }));
+    ui.run().unwrap();
+    for (at, dir) in edges(WIDE) {
+        let commands = press(&mut ui, at);
+        assert_eq!(resizes(&commands), vec![dir], "editor {at:?}: {commands:?}");
+    }
+}

@@ -515,6 +515,9 @@ impl AnchanApp {
             self.root_builder = Some(builder);
             return;
         };
+        if moved.is_some() {
+            forget_size_limits(current);
+        }
         let (mut commands, _recreate) = current.patch(builder.clone());
         if moved.is_some() {
             let from = self.viewport_when_not_root(self.root);
@@ -826,6 +829,19 @@ fn take_over(
     (commands, size)
 }
 
+/// Forgets the size limits and resizability the root was last given, so the next
+/// [`ViewportBuilder::patch`] sends the new window's again: its min and max size, then
+/// `Resizable`. On Wayland, winit makes a window that stops being resizable keep its current
+/// size by overwriting its stored min and max with it, and puts those back when it is
+/// resizable again. Without this, the main window back from a full-screen capture window (not
+/// resizable) kept the size it had before the capture as both its min and max, since its own
+/// limits had not changed and were not sent.
+fn forget_size_limits(builder: &mut ViewportBuilder) {
+    builder.min_inner_size = None;
+    builder.max_inner_size = None;
+    builder.resizable = None;
+}
+
 /// The size the root still has to take after it moved to another window, sent once the
 /// compositor has it out of the maximized or full screen state.
 #[derive(Debug, Clone, Copy)]
@@ -963,6 +979,39 @@ pub(crate) fn hex_color(text: &str) -> Option<Color32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The commands that move the root from the window `current` was made for to `to`, as
+    /// `sync_root` makes them.
+    fn move_root(current: &mut ViewportBuilder, to: ViewportBuilder) -> Vec<ViewportCommand> {
+        forget_size_limits(current);
+        current.patch(to).0
+    }
+
+    #[test]
+    fn the_main_window_back_from_a_capture_gets_its_size_limits_again() {
+        // winit on Wayland pins a window that stops being resizable to its current size, so
+        // the main window must send its own limits again on the way back.
+        let main = ViewportBuilder::default()
+            .with_min_inner_size([360.0, 400.0])
+            .with_max_inner_size(MAIN_MAX_SIZE)
+            .with_resizable(true);
+        let select = ViewportBuilder::default()
+            .with_resizable(false)
+            .with_fullscreen(true);
+        let mut current = main.clone();
+        let out = move_root(&mut current, select);
+        assert!(out.contains(&ViewportCommand::Resizable(false)), "{out:?}");
+        let back = move_root(&mut current, main);
+        let at = |c: &ViewportCommand| back.iter().position(|b| b == c);
+        let min = at(&ViewportCommand::MinInnerSize(Vec2::new(360.0, 400.0)));
+        let max = at(&ViewportCommand::MaxInnerSize(Vec2::from(MAIN_MAX_SIZE)));
+        let resizable = at(&ViewportCommand::Resizable(true));
+        assert!(
+            min.is_some() && max.is_some() && resizable.is_some(),
+            "{back:?}"
+        );
+        assert!(max < resizable, "the limits go before Resizable: {back:?}");
+    }
 
     #[test]
     fn taking_over_unmaximizes_the_root_only_when_it_is_maximized() {

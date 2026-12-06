@@ -249,6 +249,10 @@ Alt+Tab).
   once the compositor has the root out of the maximized or full screen state) and that
   window's own viewport closes. The window that moved gets a new toplevel, so on Wayland
   the compositor places it again.
+- Every move of the root sends the new window's min size, max size and resizability again,
+  in that order, even when they match what the root last had. On Wayland, winit pins a
+  window that stops being resizable (a capture window) to its current size by overwriting
+  its stored limits, so the main window back from a capture would otherwise stay that size.
 - A launch that opens no window (a capture that only copies or saves) starts no UI at all.
 
 The remaining limit: when the person covers the root with another app's window, Anchan's other
