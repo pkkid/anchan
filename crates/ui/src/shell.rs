@@ -6,12 +6,13 @@
 //! +------+-------------------------------------------------------+-------------+
 //! | rail |                     stage                             |  inspector  |
 //! +------+-------------------------------------------------------+  340 px     |
-//! | palette tray                                            64 px |             |
+//! | palette tray (Pick only)                                64 px |             |
 //! +--------------------------------------------------------------+-------------+
 //! ```
 //!
 //! Under [`NARROW_BELOW`] points wide, the inspector becomes an overlay sidebar toggled by the
-//! "Inspector" header button, and the tray shows the active palette only. The shell draws the
+//! "Inspector" header button, and the tray shows the active palette only. A screen without a
+//! tray ([`Screen::has_tray`], Snap) gives its height to the stage. The shell draws the
 //! layout, the switcher and the mini-window button ([`mode::button`]); a [`Screen`] fills each
 //! slot.
 
@@ -138,22 +139,39 @@ pub fn show(
             Some(Rect::from_min_max(Pos2::new(split, body.min.y), body.max)),
         )
     };
-    let tray_top = (main.max.y - TRAY_HEIGHT).max(main.min.y);
+    let has_tray = screen.has_tray();
+    let tray_top = if has_tray {
+        (main.max.y - TRAY_HEIGHT).max(main.min.y)
+    } else {
+        main.max.y
+    };
     let stage_rect = Rect::from_min_max(main.min, Pos2::new(main.max.x, tray_top));
     let tray_rect = Rect::from_min_max(Pos2::new(main.min.x, tray_top), main.max);
+    let bottom_corners = CornerRadius {
+        sw: r,
+        se: if narrow { r } else { 0 },
+        ..CornerRadius::ZERO
+    };
 
-    stage(ui, stage_rect, cx, screen);
+    stage(
+        ui,
+        stage_rect,
+        cx,
+        screen,
+        if has_tray {
+            CornerRadius::ZERO
+        } else {
+            bottom_corners
+        },
+    );
     // After the stage, so a tab its input asks for shows in the same frame.
     let tool = screen.tool();
     if let Some(tab) = screen.take_tab(state.tab(tool)) {
         state.set_tab(tool, tab);
     }
-    let tray_corners = CornerRadius {
-        sw: r,
-        se: if narrow { r } else { 0 },
-        ..CornerRadius::ZERO
-    };
-    tray(ui, tray_rect, cx, screen, narrow, tray_corners);
+    if has_tray {
+        tray(ui, tray_rect, cx, screen, narrow, bottom_corners);
+    }
     let bottom_right = CornerRadius {
         se: r,
         ..CornerRadius::ZERO
@@ -252,7 +270,12 @@ fn header(
             let mut guard = shared.borrow_mut();
             let (cx, screen, state) = &mut *guard;
             let menu = ui.add(Button::icon(&t, Icon::Menu, "Main menu"));
-            let quit = popover(&t, &menu, |m| m.item("Quit", Some("Ctrl+Q")).clicked());
+            let quit = popover(&t, &menu, |m| {
+                if screen.menu(m, cx) {
+                    m.separator();
+                }
+                m.item("Quit", Some("Ctrl+Q")).clicked()
+            });
             if quit == Some(true) {
                 let _ = cx.run("app.quit", json!({}));
             }
@@ -299,9 +322,9 @@ fn switcher(ui: &mut Ui, cx: &mut Cx, current: Tool) {
 
 /// The stage in the view color, with generous margins, and the floating rail over its left
 /// edge.
-fn stage(ui: &mut Ui, rect: Rect, cx: &mut Cx, screen: &mut dyn Screen) {
+fn stage(ui: &mut Ui, rect: Rect, cx: &mut Cx, screen: &mut dyn Screen, corners: CornerRadius) {
     let t = cx.tokens;
-    ui.painter().rect_filled(rect, 0.0, t.colors.view_bg);
+    ui.painter().rect_filled(rect, corners, t.colors.view_bg);
     let margin = 2.0 * t.spacing.panel;
     let mut inner = ui.new_child(
         UiBuilder::new()

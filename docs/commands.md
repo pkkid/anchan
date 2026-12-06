@@ -86,7 +86,9 @@ changes fail with `io` until it is fixed.
 | `snap.close_behaviour` | ask \| copy-close \| close | ask |
 | `snap.default_look` | text: a Look name, empty for none | "" |
 | `snap.upload_command` | text: a command line, empty for none | "" |
+| `snap.colors` | text: the palette the inspector's color rows offer, empty for the basic colors (a palette that is gone shows the basic ones) | "" |
 | `pick.after_pick` | copy-show \| copy \| show | copy-show |
+| `pick.magnifier` | bool: the eyedropper shows Anchan's magnifier over a frozen screenshot; off, it uses the desktop's own picker (no screenshot, no Anchan window) | true |
 | `pick.starred_formats` | list of up to 3 distinct format ids: hex, rgb, rgb_percent, rgb_unit, hsl, hsv, oklch, cmyk | [hex, rgb, hsl] |
 | `ruler.orientation` | horizontal \| vertical | horizontal |
 | `ruler.length` | int 16 to 16384 (px) | 600 |
@@ -314,6 +316,7 @@ changes fail with `io` until it is fixed.
 
 | Id | Label | Params | Effect | Needs | Status |
 |---|---|---|---|---|---|
+| `pick.eyedropper` | Pick color | `{}` the eyedropper as `pick.magnifier` says: the loupe (`pick.loupe.open`) or one pick through the desktop's picker (`pick.sample`); returns that command's result plus `magnifier` | S | Dp | available |
 | `pick.sample` | Pick color | `{ multi?: bool }` picks through the platform eyedropper; returns `{ color, picks, copied }` | S | Dp | available |
 | `pick.loupe.open` | Open loupe | `{}` freezes the screen; returns `{ width, height, scale, monitors, picks }` | S | Dp | available |
 | `pick.loupe.commit` | Pick pixel | `{ x, y, add?: bool }` returns `{ open, color, picks, copied }` | S | Dp | available |
@@ -378,7 +381,7 @@ Eyedropper:
 - Every finished pick runs the same steps, as one step on the Pick undo stack: a multi-pick
   adds its colors to the active palette; then, per `pick.after_pick`, the last color is
   copied in the first starred format (`copy`, `copy-show`) and Pick is asked to open, in the
-  size it was left in (`show`, `copy-show`, only with a window); each color is added to "Picked today"; and
+  size it was left in (`show`, `copy-show`, only with a window); each color is added to "Recent colors"; and
   the last color becomes the current color. Results carry `color` (the Pick state), `picks`
   (every color picked) and `copied` (`{ format, text }`, or `null`).
 - `pick.loupe.open` captures the whole desktop without interaction (`ScreenSource`) and holds
@@ -411,7 +414,8 @@ Eyedropper:
 | `palette.rename` | Rename palette | `{ name, to }` | W | H | available |
 | `palette.delete` | Delete palette | `{ name, confirm }` | D | H | available |
 | `palette.activate` | Set active palette | `{ name }` | W | H | available |
-| `palette.color.add` | Add color | `{ palette?, color, name? }` | W | H | available |
+| `palette.move` | Move palette | `{ name, to_index }` puts a palette at `to_index` in library order; "Recent colors" stays first | W | H | available |
+| `palette.color.add` | Add color | `{ palette?, color, name?, index? }` (the end without `index`) | W | H | available |
 | `palette.color.remove` | Remove color | `{ palette?, index }` | W | H | available |
 | `palette.color.rename` | Rename color | `{ palette?, index, name }` | W | H | available |
 | `palette.color.set` | Change color | `{ palette?, index, color, coalesce? }` | W | H | available |
@@ -425,7 +429,7 @@ Palettes live in the `palettes` section of `anchan.json` (architecture.md §7). 
 - **A palette** (`palette.get`, `palette.create`, `palette.rename`, `palette.activate`,
   `palette.import`) is `{ id, name, active, auto, colors: [{ index, name, color }] }`, where
   `color` is a color as in pick (`{ hex, r, g, b, a, name }`, `name` being the nearest known
-  name) and `auto` is `"picked_today"` for the automatic palette, else `null`.
+  name) and `auto` is `"recent"` for the automatic palette, else `null`.
   `palette.import` adds `format`, the format it read.
 - `palette.list` is `{ active, palettes: [{ id, name, active, auto, count, colors: [hex] }] }`,
   plus `problem` when a palette in the file cannot be read. `query` keeps palettes whose name,
@@ -438,7 +442,7 @@ Palettes live in the `palettes` section of `anchan.json` (architecture.md §7). 
 Behaviour:
 
 - Palettes are named in params, ignoring case. Names are trimmed, unique ignoring case, 1 to
-  256 characters, without control characters, and never "Picked today". Ids are never reused.
+  256 characters, without control characters, and never "Recent colors". Ids are never reused.
 - `palette?` defaults to the active palette; without one it is `not_found`. The first palette
   created or imported becomes active. Deleting the active palette makes the next one active
   (else the one before, else none).
@@ -452,11 +456,14 @@ Behaviour:
   that changes nothing records nothing. Ctrl+Z belongs to the Pick color; the palettes
   library binds it to `palette.undo` (and Ctrl+Shift+Z to `palette.redo`) while it has focus
   (see Keys).
-- **"Picked today"** (`auto: "picked_today"`) fills itself: each eyedropper pick
-  (`pick.sample`, `pick.loupe.commit`, `pick.loupe.finish`) is added at the end, unless it equals the newest color. A pick stays for 24 hours (its
-  `picked_at` field, Unix seconds) and at most 64 are kept, oldest dropped first. Picks are not
-  undo steps. It cannot be renamed or deleted; its colors can be renamed, removed and moved
-  out.
+- **"Recent colors"** (`auto: "recent"`) fills itself: each eyedropper pick
+  (`pick.sample`, `pick.loupe.commit`, `pick.loupe.finish`) goes first, and a color picked
+  again moves to the front instead of showing twice. At most 100 are kept, oldest dropped
+  first; nothing ages out. Each pick is stamped with `picked_at` (Unix seconds). Picks are not
+  undo steps. It is always first in the library and never the active palette. It cannot be
+  renamed, deleted, moved or activated, and takes no colors from commands: its colors can only
+  be removed or moved out to another palette. Config files that call it `picked_today` (its old
+  name, "Picked today") are read as it.
 - `palette.import` reads at most 16 MiB through `anchan-fs`. `css` and `scss` are export only
   (`bad_params`), as is a file that does not parse. A missing file is `not_found`. Without
   `name`, the palette takes the file's palette name, else the file name, with a number added

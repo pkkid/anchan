@@ -78,6 +78,8 @@ pub(crate) static COMMANDS: &[CommandSpec] = &[
         color_move,
     )
     .with_history(P),
+    CommandSpec::new::<MoveParams>("palette.move", "Move palette", Effect::Write, move_palette)
+        .with_history(P),
     CommandSpec::new::<ImportParams>("palette.import", "Import", Effect::Write, import)
         .with_history(P),
     CommandSpec::new::<ExportParams>("palette.export", "Export", Effect::Write, export),
@@ -141,6 +143,16 @@ struct RenameParams {
     to: String,
 }
 
+/// `palette.move`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MoveParams {
+    /// The palette's name (case does not matter).
+    name: String,
+    /// Its new place in library order, 0 first. "Recent colors" always stays first.
+    to_index: usize,
+}
+
 /// `palette.delete`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -165,6 +177,9 @@ struct ColorAddParams {
     /// The color's name; the nearest known color name when left out.
     #[serde(default)]
     name: Option<String>,
+    /// Where it goes, 0 first; the end when left out.
+    #[serde(default)]
+    index: Option<usize>,
 }
 
 /// `palette.color.remove`.
@@ -369,7 +384,7 @@ fn create(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     })
 }
 
-/// The renamed palette. "Picked today" cannot be renamed.
+/// The renamed palette. "Recent colors" cannot be renamed.
 fn rename(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let RenameParams { name, to } = parse_params(params)?;
     palettes::edit(session, |store| {
@@ -429,11 +444,25 @@ fn delete(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     })
 }
 
-/// The palette, now active.
+/// `bad_params` for "Recent colors" (or any palette that fills itself): only its colors can
+/// be removed, or moved out to another palette.
+fn editable(p: &StoredPalette, what: &str) -> Result<(), Error> {
+    if p.auto.is_some() {
+        return Err(Error::bad_params(format!(
+            "\"{}\" fills itself and cannot {what}; remove its colors or move them out instead",
+            p.palette.name
+        )));
+    }
+    Ok(())
+}
+
+/// The palette, now active. "Recent colors" cannot be.
 fn activate(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let NameParams { name } = parse_params(params)?;
     palettes::edit(session, |store| {
-        let id = store.named(&name)?.id;
+        let p = store.named(&name)?;
+        editable(p, "be the active palette")?;
+        let id = p.id;
         let ops = if store.active() == Some(id) {
             Vec::new()
         } else {
@@ -457,7 +486,15 @@ fn color_add(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let entry = entry_for(parse_color(&p.color)?, p.name.as_deref())?;
     palettes::edit(session, |store| {
         let target = store.named_or_active(p.palette.as_deref())?;
-        let (id, at) = (target.id, target.palette.colors.len());
+        editable(target, "take colors")?;
+        let len = target.palette.colors.len();
+        let at = p.index.unwrap_or(len);
+        if at > len {
+            return Err(Error::bad_params(format!(
+                "index {at} is past the end ({len})"
+            )));
+        }
+        let id = target.id;
         let ops = vec![Op::ColorInsert { id, at, entry }];
         store.apply_all(&ops)?;
         Ok((ops, color_result(store, id, at)))
@@ -493,6 +530,7 @@ fn color_rename(session: &mut Session, params: &Value) -> Result<Value, CmdError
     let name = clean_name(&p.name, "color")?;
     palettes::edit(session, |store| {
         let target = store.named_or_active(p.palette.as_deref())?;
+        editable(target, "have its colors renamed")?;
         let from = check_index(target, p.index)?;
         let id = target.id;
         let mut to = from.clone();
@@ -510,6 +548,7 @@ fn color_set(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let color = parse_color(&p.color)?;
     palettes::edit(session, |store| {
         let target = store.named_or_active(p.palette.as_deref())?;
+        editable(target, "have its colors changed")?;
         let from = check_index(target, p.index)?;
         let id = target.id;
         let mut to = from.clone();
@@ -535,6 +574,7 @@ fn color_move(session: &mut Session, params: &Value) -> Result<Value, CmdError> 
             Some(name) => store.named(name)?,
             None => source,
         };
+        editable(target, "take colors or be reordered")?;
         let to_id = target.id;
         let room = if to_id == from_id {
             target.palette.colors.len().saturating_sub(1)
@@ -576,6 +616,48 @@ fn color_move(session: &mut Session, params: &Value) -> Result<Value, CmdError> 
             map.insert("from".into(), palette_json(store, from_id));
         }
         Ok((ops, out))
+    })
+}
+
+/// The palette at its new place in library order: `{ palette, index }`. "Recent colors" stays
+/// first: it cannot move, and nothing moves above it.
+fn move_palette(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let p: MoveParams = parse_params(params)?;
+    palettes::edit(session, |store| {
+        let palette = store.named(&p.name)?.clone();
+        editable(&palette, "move")?;
+        let first = usize::from(store.recent().is_some());
+        let last = store.items().len().saturating_sub(1);
+        if p.to_index < first || p.to_index > last {
+            return Err(Error::bad_params(format!(
+                "to_index must be from {first} to {last}"
+            )));
+        }
+        let at = store
+            .items()
+            .iter()
+            .position(|x| x.id == palette.id)
+            .unwrap_or_default();
+        let id = palette.id;
+        let ops = if at == p.to_index {
+            Vec::new()
+        } else {
+            vec![
+                Op::Remove {
+                    at,
+                    palette: palette.clone(),
+                },
+                Op::Insert {
+                    at: p.to_index,
+                    palette,
+                },
+            ]
+        };
+        store.apply_all(&ops)?;
+        Ok((
+            ops,
+            json!({ "palette": palette_json(store, id), "index": p.to_index }),
+        ))
     })
 }
 

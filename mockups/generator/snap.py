@@ -81,16 +81,17 @@ def snap_main(px, py):
     b = button(hd, 290, 7, 34, 34, ic="camera", style="raised")
     button(hd, 330, 7, 34, 34, ic="folder")
     rail(stage, SNAP_TOOLS, "arrow")
-    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR - TRAY) / 2 - 12)
+    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR) / 2 - 12)
     annotations(comp, a, "arrow")
     # blur effect on email: draw blurred copy
-    osd(stage, STAGE_W / 2 + 26, H - HDR - TRAY - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
+    osd(stage, STAGE_W / 2 + 26, H - HDR - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
     toast(win, W / 2, H - 24, "Copied", "check")
     palette_tray(tray, "snap", active=3)
     # inspector: tabs
     segmented(ins, 16, 14, ["Style", "Frame", "Layers"], 0, h=34, w=INS - 32)
     ins_title(ins, 66, "arrow", "Arrow", "1 selected")
     cy = 100
+    cy = colors_dropdown(ins, 20, cy)
     field_label(ins, 20, cy, "COLOR"); cy += 22
     cols = ["#e01b24", "#ff7800", "#f6d32d", "#33d17a", "#3584e4", "#ffffff", "#000000"]
     for i, ccol in enumerate(cols):
@@ -127,9 +128,9 @@ def snap_base(name, px, py, tool, sel):
     win, hd, stage, ins, tray = shell(name, px, py, "snap", "Screenshot 2026-11-29 10.42.17", "1920 × 1080  ·  framed 2304 × 1440")
     snap_header(hd)
     rail(stage, SNAP_TOOLS, tool)
-    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR - TRAY) / 2 - 12)
+    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR) / 2 - 12)
     annotations(comp, a, sel)
-    osd(stage, STAGE_W / 2 + 26, H - HDR - TRAY - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
+    osd(stage, STAGE_W / 2 + 26, H - HDR - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
     return win, hd, stage, ins, tray, comp
 
 
@@ -150,6 +151,7 @@ def snap_text(px, py):
     e = entry(ins, INS - 20 - 72, cy, 72, 34, "16 px"); cy += 46
     segmented(ins, 20, cy, ["bold", "italic"], 0, h=32, w=88, icons=True)
     segmented(ins, 120, cy, ["alignl", "alignc", "alignr"], 0, h=32, w=INS - 140, icons=True); cy += 46
+    cy = colors_dropdown(ins, 20, cy, "Anchan Brand")
     field_label(ins, 20, cy, "TEXT COLOR"); cy += 22
     cols = ["#f5f5f4", "#1e1e2e", "#e01b24", "#f6d32d", "#33d17a", "#3584e4", "#9141ac"]
     for i, ccol in enumerate(cols):
@@ -280,7 +282,7 @@ def snap_crop(px, py):
     win, hd, stage, ins, tray = shell("Snap / Crop", px, py, "snap", "Screenshot 2026-11-29 10.42.17", "Cropping  ·  1480 × 920")
     snap_header(hd)
     rail(stage, SNAP_TOOLS, "crop")
-    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR - TRAY) / 2 - 12)
+    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR) / 2 - 12)
     annotations(comp, a, None)
     # dim outside crop
     cx, cy, cw2, ch = 150, 40, 480, 330
@@ -291,8 +293,8 @@ def snap_crop(px, py):
         rect(comp, cx + cw2 * i / 3, cy, 1, ch, fill="#ffffff55"); rect(comp, cx, cy + ch * i / 3, cw2, 1, fill="#ffffff55")
     for (hx, hy) in [(cx, cy), (cx + cw2, cy), (cx, cy + ch), (cx + cw2, cy + ch)]:
         vec(comp, f"M{hx + (14 if hx == cx else -14)} {hy} L{hx} {hy} L{hx} {hy + (14 if hy == cy else -14)}", 0, 0, stroke="#ffffff", sw=5, cap="square")
-    osd(stage, STAGE_W / 2 + 26, H - HDR - TRAY - 60, [["aspect"], ["rotate"], ["%Reset"]])
-    b = button(stage, STAGE_W / 2 + 26 + 120, H - HDR - TRAY - 58, 96, 40, "Apply", "check", style="accent", r=12)
+    osd(stage, STAGE_W / 2 + 26, H - HDR - 60, [["aspect"], ["rotate"], ["%Reset"]])
+    b = button(stage, STAGE_W / 2 + 26 + 120, H - HDR - 58, 96, 40, "Apply", "check", style="accent", r=12)
     palette_tray(tray, "snap")
     segmented(ins, 16, 14, ["Style", "Frame", "Layers"], 0, h=34, w=INS - 32)
     ins_title(ins, 66, "crop", "Crop")

@@ -750,12 +750,16 @@ fn stop_color(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
     }
 }
 
-/// A labelled row of preset swatches and "+" (a custom color, parsed by `pick.parse`; text
-/// that is not a color is a toast and stays in the entry). Returns the color chosen this frame.
+/// A labelled row of the color source's swatches and "+" (a custom color, parsed by
+/// `pick.parse`; text that is not a color is a toast and stays in the entry), under the colors
+/// dropdown when it is the first. Returns the color chosen this frame.
 fn color_row(ui: &mut Ui, cx: &mut Cx, label: &str, current: Option<Color>) -> Option<Color> {
     let t = cx.tokens;
+    let source = super::style::color_source(cx);
+    super::style::color_dropdown(ui, cx, &source);
     let mut typed = None;
     let picked = ColorRow {
+        source: &source,
         id: ui.scope_id().with(("anchan-frame-custom", label)),
         label,
         current,

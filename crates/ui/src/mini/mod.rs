@@ -53,6 +53,8 @@ pub struct SwatchTarget {
     pub index: usize,
     /// The color's hex.
     pub hex: String,
+    /// The palette is "Recent colors": its colors can only be removed or moved out.
+    pub recent: bool,
 }
 
 /// A palette color being renamed in place.
@@ -94,6 +96,17 @@ pub struct MiniState {
     pub toggled: Vec<String>,
     /// A palette color being renamed.
     pub rename: Option<Rename>,
+    /// The palette color clicked last on the Palettes tab; Delete removes it.
+    pub selected: Option<SwatchTarget>,
+    /// A palette being renamed: its name and the name being typed.
+    pub palette_rename: Option<(String, String)>,
+    /// The palette whose card is being dragged to a new place.
+    pub drag: Option<String>,
+    /// The palette color being dragged to a new place, in its palette or another.
+    pub color_drag: Option<SwatchTarget>,
+    /// The Adjust tab's strip shows "Recent colors" rather than the active palette (which
+    /// Recent colors can never be).
+    pub strip_recent: bool,
     /// The file chooser of an import, while it is open.
     pub import: Option<Ticket>,
     /// The file chooser of an export and the palette exported, while it is open.
@@ -117,6 +130,11 @@ impl Default for MiniState {
             search: String::new(),
             toggled: Vec::new(),
             rename: None,
+            selected: None,
+            palette_rename: None,
+            drag: None,
+            color_drag: None,
+            strip_recent: false,
             import: None,
             export: None,
             last_pass: None,
@@ -230,12 +248,4 @@ pub(crate) fn paint_search(ui: &Ui, c: Pos2, color: egui::Color32) {
     let painter = ui.painter();
     painter.circle_stroke(c + Vec2::new(-1.5, -1.5), 4.5, stroke);
     painter.line_segment([c + Vec2::new(2.0, 2.0), c + Vec2::new(5.5, 5.5)], stroke);
-}
-
-/// A palette: a round board with a thumb hole.
-pub(crate) fn paint_palette(ui: &Ui, c: Pos2, color: egui::Color32) {
-    let painter = ui.painter();
-    painter.circle_stroke(c, 6.5, Stroke::new(1.5, color));
-    painter.circle_filled(c + Vec2::new(2.5, 2.5), 1.8, color);
-    painter.circle_filled(c + Vec2::new(-2.5, -2.0), 1.2, color);
 }

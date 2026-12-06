@@ -191,7 +191,7 @@ fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut AdjustState) ->
         Vec2::new(ui.available_width(), t.spacing.control),
         Layout::right_to_left(Align::Center),
         |ui| {
-            super::formats::copy_button(ui, cx, true);
+            super::formats::copy_button(ui, cx);
             if ui
                 .add(Dropdown::new(&t, MODEL_NAME, &mut tab, &labels))
                 .changed()

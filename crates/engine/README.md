@@ -17,7 +17,7 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `config` | `Config`, the one JSON config file (`anchan.json`): sections, safe saves, backups. |
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `ruler` | The ruler's fields (its `ruler.*` settings), the presets, `RulerDrag`, which groups a resize drag's `ruler.length.set` calls, and `RulerBlur`, `RulerShape` and `blur_region`, the blur request `Session::sync_ruler_blur` last sent and the ruler's rounded shape as rectangles. |
-| `palettes` | The palette store in the `palettes` section: `Store` (palettes, ids, the active palette, "Picked today"), its reversible `Op`s and `PaletteChange`, their undo step. |
+| `palettes` | The palette store in the `palettes` section: `Store` (palettes, ids, the active palette, "Recent colors"), its reversible `Op`s and `PaletteChange`, their undo step. |
 | `preview` | `Preview`: the stage's live render (`snap.render` with `preview`, read through `Session::snap_preview`), premultiplied, with the box that changed since the last one; the cache keeps `anchan_render`'s base while only annotations change. |
 | `output` | The bridge from `anchan_doc::Document` to `anchan_render::Scene` (frame, crops, rotation, and strokes and shapes; text, numbers and hides join in `item` as render learns to draw them) and `render`, the one render every Snap output uses; `placement` maps source pixels onto a render at any scale (the `transform` of `snap.render`). |
 | `looks` | Saved Looks in the `looks` section: read, find, save (replacing needs confirm) and delete by name, keeping unknown keys; `default_frame` for the `snap.default_look` setting. |
@@ -133,8 +133,8 @@ to skip. The `palette.*` commands change them with `palettes::edit(session, |sto
 closure builds `Op`s (insert, remove, rename, activate, color insert, remove and set), applies
 them to the store and returns them with its result; `edit` writes the section once and records
 the ops as one `PaletteChange` on the Palette stack. Undo applies the inverse ops in one write,
-finding the palette by id and the color by index and value, so a later pick in "Picked today"
-does not throw it off. `palettes::record_picks` adds picks to "Picked today" without an undo
+finding the palette by id and the color by index and value, so a later pick in "Recent colors"
+does not throw it off. `palettes::record_picks` adds picks to "Recent colors" without an undo
 step; the eyedropper (`pick.sample` and `pick.loupe.*`) calls it. Import and export read and
 write files with `anchan-fs` and convert with `anchan_color::palette::{read, write}`.
 

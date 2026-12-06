@@ -104,7 +104,7 @@ fn slot_accel(index: usize) -> String {
 }
 
 /// Copies the color in format `id`.
-fn copy(cx: &mut Cx, id: &str) {
+pub(crate) fn copy(cx: &mut Cx, id: &str) {
     let _ = cx.run("pick.copy", json!({ "format": id }));
 }
 
@@ -164,13 +164,11 @@ pub fn copy_as(ui: &mut Ui, cx: &mut Cx) {
     rows(ui, cx, &quick, &stars, None);
 }
 
-/// The copy button: an icon button (accent when `accent`) that opens the "Copy as" menu, one
-/// entry per format written in it, the default (first starred) marked and the starred ones
-/// with their keys.
-pub fn copy_button(ui: &mut Ui, cx: &mut Cx, accent: bool) {
+/// The copy button: an accent icon button that opens the "Copy as" menu, one entry per format
+/// written in it, the default (first starred) marked and the starred ones with their keys.
+pub fn copy_button(ui: &mut Ui, cx: &mut Cx) {
     let t = cx.tokens;
-    let button = Button::icon(&t, Icon::Copy, COPY_NAME);
-    let button = ui.add(if accent { button.accent() } else { button });
+    let button = ui.add(Button::icon(&t, Icon::Copy, COPY_NAME).accent());
     let all = formats(cx);
     let (stars, _) = starred(cx);
     // `pick.copy {}` uses the first starred format, or hex when none is starred.

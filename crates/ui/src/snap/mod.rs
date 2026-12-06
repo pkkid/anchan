@@ -221,6 +221,11 @@ impl Screen for SnapScreen {
         Tool::Snap
     }
 
+    /// No tray: the inspector's colors dropdown offers the palettes.
+    fn has_tray(&self) -> bool {
+        false
+    }
+
     fn context(&self) -> Context {
         Context::Snap
     }

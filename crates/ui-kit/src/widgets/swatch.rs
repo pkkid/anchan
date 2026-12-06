@@ -51,6 +51,7 @@ pub struct Swatch<'a> {
     size: f32,
     shape: SwatchShape,
     selected: bool,
+    drops: bool,
 }
 
 /// The tooltip and accessible text of a color: its name, if any, and its hex.
@@ -72,6 +73,7 @@ impl<'a> Swatch<'a> {
             size: 30.0,
             shape: SwatchShape::Rounded,
             selected: false,
+            drops: true,
         }
     }
 
@@ -95,6 +97,14 @@ impl<'a> Swatch<'a> {
     /// Draws the selected ring.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Takes no dropped color: no drop ring while a color is dragged over it and no
+    /// [`SwatchOutput::dropped`]. For a layout that places dropped colors itself (it can still
+    /// be dragged).
+    pub fn no_drop(mut self) -> Self {
+        self.drops = false;
         self
     }
 
@@ -122,12 +132,13 @@ impl<'a> Swatch<'a> {
             color: self.color,
             source: response.id,
         });
-        let hovering = response
-            .dnd_hover_payload::<DraggedColor>()
-            .is_some_and(|p| p.source != response.id);
+        let hovering = self.drops
+            && response
+                .dnd_hover_payload::<DraggedColor>()
+                .is_some_and(|p| p.source != response.id);
         let dropped = response
             .dnd_release_payload::<DraggedColor>()
-            .filter(|p| p.source != response.id)
+            .filter(|p| self.drops && p.source != response.id)
             .map(|p| p.color);
 
         paint(ui, t, body, self.shape, self.color, response.id);

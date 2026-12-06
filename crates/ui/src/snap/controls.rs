@@ -1,12 +1,12 @@
 //! The inspector controls the Style and Frame tabs share: section captions, the dim note, the
-//! value slider (docs/ux-guidelines.md §5) and the row of preset color swatches with "+" for a
-//! custom color. They only draw and report what the user did; the tabs turn that into
-//! commands.
+//! value slider (docs/ux-guidelines.md §5), the colors dropdown ([`ColorSource`]: the basic
+//! colors or a palette) and the row of its color swatches with "+" for a custom color. They
+//! only draw and report what the user did; the tabs turn that into commands.
 
 use anchan_core::Color;
 use anchan_ui_kit::Tokens;
 use anchan_ui_kit::widgets::swatch::{Swatch, SwatchShape};
-use anchan_ui_kit::widgets::{Button, Entry, Icon, on_fill};
+use anchan_ui_kit::widgets::{Button, Dropdown, Entry, Icon, on_fill};
 use egui::{
     Align, CornerRadius, Id, Key, Layout, Pos2, Rect, RichText, Role, Sense, Stroke, StrokeKind,
     Ui, Vec2, WidgetInfo,
@@ -23,6 +23,69 @@ pub const PRESETS: [(&str, [u8; 3]); 7] = [
     ("White", [255, 255, 255]),
     ("Black", [0, 0, 0]),
 ];
+
+/// The first choice of the colors dropdown: [`PRESETS`].
+pub const BASIC: &str = "Basic";
+/// The colors dropdown's accessible name.
+pub const COLORS_NAME: &str = "Colors";
+
+/// The colors the color rows offer (`snap.colors`): [`BASIC`] or one palette's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColorSource {
+    /// [`BASIC`] then every palette, as the dropdown lists them.
+    pub names: Vec<String>,
+    /// Which of `names` is shown.
+    pub chosen: usize,
+    /// Its colors, with their names.
+    pub colors: Vec<(String, Color)>,
+}
+
+impl Default for ColorSource {
+    fn default() -> Self {
+        ColorSource::basic(Vec::new())
+    }
+}
+
+impl ColorSource {
+    /// The basic colors, with `palettes` as the dropdown's other choices.
+    pub fn basic(palettes: Vec<String>) -> ColorSource {
+        let mut names = vec![BASIC.to_owned()];
+        names.extend(palettes);
+        ColorSource {
+            names,
+            chosen: 0,
+            colors: PRESETS
+                .iter()
+                .map(|(name, rgb)| {
+                    (
+                        (*name).to_owned(),
+                        Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// The dropdown, above the first color row of a pass only (the others follow it). Returns
+    /// the name chosen.
+    pub fn dropdown(&self, ui: &mut Ui, t: &Tokens) -> Option<String> {
+        let pass = ui.ctx().cumulative_pass_nr();
+        let drawn = Id::unique("anchan-snap-colors-drawn");
+        if ui.data(|d| d.get_temp::<u64>(drawn)) == Some(pass) {
+            return None;
+        }
+        ui.data_mut(|d| d.insert_temp(drawn, pass));
+        let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
+        let mut chosen = self.chosen;
+        let changed = ui
+            .add(Dropdown::new(t, COLORS_NAME, &mut chosen, &names))
+            .changed();
+        ui.add_space(t.spacing.grid);
+        (changed && chosen != self.chosen)
+            .then(|| names.get(chosen).map(|n| (*n).to_owned()))
+            .flatten()
+    }
+}
 
 /// The knob's diameter, also the slider's height.
 const KNOB: f32 = 20.0;
@@ -235,9 +298,11 @@ pub fn format_value(v: f64, unit: &str) -> String {
     }
 }
 
-/// A row of [`PRESETS`] and "+", which opens an entry for a custom color.
+/// A row of the [`ColorSource`]'s colors and "+", which opens an entry for a custom color.
 #[derive(Debug, Clone, Copy)]
 pub struct ColorRow<'a> {
+    /// The colors offered.
+    pub source: &'a ColorSource,
     /// Its egui id, which also keeps the entry's state.
     pub id: Id,
     /// The caption; "+" is "Custom <label>" and the entry "<label> hex".
@@ -261,10 +326,10 @@ impl ColorRow<'_> {
         let lower = self.label.to_lowercase();
         let mut chosen = None;
         let mut open = ui.data(|d| d.get_temp::<bool>(self.id)).unwrap_or(false);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for (name, rgb) in PRESETS {
-                let opaque = Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, t.spacing.grid);
+            for (name, opaque) in &self.source.colors {
+                let opaque = opaque.with_alpha(1.0).unwrap_or(*opaque);
                 let color = opaque.with_alpha(self.alpha).unwrap_or(opaque);
                 let selected = self.current.is_some_and(|c| same_rgb(c, color));
                 let swatch_name = if self.prefixed {

@@ -426,7 +426,7 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
     "next_id": 3,
     "items": [
       { "id": 1, "name": "Brand", "colors": [{ "name": "Blue", "color": { "r": 0.2, "g": 0.5, "b": 0.9, "a": 1.0 } }] },
-      { "id": 2, "auto": "picked_today", "name": "Picked today", "colors": [{ "name": "Red", "color": { ... }, "picked_at": 1795000000 }] }
+      { "id": 2, "auto": "recent", "name": "Recent colors", "colors": [{ "name": "Red", "color": { ... }, "picked_at": 1795000000 }] }
     ]
   }
   ```
@@ -434,7 +434,7 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   - `items` is the library in order. Each item is an `anchan_color::Palette` (name, colors,
     unknown fields) plus its `PaletteId` (an `anchan-core` id, at most 2^53 - 1). `next_id`
     only grows, so an id is never reused, even after an undone create.
-  - `active` is the active palette's id, absent when there is none. `auto: "picked_today"`
+  - `active` is the active palette's id, absent when there is none. `auto: "recent"`
     marks the automatic palette of the last 24 hours of picks (at most 64).
   - An item Anchan cannot read is reported and skipped by reads, and blocks every palette
     edit (`io`) so it is never overwritten.

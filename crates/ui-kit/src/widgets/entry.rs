@@ -35,6 +35,7 @@ pub struct Entry<'a> {
     hint: Option<String>,
     monospace: bool,
     width: Option<f32>,
+    trailing: f32,
 }
 
 impl<'a> Entry<'a> {
@@ -47,6 +48,7 @@ impl<'a> Entry<'a> {
             hint: None,
             monospace: false,
             width: None,
+            trailing: 0.0,
         }
     }
 
@@ -67,6 +69,13 @@ impl<'a> Entry<'a> {
         self.width = Some(width);
         self
     }
+
+    /// Keeps `space` points free at the right end, inside the field, for a button the caller
+    /// puts there (such as a dropdown): the text never runs under it.
+    pub fn trailing(mut self, space: f32) -> Self {
+        self.trailing = space.max(0.0);
+        self
+    }
 }
 
 impl Widget for Entry<'_> {
@@ -85,14 +94,19 @@ impl Widget for Entry<'_> {
             .fill(enabled_color(c.fg.gamma_multiply(0.10), enabled))
             .corner_radius(radius)
             .stroke(Stroke::NONE)
-            .inner_margin(Margin::symmetric(m.padding_x as i8, 0));
+            .inner_margin(Margin {
+                left: m.padding_x as i8,
+                right: (m.padding_x + self.trailing).min(127.0) as i8,
+                top: 0,
+                bottom: 0,
+            });
         let mut edit = TextEdit::singleline(self.text)
             .frame(frame)
             .font(FontSelection::Style(style))
             .text_color(enabled_color(c.fg, enabled))
             .align(Align2::LEFT_CENTER)
             .min_size(Vec2::new(width, m.height))
-            .desired_width(width - 2.0 * m.padding_x);
+            .desired_width(width - 2.0 * m.padding_x - self.trailing);
         if let Some(hint) = self.hint {
             edit = edit.hint_text(hint);
         }

@@ -28,6 +28,9 @@ use crate::spec::{
 use crate::view::{Tool, WindowRequest};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new::<NoParams>("pick.eyedropper", "Pick color", Effect::System, eyedropper)
+        .with_history(History::Pick)
+        .with_needs(Needs::Display),
     CommandSpec::new::<SampleParams>("pick.sample", "Pick color", Effect::System, sample)
         .with_history(History::Pick)
         .with_needs(Needs::Display),
@@ -525,6 +528,24 @@ fn paste(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     apply(session, ModelColor::from_color(model, color), None)
 }
 
+/// `pick.eyedropper`: the eyedropper as `pick.magnifier` says. On, the loupe over a frozen
+/// screenshot (`pick.loupe.open`: the pick comes later, from the loupe); off, one pick through
+/// the desktop's own picker (`pick.sample`), with no screenshot and no Anchan window. Returns
+/// what that command returns, plus `magnifier`.
+fn eyedropper(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+    let NoParams {} = parse_params(params)?;
+    let magnifier = session.settings().get_bool("pick.magnifier");
+    let mut out = if magnifier {
+        crate::cmd::loupe::open(session, &json!({}))?
+    } else {
+        sample(session, &json!({}))?
+    };
+    if let Value::Object(map) = &mut out {
+        map.insert("magnifier".into(), json!(magnifier));
+    }
+    Ok(out)
+}
+
 /// `pick.sample`: picks through the platform eyedropper. One pick by default; `multi` keeps
 /// picking until the user cancels (or [`MAX_PICKS`]) and adds every color to the active
 /// palette. A cancel before the first pick is `cancelled` and changes nothing.
@@ -553,7 +574,7 @@ fn sample(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 /// 1. with `add`, adds the colors to the active palette;
 /// 2. per `pick.after_pick`, copies the last color in the first starred format and asks the
 ///    UI to show the mini picker;
-/// 3. records each color in "Picked today";
+/// 3. records each color in "Recent colors";
 /// 4. sets the current color to the last one.
 ///
 /// A failure in steps 1 or 2 changes nothing. Returns `{ color, picks, copied }`: the Pick

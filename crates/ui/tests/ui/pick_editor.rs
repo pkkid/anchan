@@ -254,7 +254,7 @@ fn clicking_was_reverts() {
 }
 
 #[test]
-fn header_buttons_open_the_loupe_and_undo_and_redo() {
+fn header_buttons_run_the_eyedropper_and_undo_and_redo() {
     let app = app(Scheme::Dark, Tool::Pick);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     let before = pick_hex(&app);
@@ -269,9 +269,10 @@ fn header_buttons_open_the_loupe_and_undo_and_redo() {
     assert!(sent(&app, "pick.redo", None));
     assert_eq!(pick_hex(&app), "#00FF00");
 
-    // The fixture session has no screen: the loupe is queued, fails and shows a toast.
+    // The fixture session has no screen: the eyedropper (the loupe, by default) is queued,
+    // fails and shows a toast.
     ui.click("Pick color").unwrap();
-    assert!(sent(&app, "pick.loupe.open", None));
+    assert!(sent(&app, "pick.eyedropper", None));
     assert!(app.borrow().dispatcher().toasts().current().is_some());
 }
 

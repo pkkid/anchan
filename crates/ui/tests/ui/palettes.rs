@@ -113,7 +113,7 @@ fn stripes() -> RgbaImage {
     RgbaImage::new(w, h, px).unwrap()
 }
 
-/// An app on a Fixture whose "Picked today" holds [`PICKS`], styled `scheme`, `tool` open.
+/// An app on a Fixture whose "Recent colors" holds [`PICKS`], styled `scheme`, `tool` open.
 fn fixture_app(scheme: Scheme, tool: Tool) -> (Fixture, App) {
     let fx = Fixture::with_screen(stripes());
     let mut session = Session::new()
@@ -169,7 +169,7 @@ fn library_and_tray_snapshots_match_the_mockup() {
     library(&mut ui);
     for label in [
         "Palette Anchan Brand",
-        "Palette Picked today",
+        "Palette Recent colors",
         "Color Anchan Blue #3584E4",
         "Add current",
         "Export",
@@ -504,7 +504,7 @@ fn rename_from_the_list_opens_the_entry_for_that_palette() {
 }
 
 #[test]
-fn tray_swatches_load_in_pick_and_recolor_in_snap() {
+fn tray_swatches_load_in_pick_and_snap_has_no_tray() {
     let app = app(Scheme::Dark, Tool::Pick);
     seed(&app);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
@@ -521,18 +521,12 @@ fn tray_swatches_load_in_pick_and_recolor_in_snap() {
         Some(json!({ "name": "Gruvbox" }))
     ));
 
+    // Snap has no tray: its inspector offers the palettes (snap_style.rs).
     let snap = crate::support::app(Scheme::Dark, Tool::Snap);
     seed(&snap);
-    run(&snap, "snap.tool.set", json!({ "tool": "arrow" }));
-    let mut ui = harness(&snap, Scheme::Dark, WIDE);
-    let hex = pick_hex(&snap);
-    ui.click("Signal Red").unwrap();
-    assert!(
-        sent(&snap, "snap.tool.style.set", None),
-        "Snap recolors the tool"
-    );
-    assert_eq!(pick_hex(&snap), hex, "Snap leaves the Pick color");
-    assert!(!ui.has("Add current color"), "\"+\" is Pick's");
+    let ui = harness(&snap, Scheme::Dark, WIDE);
+    assert!(!ui.has("Active palette"), "no tray in Snap");
+    assert!(!ui.has("Signal Red"));
 }
 
 #[test]

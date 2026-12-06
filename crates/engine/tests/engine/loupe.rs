@@ -28,9 +28,9 @@ fn clip(fx: &Fixture) -> Option<String> {
     }
 }
 
-/// The hex values of "Picked today", from `palette.get`.
-fn picked_today(s: &mut Session) -> Vec<String> {
-    match s.execute("palette.get", json!({ "name": "Picked today" })) {
+/// The hex values of "Recent colors", from `palette.get`.
+fn recent(s: &mut Session) -> Vec<String> {
+    match s.execute("palette.get", json!({ "name": "Recent colors" })) {
         Ok(v) => v["colors"]
             .as_array()
             .unwrap()
@@ -76,7 +76,7 @@ fn open_then_commit_sets_copies_and_records_in_the_config_file() {
     assert_eq!(hex(&s), "#00FF00");
     assert!(s.loupe().is_none(), "a plain commit closes the loupe");
     assert_eq!(clip(&fx).as_deref(), Some("#00FF00"));
-    assert_eq!(picked_today(&mut s), ["#00FF00"]);
+    assert_eq!(recent(&mut s), ["#00FF00"]);
     assert_eq!(
         s.take_window_requests(),
         [WindowRequest::OpenTool { tool: Tool::Pick }],
@@ -88,15 +88,15 @@ fn open_then_commit_sets_copies_and_records_in_the_config_file() {
     let items = file["palettes"]["items"].as_array().unwrap();
     let today = items
         .iter()
-        .find(|p| p["auto"] == "picked_today")
-        .expect("Picked today in anchan.json");
-    assert_eq!(today["name"], "Picked today");
+        .find(|p| p["auto"] == "recent")
+        .expect("Recent colors in anchan.json");
+    assert_eq!(today["name"], "Recent colors");
     assert_eq!(today["colors"].as_array().unwrap().len(), 1);
 
-    // One Pick undo step puts the color back; the pick stays in "Picked today".
+    // One Pick undo step puts the color back; the pick stays in "Recent colors".
     run(&mut s, "pick.undo", json!({}));
     assert_eq!(hex(&s), "#3584E4");
-    assert_eq!(picked_today(&mut s), ["#00FF00"]);
+    assert_eq!(recent(&mut s), ["#00FF00"]);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn multi_pick_adds_each_color_to_the_active_palette() {
     assert_eq!(v["open"], false);
     assert_eq!(v["picks"].as_array().unwrap().len(), 2);
     assert_eq!(palette_hexes(&mut s, "Brand"), ["#FF0000", "#0000FF"]);
-    assert_eq!(picked_today(&mut s), ["#FF0000", "#0000FF"]);
+    assert_eq!(recent(&mut s), ["#0000FF", "#FF0000"], "newest first");
     assert_eq!(hex(&s), "#0000FF");
     assert_eq!(clip(&fx).as_deref(), Some("#0000FF"));
     assert!(s.loupe().is_none());
@@ -214,7 +214,7 @@ fn cancel_restores_the_previous_color_and_records_nothing() {
     assert!(s.loupe().is_none());
     assert_eq!(hex(&s), "#3584E4");
     assert_eq!(fx.clipboard(), None);
-    assert!(picked_today(&mut s).is_empty());
+    assert!(recent(&mut s).is_empty());
     assert!(palette_hexes(&mut s, "Brand").is_empty());
     assert!(!s.undo().can_undo(History::Pick));
     assert_eq!(s.undo().undo_len(History::Palette), undo_before);
@@ -269,7 +269,7 @@ fn scripted_cancel_and_denial_surface_as_their_codes_and_change_nothing() {
 
         assert_eq!(hex(&s), "#3584E4", "{code}");
         assert_eq!(fx.clipboard(), None);
-        assert!(picked_today(&mut s).is_empty());
+        assert!(recent(&mut s).is_empty());
         assert!(!s.undo().can_undo(History::Pick));
     }
 }
@@ -296,7 +296,7 @@ fn sample_picks_under_the_pointer_like_a_commit() {
     assert_eq!(v["color"]["hex"], "#0000FF");
     assert_eq!(v["picks"].as_array().unwrap().len(), 1);
     assert_eq!(clip(&fx).as_deref(), Some("#0000FF"));
-    assert_eq!(picked_today(&mut s), ["#0000FF"]);
+    assert_eq!(recent(&mut s), ["#0000FF"]);
 }
 
 /// An eyedropper that returns colors in order, then `cancelled`.
@@ -345,7 +345,7 @@ fn sample_multi_picks_until_cancelled_into_the_active_palette() {
     let v = run(&mut s, "pick.sample", json!({ "multi": true }));
     assert_eq!(v["picks"].as_array().unwrap().len(), 2);
     assert_eq!(palette_hexes(&mut s, "Brand"), ["#FF0000", "#00FF00"]);
-    assert_eq!(picked_today(&mut s), ["#FF0000", "#00FF00"]);
+    assert_eq!(recent(&mut s), ["#00FF00", "#FF0000"], "newest first");
     assert_eq!(hex(&s), "#00FF00");
     // Nothing left to pick: cancelled before the first pick changes nothing.
     assert_eq!(
@@ -386,4 +386,33 @@ fn pick_undo_survives_palette_edits_to_multi_picked_colors() {
         ["#FF0000", "#0000FF"],
         "redo puts back only what undo took out"
     );
+}
+
+#[test]
+fn the_eyedropper_follows_the_magnifier_setting() {
+    // On (the default): the loupe over a frozen screenshot, and nothing picked yet.
+    let fx = Fixture::with_screen(screen());
+    fx.set_pointer(1, 0);
+    let mut s = session(&fx);
+    let v = run(&mut s, "pick.eyedropper", json!({}));
+    assert_eq!(v["magnifier"], json!(true));
+    assert_eq!(v["width"], json!(3));
+    assert!(s.loupe().is_some());
+    assert_eq!(recent(&mut s), Vec::<String>::new());
+
+    // Off: one pick through the desktop's picker, with no screenshot and no loupe.
+    let fx = Fixture::with_screen(screen());
+    fx.set_pointer(2, 0);
+    let mut s = session(&fx);
+    run(
+        &mut s,
+        "settings.set",
+        json!({ "key": "pick.magnifier", "value": false }),
+    );
+    let v = run(&mut s, "pick.eyedropper", json!({}));
+    assert_eq!(v["magnifier"], json!(false));
+    assert_eq!(v["color"]["hex"], json!("#0000FF"));
+    assert!(s.loupe().is_none());
+    assert_eq!(hex(&s), "#0000FF");
+    assert_eq!(recent(&mut s), vec!["#0000FF".to_string()]);
 }

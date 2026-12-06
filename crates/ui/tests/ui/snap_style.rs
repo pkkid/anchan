@@ -3,6 +3,7 @@
 
 use anchan_core::Color;
 use anchan_engine::{Session, Tool};
+use anchan_ui::snap::controls::{BASIC, COLORS_NAME};
 use anchan_ui::snap::layers::drop_index;
 use anchan_ui::snap::style::recolor;
 use anchan_ui::{Cx, Dispatcher};
@@ -11,7 +12,7 @@ use anchan_ui_kit::tokens::ADWAITA_BLUE;
 use anchan_ui_kit::widgets::Icon;
 use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2};
-use egui_kittest::kittest::NodeT;
+use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
 use crate::snap_support::{
@@ -427,4 +428,54 @@ fn a_release_that_moves_in_the_same_frame_commits_where_it_lands() {
     assert_eq!(arrow_width(&app), Some(40.0), "the release position wins");
     run(&app, "snap.undo", json!({}));
     assert_eq!(arrow_width(&app), Some(5.0), "still one undo step");
+}
+
+#[test]
+fn the_colors_dropdown_offers_the_palettes_and_remembers_the_choice() {
+    let (app, _png, mut ui, _) = arrow_selected("colors-dropdown");
+    run(
+        &app,
+        "palette.create",
+        json!({ "name": "Brand", "colors": [{ "color": "#9141AC", "name": "Grape" }] }),
+    );
+    ui.run().unwrap();
+    assert!(ui.has("Red"), "the basic colors first");
+    assert!(!ui.has("Grape"));
+    assert_eq!(
+        ui.harness().query_all_by_label(COLORS_NAME).count(),
+        1,
+        "one dropdown, above the first color row"
+    );
+
+    ui.click(COLORS_NAME).unwrap();
+    ui.click("Brand").unwrap();
+    assert_eq!(setting(&app, "snap.colors"), json!("Brand"));
+    ui.run().unwrap();
+    assert!(!ui.has("Red"));
+    ui.click("Grape").unwrap();
+    assert_eq!(
+        annotations(&app)[0]["shape"]["style"]["line"]["color"],
+        serde_json::to_value(Color::from_rgba8(0x91, 0x41, 0xAC, 255)).unwrap(),
+        "a palette color recolors the selection"
+    );
+
+    ui.click(COLORS_NAME).unwrap();
+    ui.click(BASIC).unwrap();
+    assert_eq!(setting(&app, "snap.colors"), json!(""));
+    ui.run().unwrap();
+    assert!(ui.has("Red"));
+
+    // A palette that is gone shows the basic colors again.
+    run(
+        &app,
+        "settings.set",
+        json!({ "key": "snap.colors", "value": "Brand" }),
+    );
+    run(
+        &app,
+        "palette.delete",
+        json!({ "name": "Brand", "confirm": true }),
+    );
+    ui.run().unwrap();
+    assert!(ui.has("Red"));
 }

@@ -53,6 +53,13 @@ use crate::{grab, keys, loupe, select};
 /// The main window's starting size in points.
 pub const MAIN_SIZE: [f32; 2] = [1280.0, 800.0];
 
+/// The full main window's largest size in points: in effect none. It is set, and not left
+/// out, because winit on Wayland forgets the max size when a window stops being resizable
+/// and puts back the fixed size when it is resizable again. Coming from a mini window shorter
+/// than the full minimum, that max is below the min, and the compositor kills the connection
+/// ("Invalid min/max size"). Setting it before `Resizable` (egui sends it first) avoids that.
+pub const MAIN_MAX_SIZE: [f32; 2] = [16384.0, 16384.0];
+
 /// The desktop app id (Wayland) of every Anchan window.
 pub const APP_ID: &str = "io.github.pkkid.Anchan";
 
@@ -351,8 +358,8 @@ impl AnchanApp {
         }
     }
 
-    /// Reads `app.appearance` and applies its tokens when they changed.
-    fn refresh_tokens(&mut self, ctx: &egui::Context) {
+    /// Reads `app.appearance` and applies its tokens when they changed. Returns whether they did.
+    fn refresh_tokens(&mut self, ctx: &egui::Context) -> bool {
         let look = self
             .dispatch
             .query(&mut self.session, "app.appearance", json!({}))
@@ -368,11 +375,13 @@ impl AnchanApp {
             .and_then(hex_color)
             .unwrap_or(ADWAITA_BLUE);
         let tokens = Tokens::adwaita(scheme, accent);
-        if self.applied != Some(tokens) {
+        let changed = self.applied != Some(tokens);
+        if changed {
             apply(ctx, &tokens);
             self.applied = Some(tokens);
         }
         self.tokens = tokens;
+        changed
     }
 
     /// One frame of every window. The eframe [`ui`](eframe::App::ui) calls this with the root
@@ -381,7 +390,11 @@ impl AnchanApp {
     pub fn frame(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.embedded = ctx.embed_viewports();
-        self.refresh_tokens(&ctx);
+        if self.refresh_tokens(&ctx) {
+            // The root `Ui` was made before the new style: without it, Anchan's named text
+            // styles (`label_style`) are missing this frame and resolving one panics.
+            ui.set_style(ctx.global_style());
+        }
         if self.dispatch.pump(&mut self.session) {
             ctx.request_repaint();
         }
@@ -557,12 +570,14 @@ impl AnchanApp {
                     .with_title(if tool == Tool::Snap { "Snap" } else { "Pick" })
                     .with_inner_size(mode::mini_size(tool))
                     .with_min_inner_size(mode::mini_size(tool))
+                    .with_max_inner_size(mode::mini_size(tool))
                     .with_resizable(false)
                     .with_transparent(true),
                 None => ViewportBuilder::default()
                     .with_title("Anchan")
                     .with_inner_size(self.full_size.unwrap_or(Vec2::from(MAIN_SIZE)))
                     .with_min_inner_size([360.0, 400.0])
+                    .with_max_inner_size(MAIN_MAX_SIZE)
                     .with_resizable(true)
                     .with_transparent(true),
             },
