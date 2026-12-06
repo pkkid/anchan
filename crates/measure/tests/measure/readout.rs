@@ -1,11 +1,11 @@
 //! The cursor readout.
 
 use crate::support::{close, ruler};
+use anchan_core::testing::proptest_cases;
+use anchan_core::{PixelRect, ScaleFactor, ValueError};
+use anchan_measure::readout::GAP;
+use anchan_measure::{Orientation, Ruler, Side, readout};
 use proptest::prelude::*;
-use shade_core::testing::proptest_cases;
-use shade_core::{PixelRect, ScaleFactor, ValueError};
-use shade_measure::readout::GAP;
-use shade_measure::{Orientation, Ruler, Side, readout};
 
 #[test]
 fn value_is_the_pointer_rounded_down() {
@@ -83,7 +83,7 @@ fn vertical_readout_runs_down() {
 #[test]
 fn the_line_matches_the_tick_at_1_5x() {
     let r = ruler(Orientation::Horizontal, 1000.0, 1.5);
-    let ticks = shade_measure::layout(&r, 11.0).unwrap();
+    let ticks = anchan_measure::layout(&r, 11.0).unwrap();
     let out = readout(&r, 250.3, 0.0, 11.0).unwrap();
     let tick = ticks.ticks.iter().find(|t| t.value == 250).unwrap().rect;
     assert_eq!(out.line.x, tick.x);

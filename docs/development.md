@@ -1,6 +1,6 @@
 # Development
 
-How to build, run and test Shade, and how work moves through the project board.
+How to build, run and test Anchan, and how work moves through the project board.
 
 ## Prerequisites
 
@@ -8,7 +8,7 @@ How to build, run and test Shade, and how work moves through the project board.
   the pin is picked up automatically. Without rustup (for example Fedora's packaged `rust` and
   `cargo`), install a toolchain of at least that version, plus `rustfmt` and `clippy`.
 - Linux: GNOME on Wayland is the primary target. No C or C++ toolchain or system UI libraries
-  are needed, because Shade is pure Rust.
+  are needed, because Anchan is pure Rust.
 - `gh`, the GitHub CLI, for issues and pull requests.
 - `cargo-nextest`, so the gate runs test binaries in parallel. It is a pure Rust dev tool
   installed on the machine, not a dependency:
@@ -23,8 +23,8 @@ How to build, run and test Shade, and how work moves through the project board.
 ## Workspace
 
 The layout and layers are described in [architecture.md](architecture.md) §1. Each folder
-under `crates/` is a library whose package is named `shade-<folder>` (so `crates/core` is
-`shade-core`, which avoids a clash with Rust's own `core`). `apps/shade` is the one binary.
+under `crates/` is a library whose package is named `anchan-<folder>` (so `crates/core` is
+`anchan-core`, which avoids a clash with Rust's own `core`). `apps/anchan` is the one binary.
 
 Shared settings live at the workspace root:
 
@@ -40,82 +40,82 @@ Shared settings live at the workspace root:
 
 ```sh
 cargo build --workspace
-cargo run -p shade -- --version
+cargo run -p anchan -- --version
 ```
 
 The dev profile builds third-party crates at `opt-level = 2` (`[profile.dev.package."*"]` in
 the root `Cargo.toml`): unoptimized `png`, `tiny-skia` and `egui` made a `cargo run` Snap
 drag take a large part of a second per frame. Our own crates stay at the dev default, quick
-to rebuild and step through, except `shade-ui-kit`: its snapshot rasterizer
+to rebuild and step through, except `anchan-ui-kit`: its snapshot rasterizer
 (`testing::raster`) fills every pixel of every UI snapshot, and at `opt-level = 2` the UI
 tests run about four times faster. A ui-kit edit rebuilds in about the same time either way
-(about 5 s for ui-kit and ui tests). `shade-render` is also at `opt-level = 2`: it draws every
+(about 5 s for ui-kit and ui tests). `anchan-render` is also at `opt-level = 2`: it draws every
 Snap preview frame, and unoptimized a drag on a 2560x1440 capture spent about 45 ms of each
-frame in it (5 ms optimized). `shade-core` is too: its image code (PNG decode, crops) runs on
+frame in it (5 ms optimized). `anchan-core` is too: its image code (PNG decode, crops) runs on
 every eyedropper pick and capture, and a 3440x3360 desktop took about 0.45 s unoptimized
 (0.04 s optimized). The first dev build after a clean takes a little longer.
 
 To time a Snap drag frame (an edit plus the stage's preview) on a 2560x1440 capture:
 
 ```sh
-cargo test -p shade-engine --release --test engine snap_preview -- --nocapture
+cargo test -p anchan-engine --release --test engine snap_preview -- --nocapture
 ```
 
 and the same drag through the real UI path, headless (canvas, commands, the stage's render and
 texture upload, overlay) in a 1920x1080 window, drawing a rectangle and then moving it:
 
 ```sh
-cargo test -p shade-ui --release --test ui snap_perf -- --nocapture
+cargo test -p anchan-ui --release --test ui snap_perf -- --nocapture
 ```
 
 A release run of either also checks it is under 16 ms.
 
 A crash prints the usual panic report on stderr and appends it, with a backtrace, to
-`crash.log` in the data dir (`~/.local/share/shade/crash.log` on Linux), so a crash in a launch
+`crash.log` in the data dir (`~/.local/share/anchan/crash.log` on Linux), so a crash in a launch
 from the desktop leaves something to read.
 
 ## Test
 
 ```sh
 cargo nextest run --workspace   # everything, binaries in parallel (or cargo test --workspace)
-cargo test -p shade-color       # one crate on its own
+cargo test -p anchan-color       # one crate on its own
 ```
 
 Each crate's README names its own test command. Tests go in the lowest crate that fits.
 
-Tests never touch the real user dirs. Take scratch dirs from `shade_fs::testing::TempDir`, and
-point the app at them with `shade_fs::AppDirs::new` or, for a spawned binary, the
-`SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` environment variables.
+Tests never touch the real user dirs. Take scratch dirs from `anchan_fs::testing::TempDir`, and
+point the app at them with `anchan_fs::AppDirs::new` or, for a spawned binary, the
+`ANCHAN_DATA_DIR` and `ANCHAN_CONFIG_DIR` environment variables.
 
-### A headless primary: `shade serve`
+### A headless primary: `anchan serve`
 
-`shade serve [--screen <png>]` is a running Shade with no window, for tests of the launch and
+`anchan serve [--screen <png>]` is a running Anchan with no window, for tests of the launch and
 forwarding path. It becomes primary through single instance, prints one ready line
 (`{"ok": true, "result": {"serving": true, "pid": N}}`), then runs every request later
-processes forward to it until one runs `app.quit`. A Shade already running makes it fail with
-exit code 2 (`a Shade is already running`); a dead one is replaced. `--screen` gives it a
+processes forward to it until one runs `app.quit`. An Anchan already running makes it fail with
+exit code 2 (`an Anchan is already running`); a dead one is replaced. `--screen` gives it a
 Fixture screen and clipboard; without it, it uses the desktop platform.
 
-`SHADE_INSTANCE` picks the single-instance transport: `dbus` (the default on Linux, the
-session bus name `io.github.pkkid.Shade`) or `control` (the loopback control channel, token
-file in the data dir). Tests set `SHADE_INSTANCE=control`, so they never take the real bus
-name, and drive the primary with `shade_control::Client` or with a second `shade pick`:
+`ANCHAN_INSTANCE` picks the single-instance transport: `dbus` (the default on Linux, the
+session bus name `io.github.pkkid.Anchan`) or `control` (the loopback control channel, token
+file in the data dir). Tests set `ANCHAN_INSTANCE=control`, so they never take the real bus
+name, and drive the primary with `anchan_control::Client` or with a second `anchan pick`:
 
 ```sh
-export SHADE_DATA_DIR=$(mktemp -d) SHADE_CONFIG_DIR=$(mktemp -d) SHADE_INSTANCE=control
-shade serve --screen fixture.png &            # prints the ready line
-shade pick                                    # forwards pick.loupe.open, prints its envelope
-shade run app.about                           # a separate session; this does not forward
+export ANCHAN_DATA_DIR=$(mktemp -d) ANCHAN_CONFIG_DIR=$(mktemp -d) ANCHAN_INSTANCE=control
+anchan serve --screen fixture.png &            # prints the ready line
+anchan pick                                    # forwards pick.loupe.open, prints its envelope
+anchan run app.about                           # a separate session; this does not forward
 ```
 
-A test that runs `shade pick` or `shade serve` must also cut the child off from the desktop:
+A test that runs `anchan pick` or `anchan serve` must also cut the child off from the desktop:
 point `DBUS_SESSION_BUS_ADDRESS` at a socket that does not exist, unset `DISPLAY` and set
-`WAYLAND_DISPLAY` to a name nobody serves (`Home::command` in `apps/shade/tests/shade/support.rs`
-does all of this). A bare `shade pick` on the developer's session opens the real loupe.
+`WAYLAND_DISPLAY` to a name nobody serves (`Home::command` in `apps/anchan/tests/anchan/support.rs`
+does all of this). A bare `anchan pick` on the developer's session opens the real loupe.
 
 ### UI tests and snapshots
 
-UI is tested headless through `shade_ui_kit::testing`; no test opens a window or needs a GPU.
+UI is tested headless through `anchan_ui_kit::testing`; no test opens a window or needs a GPU.
 
 - `TestUi::new(tokens, size, |ui| ...)` runs frames of any UI closure through `egui_kittest`
   with the tokens and bundled fonts applied. `get`, `has`, `click`, `type_text` and
@@ -126,14 +126,14 @@ UI is tested headless through `shade_ui_kit::testing`; no test opens a window or
 - `assert_snapshot!("name", &image)` compares it with
   `tests/<crate folder>/snapshots/name.png` in the calling crate. A pixel counts as changed when
   a channel moves by more than 3, and up to 0.1% of pixels may change. On a mismatch the
-  actual image is saved to `<temp dir>/shade-snapshots/name.png` and the failure names it. A
+  actual image is saved to `<temp dir>/anchan-snapshots/name.png` and the failure names it. A
   missing baseline fails.
 
-To add or accept a baseline, run the test with `SHADE_UPDATE_SNAPSHOTS=1`, look at the new
+To add or accept a baseline, run the test with `ANCHAN_UPDATE_SNAPSHOTS=1`, look at the new
 PNG, and commit it. The PNG then shows up in the PR as a diff to review:
 
 ```sh
-SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit swatch_sheet
+ANCHAN_UPDATE_SNAPSHOTS=1 cargo test -p anchan-ui-kit swatch_sheet
 ```
 
 Widgets and tests take every color from `Tokens`; none writes one of its own.
@@ -157,7 +157,7 @@ grade 0 and optical size 20. The subset holds only the glyphs named in
 3. Add a variant named by meaning to `Icon` in `crates/ui-kit/src/widgets/button.rs`, with its
    code point in `Icon::symbol` and in `Icon::ALL`.
 4. Accept the `icons-dark` and `icons-light` baselines
-   (`SHADE_UPDATE_SNAPSHOTS=1 cargo test -p shade-ui-kit icons_match`). The test
+   (`ANCHAN_UPDATE_SNAPSHOTS=1 cargo test -p anchan-ui-kit icons_match`). The test
    `every_font_icon_is_in_the_subset` fails if `icons.txt` and the enum disagree, or if the
    font grows past 100 KB.
 
@@ -170,15 +170,15 @@ render with `crates/render/tests/render/fingerprints/name.png`:
 - a pixel counts as changed when a channel moves by more than 4, and up to 0.2% of pixels may
   change (glyph antialiasing can move a step between platforms); sizes must match exactly;
 - on a mismatch the actual image and a diff (changed pixels in red over a faded copy) are
-  saved to `<temp dir>/shade-fingerprints/name.png` and `name.diff.png`, and the failure names
+  saved to `<temp dir>/anchan-fingerprints/name.png` and `name.diff.png`, and the failure names
   them. A missing baseline fails.
 
-Fingerprints run in the Windows and macOS check too, since `shade-render` is a core crate. To
-add or accept one, run with `SHADE_UPDATE_FINGERPRINTS=1`, look at the PNG and commit it, so
+Fingerprints run in the Windows and macOS check too, since `anchan-render` is a core crate. To
+add or accept one, run with `ANCHAN_UPDATE_FINGERPRINTS=1`, look at the PNG and commit it, so
 the change is reviewed as an image diff in the PR:
 
 ```sh
-SHADE_UPDATE_FINGERPRINTS=1 cargo test -p shade-render
+ANCHAN_UPDATE_FINGERPRINTS=1 cargo test -p anchan-render
 ```
 
 ### Headless runs
@@ -188,7 +188,7 @@ real window: the `ui-kit` harness above covers it. When the real app, a real Way
 a real screenshot is needed, run it in a private GNOME session with `scripts/headless-run.sh`:
 
 ```sh
-scripts/headless-run.sh --size 1280x800 --wait 3 --shot /tmp/shade-shot.png -- cargo run -p shade
+scripts/headless-run.sh --size 1280x800 --wait 3 --shot /tmp/anchan-shot.png -- cargo run -p anchan
 ```
 
 It needs `dbus-run-session`, `mutter`, `pipewire`, `wireplumber`, `gst-launch-1.0` (with the
@@ -200,7 +200,7 @@ temporary `XDG_RUNTIME_DIR` it:
    the XDG config, data, state and cache dirs at the same temporary folder (GSettings use the
    memory backend, and GVfs is off);
 2. starts a private `pipewire` and `wireplumber`, then
-   `mutter --headless --wayland --no-x11 --virtual-monitor WxH --wayland-display shade-headless-<pid>`;
+   `mutter --headless --wayland --no-x11 --virtual-monitor WxH --wayland-display anchan-headless-<pid>`;
 3. runs the command in its own process group with `WAYLAND_DISPLAY` set to that compositor;
 4. after `--wait` seconds, with `--shot`, records the virtual monitor through mutter's
    `org.gnome.Mutter.ScreenCast` D-Bus API and saves one frame as a PNG with `gst-launch-1.0`;
@@ -210,14 +210,14 @@ temporary `XDG_RUNTIME_DIR` it:
 
 `--monitor WxH` adds another virtual monitor beside the first (repeat it for more); `--shot`
 records the first. The portal has no screenshot there, so to run the UI over a fixture screen
-instead, set `SHADE_UI_SCREEN` to a PNG, and `SHADE_UI_MONITORS` to its layout when it shows
+instead, set `ANCHAN_UI_SCREEN` to a PNG, and `ANCHAN_UI_MONITORS` to its layout when it shows
 several monitors (`name,x,y,width,height` per monitor, separated by `;`, at scale 1). Mutter
 names its virtual monitors `Meta-0`, `Meta-1` and so on:
 
 ```sh
-SHADE_UI_SCREEN=desk.png SHADE_UI_MONITORS="Meta-0,0,0,1280,800;Meta-1,1280,0,600,900" \
+ANCHAN_UI_SCREEN=desk.png ANCHAN_UI_MONITORS="Meta-0,0,0,1280,800;Meta-1,1280,0,600,900" \
   scripts/headless-run.sh --size 1280x800 --monitor 600x900 --wait 6 --shot /tmp/loupe.png \
-  -- bash -c 'target/debug/shade pick --mini & sleep 3; target/debug/shade pick; wait'
+  -- bash -c 'target/debug/anchan pick --mini & sleep 3; target/debug/anchan pick; wait'
 ```
 
 The exit status is the command's own when it exits before `--wait` is up, so a failed build
@@ -235,15 +235,15 @@ shell under `dbus-run-session`, and give the Wayland display a name of your own 
 `wayland-0`) so it cannot collide with the desktop or with another agent's run.
 
 `scripts/headless-windows.sh` builds on it to check which windows the app maps (see
-architecture.md). It runs a list of steps in one headless session: `shade` invocations (the
+architecture.md). It runs a list of steps in one headless session: `anchan` invocations (the
 first one logged with `WAYLAND_DEBUG=client`), `@sleep`, `@key`, `@close`, `@backdrop` and
 `@expect A,B` (exactly the windows titled A and B have a buffer). Then it prints every
 toplevel with its titles and when it was mapped and destroyed, and exits 1 when an `@expect`
 failed. Build the app first; the script header lists the steps and options:
 
 ```sh
-cargo build -p shade
-scripts/headless-windows.sh --shot /tmp/shade-windows.png -- "pick --mini" "@sleep 2" "@expect Pick"
+cargo build -p anchan
+scripts/headless-windows.sh --shot /tmp/anchan-windows.png -- "pick --mini" "@sleep 2" "@expect Pick"
 ```
 
 ### The local gate
@@ -264,7 +264,7 @@ The steps run in this order:
 |---|---|
 | `fmt` | `cargo fmt --all -- --check` |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
-| `test` | `SHADE_FULL_TESTS=1 cargo nextest run --workspace --no-fail-fast --status-level fail --final-status-level slow --run-ignored all` (see below for `--quick`, `--deep` and the fallback) |
+| `test` | `ANCHAN_FULL_TESTS=1 cargo nextest run --workspace --no-fail-fast --status-level fail --final-status-level slow --run-ignored all` (see below for `--quick`, `--deep` and the fallback) |
 | `layers` | crates only depend on lower layers, and the toolkit and OS desktop rules (below) |
 | `deps` | licences and the pure Rust rule, against `xtask/deps-allow.toml` (see below) |
 | `test-layout` | tests are shaped as architecture.md §10 asks (see below) |
@@ -272,14 +272,14 @@ The steps run in this order:
 The `test` step runs every test binary at once with `cargo nextest run`, each test in its
 own process. When `cargo nextest` is not installed it prints a hint and runs
 `cargo test --workspace --lib --bins --tests --no-fail-fast -- --include-ignored` instead
-(`SHADE_NO_NEXTEST=1` forces this fallback). The workspace has no doc-tests, and neither form
+(`ANCHAN_NO_NEXTEST=1` forces this fallback). The workspace has no doc-tests, and neither form
 runs them; write examples as tests. The modes:
 
 | Mode | Heavy tests | Variables | Cases per property test |
 |---|---|---|---|
 | `--quick` | skipped | none | 16 (unless the caller sets a variable) |
-| default | run (`--run-ignored all`) | `SHADE_FULL_TESTS=1` | 256 |
-| `--deep` | run | `SHADE_FULL_TESTS=1 SHADE_DEEP_TESTS=1` | 1024 |
+| default | run (`--run-ignored all`) | `ANCHAN_FULL_TESTS=1` | 256 |
+| `--deep` | run | `ANCHAN_FULL_TESTS=1 ANCHAN_DEEP_TESTS=1` | 1024 |
 
 Run the deep gate before a release, after a change to a fuzzed area (the engine contract
 tests, the parsers, canvas geometry), or when a property test failed once and you want more
@@ -326,7 +326,7 @@ declares (normal, dev and build) against the table in `xtask/src/layers.rs`:
 - `xtask` is tooling: it depends on no workspace crate and nothing depends on it.
 
 A workspace holding none of the table's crates (such as the gate's scratch test workspaces)
-is not a Shade workspace and the step skips it.
+is not an Anchan workspace and the step skips it.
 
 `test-layout` reads the source (no build) and fails on:
 
@@ -335,12 +335,12 @@ is not a Shade workspace and the step skips it.
   with `#[path = "<crate>/<area>.rs"] mod <area>;`;
 - a `.rs` file or folder named after a milestone (`parse_m1.rs`, `m2/`, `milestone_*`);
 - a `proptest!` block without its own `#![proptest_config(..)]` setting a case count, or a
-  `with_cases(..)` / `cases: ..` that is neither `shade_core::testing::proptest_cases()`
+  `with_cases(..)` / `cases: ..` that is neither `anchan_core::testing::proptest_cases()`
   (maybe divided by a positive literal) nor a literal of at most 32.
 
-`proptest_cases()` gives 16 cases, 256 when `SHADE_FULL_TESTS=1`, or 1024 when
-`SHADE_DEEP_TESTS=1`. The full gate sets `SHADE_FULL_TESTS=1` for its test step, so every
-push runs 256; `cargo xtask ci --deep` adds `SHADE_DEEP_TESTS=1`; `--quick` and a plain
+`proptest_cases()` gives 16 cases, 256 when `ANCHAN_FULL_TESTS=1`, or 1024 when
+`ANCHAN_DEEP_TESTS=1`. The full gate sets `ANCHAN_FULL_TESTS=1` for its test step, so every
+push runs 256; `cargo xtask ci --deep` adds `ANCHAN_DEEP_TESTS=1`; `--quick` and a plain
 `cargo test` leave both unset and stay fast. A test that runs one property per registered
 command divides the count (the engine contract tests use `proptest_cases() / 8` per command,
 and one case for a command with no params), since a whole-registry property test already
@@ -394,21 +394,21 @@ checks or heavy tests there.
   cancels the older run on the same PR or branch.
 - Skips changes that only touch `docs/`, `mockups/`, `notes/`, Markdown files or licenses.
 - Steps: toolchain from `rust-toolchain.toml`, cache, `cargo test` for the headless core
-  crates, then `cargo check` (no build) of `shade`, `shade-ui` and `shade-ui-kit`, which
+  crates, then `cargo check` (no build) of `anchan`, `anchan-ui` and `anchan-ui-kit`, which
   catches compile breaks in the app and UI without paying for egui and wgpu codegen.
 - The cache is shared per OS and saved only by runs on `main`, so every PR starts from main's
   warm build. Debug info is off (`CARGO_PROFILE_*_DEBUG=0`) to keep builds and caches small.
-- The headless core crates are every crate except `shade-ui`, `shade-ui-kit`, the `shade` app
+- The headless core crates are every crate except `anchan-ui`, `anchan-ui-kit`, the `anchan` app
   (type-checked only; its CLI tests run locally) and the `platform-*` backends for other OSes.
   The list is `CORE_CRATES` at the top of the workflow, and the job adds its own backend
-  (`shade-platform-windows` or `shade-platform-macos`). When you add a headless crate, add it
+  (`anchan-platform-windows` or `anchan-platform-macos`). When you add a headless crate, add it
   to `CORE_CRATES`.
 - Target: a PR's check finishes in 2 to 3 minutes. If it gets slower, fix the cause (cache
   misses, a new heavy dependency in a core crate) rather than adding runners.
 
 ## Tasks and the project board
 
-Work is tracked as GitHub issues in `pkkid/shade` on the project board
+Work is tracked as GitHub issues in `pkkid/anchan` on the project board
 <https://github.com/users/pkkid/projects/6>, with one GitHub milestone per plan milestone in
 [plan.md](plan.md). Each milestone has a parent issue (for example "M0: Decide and scaffold")
 and its stories are sub-issues of it.

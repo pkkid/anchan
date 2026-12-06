@@ -1,18 +1,18 @@
 //! Which window the root viewport hosts (issue #182). On Wayland a window cannot be hidden, so
-//! the root is always a real Shade window: the one the process starts with, the main window
+//! the root is always a real Anchan window: the one the process starts with, the main window
 //! whenever it is open, and another open window when the one it hosts closes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anchan_core::RgbaImage;
+use anchan_engine::{Fixture, Mode, Platform, Session, Tool};
+use anchan_ui::app::next_root;
+use anchan_ui::snap::mini as snap_mini;
+use anchan_ui::{AnchanApp, Run, Window, mini, mode};
+use anchan_ui_kit::Scheme;
 use egui::Vec2;
 use serde_json::json;
-use shade_core::RgbaImage;
-use shade_engine::{Fixture, Mode, Platform, Session, Tool};
-use shade_ui::app::next_root;
-use shade_ui::snap::mini as snap_mini;
-use shade_ui::{Run, ShadeApp, Window, mini, mode};
-use shade_ui_kit::Scheme;
 
 use crate::support::{App, WIDE, app, harness, sent};
 
@@ -71,8 +71,8 @@ fn next_root_prefers_the_window_on_top_then_keeps_the_current_one() {
 #[test]
 fn the_root_hosts_the_window_the_process_starts_with() {
     for (tool, mini, window, title) in [
-        (Tool::Pick, false, Window::Main, "Shade"),
-        (Tool::Snap, false, Window::Main, "Shade"),
+        (Tool::Pick, false, Window::Main, "Anchan"),
+        (Tool::Snap, false, Window::Main, "Anchan"),
         (Tool::Pick, true, Window::Main, "Pick"),
         (Tool::Snap, true, Window::Main, "Snap"),
         (Tool::Ruler, false, Window::Ruler, "Ruler"),
@@ -83,7 +83,7 @@ fn the_root_hosts_the_window_the_process_starts_with() {
                 .execute("app.mode", json!({ "tool": tool, "mode": "mini" }))
                 .unwrap();
         }
-        let mut app = ShadeApp::new(session, tool).unwrap();
+        let mut app = AnchanApp::new(session, tool).unwrap();
         assert_eq!(app.root_window(), window, "{tool:?}");
         let options = app.native_options();
         assert_eq!(options.viewport.title.as_deref(), Some(title), "{tool:?}");
@@ -100,8 +100,8 @@ fn a_mode_swap_reshapes_the_main_window_in_place() {
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     let full = (
         Window::Main,
-        Some("Shade".into()),
-        Some(shade_ui::app::MAIN_SIZE.into()),
+        Some("Anchan".into()),
+        Some(anchan_ui::app::MAIN_SIZE.into()),
         Some(false),
     );
     assert_eq!(root(&app), full);
@@ -203,7 +203,7 @@ fn the_loupe_alone_is_a_full_screen_root() {
     let session = Session::new()
         .unwrap()
         .with_platform(Platform::fixture(&fx));
-    let app: App = Rc::new(RefCell::new(ShadeApp::new(session, Tool::Pick).unwrap()));
+    let app: App = Rc::new(RefCell::new(AnchanApp::new(session, Tool::Pick).unwrap()));
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     let started = app.borrow_mut().run("pick.loupe.open", json!({}));
     assert!(matches!(started, Run::Started(_)), "{started:?}");

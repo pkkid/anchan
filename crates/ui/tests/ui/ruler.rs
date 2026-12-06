@@ -3,12 +3,12 @@
 //! a double-click run their commands. Viewport commands are read from the harness output of
 //! each frame, so nothing reaches a real compositor.
 
+use anchan_engine::{Session, Tool};
+use anchan_ui::ruler::{self, BODY_LABEL, END_LABEL, START_LABEL, menu, settings};
+use anchan_ui::{Run, Window};
+use anchan_ui_kit::Scheme;
 use egui::{Event, Key, Modifiers, PointerButton, ResizeDirection, Vec2, ViewportCommand};
 use serde_json::json;
-use shade_engine::{Session, Tool};
-use shade_ui::ruler::{self, BODY_LABEL, END_LABEL, START_LABEL, menu, settings};
-use shade_ui::{Run, Window};
-use shade_ui_kit::Scheme;
 
 use crate::support::{
     WIDE, app, button, center, drag_by, frames, harness, ruler_app, sent, toast_title,
@@ -32,7 +32,7 @@ fn ruler_show_opens_an_undecorated_transparent_viewport_sized_from_settings() {
         "the ruler is drawn"
     );
 
-    let builder = ruler::viewport(app.borrow().session(), shade_ui::app::APP_ID);
+    let builder = ruler::viewport(app.borrow().session(), anchan_ui::app::APP_ID);
     assert_eq!(builder.decorations, Some(false), "no decorations");
     assert_eq!(builder.transparent, Some(true), "a transparent surface");
     assert_eq!(
@@ -45,7 +45,7 @@ fn ruler_show_opens_an_undecorated_transparent_viewport_sized_from_settings() {
 
     let rotate = app.borrow_mut().run("ruler.rotate", json!({}));
     assert!(matches!(rotate, Run::Done(_)), "{rotate:?}");
-    let builder = ruler::viewport(app.borrow().session(), shade_ui::app::APP_ID);
+    let builder = ruler::viewport(app.borrow().session(), anchan_ui::app::APP_ID);
     assert_eq!(
         builder.inner_size,
         Some(Vec2::new(40.0, 720.0)),

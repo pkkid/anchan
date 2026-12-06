@@ -1,4 +1,4 @@
-//! Integration tests for shade-fs, one module per area.
+//! Integration tests for anchan-fs, one module per area.
 
 #[path = "fs/atomic.rs"]
 mod atomic;

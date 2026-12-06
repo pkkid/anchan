@@ -9,8 +9,8 @@
 
 use std::collections::HashSet;
 
-use shade_core::geometry::PixelRect;
-use shade_core::{AnnotationId, Error};
+use anchan_core::geometry::PixelRect;
+use anchan_core::{AnnotationId, Error};
 
 use crate::annotation::Annotation;
 use crate::document::{CropTarget, Document, MAX_ANNOTATIONS, Rotation};

@@ -17,13 +17,13 @@
 //! [`MAX_PIXELS`] pixels is refused with `bad_params`.
 //!
 //! A [`Scene`] is the renderer's view of a Snap document. `render` and `doc` share layer L1,
-//! so the renderer has its own types and a higher crate maps `shade_doc::Document` onto them.
+//! so the renderer has its own types and a higher crate maps `anchan_doc::Document` onto them.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use shade_core::geometry::PixelRect;
-use shade_core::image::MAX_PIXELS;
-use shade_core::{Error, RgbaImage};
+use anchan_core::geometry::PixelRect;
+use anchan_core::image::MAX_PIXELS;
+use anchan_core::{Error, RgbaImage};
 use tiny_skia::{IntSize, Pixmap, PixmapMut, PixmapRef, Transform};
 
 use crate::annot_text::Text;

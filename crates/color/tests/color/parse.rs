@@ -1,10 +1,10 @@
 //! The lenient parser: what it accepts, what it rejects, and that it never panics.
 
+use anchan_color::parse::MAX_INPUT;
+use anchan_color::{Format, Oklch, ParseError, map_oklch, parse};
+use anchan_core::testing::proptest_cases;
+use anchan_core::{Color, Error, ErrorCode};
 use proptest::prelude::*;
-use shade_color::parse::MAX_INPUT;
-use shade_color::{Format, Oklch, ParseError, map_oklch, parse};
-use shade_core::testing::proptest_cases;
-use shade_core::{Color, Error, ErrorCode};
 
 /// Text that must parse, the 8-bit color it holds, and the format it is read as.
 const ACCEPTS: &[(&str, [u8; 4], Format)] = &[

@@ -4,23 +4,23 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, RichText, Vec2};
-use shade_color::{Model, ModelColor};
-use shade_core::Color;
-use shade_ui_kit::testing::{TestError, TestUi};
-use shade_ui_kit::tokens::label_style;
-use shade_ui_kit::widgets::Icon;
-use shade_ui_kit::widgets::pill::{Hint, HintBar, OsdButton, OsdPill, ValuePill};
-use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
-use shade_ui_kit::widgets::swatch::{
+use anchan_color::{Model, ModelColor};
+use anchan_core::Color;
+use anchan_ui_kit::testing::{TestError, TestUi};
+use anchan_ui_kit::tokens::label_style;
+use anchan_ui_kit::widgets::Icon;
+use anchan_ui_kit::widgets::pill::{Hint, HintBar, OsdButton, OsdPill, ValuePill};
+use anchan_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
+use anchan_ui_kit::widgets::swatch::{
     Swatch, SwatchDrop, SwatchGrid, SwatchItem, SwatchShape, SwatchStrip,
 };
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, RichText, Vec2};
 
 use crate::support::{SCHEMES, drag, focus, key, press, tokens};
 
 // The colors below are user content shown by the widgets, not UI colors.
-fn shade_blue() -> Color {
+fn anchan_blue() -> Color {
     Color::from_rgba8(0x35, 0x84, 0xe4, 0xff)
 }
 
@@ -82,7 +82,7 @@ const HINTS: [Hint<'static>; 3] = [
     },
 ];
 
-/// Sliders for every model (Shade Blue at 80% alpha), then swatches and pills.
+/// Sliders for every model (Anchan Blue at 80% alpha), then swatches and pills.
 fn color_sheet(tokens: Tokens) -> impl FnMut(&mut egui::Ui) {
     let base = Color::from_rgba8(0x35, 0x84, 0xe4, 0xcc);
     let colors = palette();
@@ -109,11 +109,11 @@ fn color_sheet(tokens: Tokens) -> impl FnMut(&mut egui::Ui) {
             }
         });
         ui.horizontal(|ui| {
-            let _ = Swatch::new(t, shade_blue())
-                .name(Some("Shade Blue"))
+            let _ = Swatch::new(t, anchan_blue())
+                .name(Some("Anchan Blue"))
                 .show(ui);
-            let _ = Swatch::new(t, shade_blue()).selected(true).show(ui);
-            let _ = Swatch::new(t, shade_blue())
+            let _ = Swatch::new(t, anchan_blue()).selected(true).show(ui);
+            let _ = Swatch::new(t, anchan_blue())
                 .shape(SwatchShape::Round)
                 .show(ui);
             let _ = Swatch::new(t, colors[8]).size(40.0).show(ui);
@@ -128,7 +128,7 @@ fn color_sheet(tokens: Tokens) -> impl FnMut(&mut egui::Ui) {
             .size(24.0)
             .show(ui);
         let _ = ValuePill::new(t, "#3584E4")
-            .color(Some(shade_blue()))
+            .color(Some(anchan_blue()))
             .show(ui);
         let _ = HintBar::new(t, &HINTS).show(ui);
         let _ = OsdPill::new(t, &OSD).show(ui);
@@ -177,9 +177,9 @@ fn slider_ui(
     Ok((ui, events))
 }
 
-/// [`slider_ui`] for `channel` of Shade Blue in RGB.
+/// [`slider_ui`] for `channel` of Anchan Blue in RGB.
 fn one_slider(channel: SliderChannel) -> Result<(TestUi<'static>, Events), TestError> {
-    slider_ui(ModelColor::from_color(Model::Rgb, shade_blue()), channel)
+    slider_ui(ModelColor::from_color(Model::Rgb, anchan_blue()), channel)
 }
 
 /// The track's point for a value in `0..=1`, as the widget lays it out.
@@ -356,7 +356,7 @@ fn swatch_ui() -> Result<(TestUi<'static>, Seen), TestError> {
     let ui = TestUi::new(tokens, Vec2::new(320.0, 200.0), move |ui| {
         let strip: Vec<SwatchItem<'_>> = colors[..3]
             .iter()
-            .zip(["Night", "Paper", "Shade Blue"])
+            .zip(["Night", "Paper", "Anchan Blue"])
             .map(|(&color, name)| SwatchItem {
                 color,
                 name: Some(name),
@@ -380,8 +380,8 @@ fn swatch_ui() -> Result<(TestUi<'static>, Seen), TestError> {
 #[test]
 fn swatches_are_named_and_clickable() {
     let (mut ui, seen) = swatch_ui().unwrap();
-    assert!(ui.has("Night") && ui.has("Shade Blue") && ui.has("#E01B24"));
-    ui.click("Shade Blue").unwrap();
+    assert!(ui.has("Night") && ui.has("Anchan Blue") && ui.has("#E01B24"));
+    ui.click("Anchan Blue").unwrap();
     ui.click("#F6D32D").unwrap();
     assert_eq!(seen.borrow().0, vec![2, 101]);
 }
@@ -389,13 +389,13 @@ fn swatches_are_named_and_clickable() {
 #[test]
 fn a_swatch_dropped_on_a_swatch_reports_the_color_and_target() {
     let (mut ui, seen) = swatch_ui().unwrap();
-    let from = ui.get("Shade Blue").unwrap().rect().center();
+    let from = ui.get("Anchan Blue").unwrap().rect().center();
     let to = ui.get("#E01B24").unwrap().rect().center();
     drag(&mut ui, from, to).unwrap();
     assert_eq!(
         seen.borrow().2,
         vec![SwatchDrop {
-            color: shade_blue(),
+            color: anchan_blue(),
             onto: Some(0),
         }]
     );
@@ -499,8 +499,8 @@ fn an_empty_strip_takes_a_drop() {
     let seen = Rc::new(RefCell::new((None, Vec::new())));
     let s = Rc::clone(&seen);
     let mut ui = TestUi::new(tokens, Vec2::new(320.0, 200.0), move |ui| {
-        let _ = Swatch::new(&tokens, shade_blue())
-            .name(Some("Shade Blue"))
+        let _ = Swatch::new(&tokens, anchan_blue())
+            .name(Some("Anchan Blue"))
             .show(ui);
         let shown = ui.scope(|ui| SwatchStrip::new(&tokens, &[]).show(ui));
         let mut s = s.borrow_mut();
@@ -510,12 +510,12 @@ fn an_empty_strip_takes_a_drop() {
     .unwrap();
     let strip = seen.borrow().0.unwrap();
     assert!(strip.height() > 0.0, "{strip:?}");
-    let from = ui.get("Shade Blue").unwrap().rect().center();
+    let from = ui.get("Anchan Blue").unwrap().rect().center();
     drag(&mut ui, from, strip.center()).unwrap();
     assert_eq!(
         seen.borrow().1,
         vec![SwatchDrop {
-            color: shade_blue(),
+            color: anchan_blue(),
             onto: None,
         }]
     );
@@ -524,8 +524,8 @@ fn an_empty_strip_takes_a_drop() {
 #[test]
 fn a_focused_swatch_shows_its_name() {
     let (mut ui, _) = swatch_ui().unwrap();
-    assert!(!ui.has("Shade Blue\n#3584E4"));
-    ui.get("Shade Blue").unwrap().focus();
+    assert!(!ui.has("Anchan Blue\n#3584E4"));
+    ui.get("Anchan Blue").unwrap().focus();
     ui.run().unwrap();
-    assert!(ui.has("Shade Blue\n#3584E4"));
+    assert!(ui.has("Anchan Blue\n#3584E4"));
 }

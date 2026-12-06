@@ -1,5 +1,5 @@
 [package]
-name = "shade-platform-windows"
+name = "anchan-platform-windows"
 description = "Windows backend (later)."
 version.workspace = true
 edition.workspace = true

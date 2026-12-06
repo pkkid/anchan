@@ -1,13 +1,13 @@
-//! `PortalFileChooser` over a fake FileChooser portal: the call Shade builds, the path it
+//! `PortalFileChooser` over a fake FileChooser portal: the call Anchan builds, the path it
 //! answers, cancel and error codes.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use shade_core::ErrorCode;
-use shade_platform::{FileChooser, FileFilter, FileRequest};
-use shade_platform_linux::file_chooser::Mode;
-use shade_platform_linux::{
+use anchan_core::ErrorCode;
+use anchan_platform::{FileChooser, FileFilter, FileRequest};
+use anchan_platform_linux::file_chooser::Mode;
+use anchan_platform_linux::{
     Failure, FileChooserBackend, FileChooserCall, Parent, PortalFileChooser,
 };
 
@@ -56,7 +56,7 @@ fn palettes() -> FileRequest {
                 patterns: vec!["*.json".into()],
             },
         ],
-        suggested_name: Some("Shade Brand.gpl".into()),
+        suggested_name: Some("Anchan Brand.gpl".into()),
     }
 }
 
@@ -64,7 +64,7 @@ fn palettes() -> FileRequest {
 fn save_asks_with_filters_and_the_suggested_name() {
     let fake = Fake::answering(Ok(vec!["file:///home/me/My%20Brand.gpl".into()]));
     let mut chooser = PortalFileChooser::new(fake.clone());
-    chooser.set_parent(Some(Parent::Wayland("shade".into())));
+    chooser.set_parent(Some(Parent::Wayland("anchan".into())));
     let path = chooser.save(palettes()).unwrap();
     assert_eq!(path, PathBuf::from("/home/me/My Brand.gpl"));
 
@@ -74,8 +74,8 @@ fn save_asks_with_filters_and_the_suggested_name() {
     assert_eq!(call.mode, Mode::Save);
     assert_eq!(call.title, "Export Palette");
     assert_eq!(call.filters, palettes().filters);
-    assert_eq!(call.suggested_name.as_deref(), Some("Shade Brand.gpl"));
-    assert_eq!(call.parent, Some(Parent::Wayland("shade".into())));
+    assert_eq!(call.suggested_name.as_deref(), Some("Anchan Brand.gpl"));
+    assert_eq!(call.parent, Some(Parent::Wayland("anchan".into())));
     assert!(call.modal);
 }
 
@@ -181,7 +181,7 @@ fn portal_file_chooser_without_a_bus() {
     if !without_bus() {
         return;
     }
-    let mut platform = shade_platform_linux::platform();
+    let mut platform = anchan_platform_linux::platform();
     // A fixture would answer `cancelled` or a scripted path; the portal has no bus to ask.
     assert_eq!(
         platform.files().open(palettes()).unwrap_err().code,

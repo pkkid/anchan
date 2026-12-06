@@ -9,15 +9,15 @@
 //!   `coalesce` key, so the whole drag is one undo step. Shift while dragging changes only the
 //!   brightness (HSV value), keeping the hue and saturation. A double-click on a knob reverts.
 
+use anchan_ui_kit::fonts;
+use anchan_ui_kit::widgets::checker::color32;
+use anchan_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
+use anchan_ui_kit::widgets::{Dropdown, Entry, Model};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Id, Key, Layout, Rect, Role, Sense, Ui, Vec2,
     WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_ui_kit::fonts;
-use shade_ui_kit::widgets::checker::color32;
-use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
-use shade_ui_kit::widgets::{Dropdown, Entry, Model};
 
 use super::stage::{color_of, ink_on, text_of};
 use crate::dispatch::Cx;
@@ -56,7 +56,7 @@ struct AdjustState {
 }
 
 fn state_id() -> Id {
-    Id::unique("shade-pick-adjust")
+    Id::unique("anchan-pick-adjust")
 }
 
 /// The index into [`MODELS`] the Adjust tab shows.
@@ -201,7 +201,7 @@ fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut AdjustState) ->
             let width = ui.available_width();
             let mut text = state.draft.clone().unwrap_or_else(|| hex.clone());
             let response = ui
-                .push_id("shade-pick-value", |ui| {
+                .push_id("anchan-pick-value", |ui| {
                     ui.add(
                         Entry::new(&t, &mut text, ENTRY_NAME)
                             .monospace()
@@ -238,7 +238,7 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, tab: usize, state: &mut AdjustState) {
     let color = cx.session().pick().current().to_model(model);
     for channel in SliderChannel::all(model) {
         let out = ColorSlider::new(&t, color, channel)
-            .id_salt(("shade-pick-slider", model_id))
+            .id_salt(("anchan-pick-slider", model_id))
             .show(ui);
         ui.add_space(t.spacing.grid);
         for event in out.events {

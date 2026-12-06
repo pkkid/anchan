@@ -1,13 +1,13 @@
-# shade-control
+# anchan-control
 
 Loopback JSON-lines control channel used for single-instance hand-off, and for driving a
-running Shade from tests and agents (docs/architecture.md §4). It is the portable
+running Anchan from tests and agents (docs/architecture.md §4). It is the portable
 `platform::Instance` transport: tests now, Windows and macOS in M6. On Linux, D-Bus name
 ownership stays the single-instance authority.
 
 | Module | What it holds |
 |---|---|
-| `token` | The token file: read, write (0600 through `shade_fs::write_private`), generate, compare |
+| `token` | The token file: read, write (0600 through `anchan_fs::write_private`), generate, compare |
 | `server` | `Server`: the primary's listener; requests come out as `platform::Incoming` |
 | `client` | `Client`: connect from the token file, `ping`, `request`, raw `send_line` |
 | `instance` | `ControlInstance`: `platform::Instance` over the channel |
@@ -47,7 +47,7 @@ ownership stays the single-instance authority.
 `ControlInstance::acquire` reads the token file. If its port answers a ping with that token,
 this process is `Secondary` and `forward` sends each request there and returns the
 primary's envelope. Otherwise (no file, unreadable file, nothing listening, or something
-that is not Shade on the port) the file is stale: this process listens, writes a new token
+that is not Anchan on the port) the file is stale: this process listens, writes a new token
 file over the version it read, and becomes `Primary`. The primary gets requests from
 `take_requests` or `next_request(timeout)` and answers each with `Incoming::reply`.
 
@@ -56,4 +56,4 @@ own file is on disk after its write, and the token file always names a live prim
 write is compare-then-rename, not a lock, so in a rare interleaving two processes can both
 end up primary (one of them then gets no forwarded requests).
 
-Test it alone with `cargo test -p shade-control`.
+Test it alone with `cargo test -p anchan-control`.

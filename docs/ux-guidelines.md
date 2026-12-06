@@ -1,6 +1,6 @@
 # UX guidelines
 
-How Shade looks and behaves. The mockups in `mockups/shade.figcraft` are the visual reference.
+How Anchan looks and behaves. The mockups in `mockups/anchan.figcraft` are the visual reference.
 This file holds the rules behind them.
 
 ## 1. Principles
@@ -8,7 +8,7 @@ This file holds the rules behind them.
 1. **Fast in, fast out.** A shortcut opens exactly one tool, with focus where the work starts.
    The common path takes one action: capture, then the image is already on the clipboard; pick,
    then the color is copied.
-2. **Native first.** On GNOME, Shade should look like a core GNOME app. Its egui widgets follow
+2. **Native first.** On GNOME, Anchan should look like a core GNOME app. Its egui widgets follow
    Adwaita's shapes, spacing, header bars, accent color and dark and light styles, and it uses
    GNOME's portals and dialogs where they exist. On Windows and macOS, follow those platforms' conventions over our own.
 3. **One family.** Snap and Pick share one shell and one set of components, so learning one
@@ -72,7 +72,7 @@ This file holds the rules behind them.
   shows a spinner with the command's name. Commands that take a screenshot (the eyedropper,
   GNOME's color picker, captures) show none, since the screenshot would catch it. A command
   that fails shows its message as a toast; a dismissed dialog shows nothing.
-- **Window chrome:** Shade draws its own decorations (`ui-kit` `widgets::window`), so it also
+- **Window chrome:** Anchan draws its own decorations (`ui-kit` `widgets::window`), so it also
   draws the window's shape and edges, as libadwaita does:
   - The window is transparent and painted as a rounded rectangle (the `toplevel` radius, 12)
     with a thin `border` outline. Whatever paints into a corner rounds it too: the header bar
@@ -85,7 +85,7 @@ This file holds the rules behind them.
     holds. A maximized or full screen window has no band.
   - A mini window (§3) gets the same rounded shape and outline, but stays a fixed size, with no
     resize band.
-- **Closing:** Shade quits when its last window closes. Closing the main window while the
+- **Closing:** Anchan quits when its last window closes. Closing the main window while the
   ruler is open only hides it.
 
 ## 3. Mini windows
@@ -214,10 +214,10 @@ mockups:
   - In the loupe, the wheel zooms.
 - **Drag and drop:**
   - Images onto Snap open them. Swatches onto annotations recolor them.
-  - Colors onto the tray or palettes add them. Shade's image can be dragged out as a file.
+  - Colors onto the tray or palettes add them. Anchan's image can be dragged out as a file.
 - **Feedback:**
   - Toasts for completed background actions ("Copied", "Saved to Pictures/Screenshots",
-    "Added to Shade Brand"), always with Undo when the action changed data.
+    "Added to Anchan Brand"), always with Undo when the action changed data.
   - A confirmation with nothing to undo ("Copied", "Saved as default") leads with a check icon
     in the accent color.
   - A toast stays 5 seconds, long enough to read after the action, then fades out over its last
@@ -304,13 +304,13 @@ mockups:
   lock, cursor readout). Every change previews on the ruler and saves at once; an opacity drag saves once,
   when it ends.
 - On GNOME, explain platform limits inline: "Keep on Top…" shows a toast saying to press
-  Alt+Space on the ruler and choose Always on Top in GNOME's window menu (Shade cannot open that
+  Alt+Space on the ruler and choose Always on Top in GNOME's window menu (Anchan cannot open that
   menu itself), and the settings dialog says so in a Window group (no keeping itself on top, no
   placing its window) with the menu's Keep on Top… button. Never fail silently.
 - Where the blur cannot show, the Blur background switch keeps working (the choice is saved)
   and says why, as the settings row's subtitle and the menu check's tooltip: "Not available on
-  this desktop" when the compositor cannot blur, and "Shows when the ruler is Shade's only
-  window" while it is on beside another Shade window.
+  this desktop" when the compositor cannot blur, and "Shows when the ruler is Anchan's only
+  window" while it is on beside another Anchan window.
 
 ## 8. Platform notes
 
@@ -318,7 +318,7 @@ mockups:
   - Use the GNOME screenshot UI for area and window capture.
   - `ui-kit` provides Adwaita-style alert dialogs, preferences dialogs, toasts, boxed lists and
     header bars. Match libadwaita's metrics, and compare against real GNOME apps side by side.
-  - The header bar is drawn by Shade (client-side decorations), with GNOME's button layout and
+  - The header bar is drawn by Anchan (client-side decorations), with GNOME's button layout and
     the switcher at the start.
 - **Windows:** Fluent-style spacing and Segoe UI. Primary actions stay on the right. The tray is
   the natural home for background mode.

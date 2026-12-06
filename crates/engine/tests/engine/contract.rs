@@ -14,16 +14,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use anchan_core::ErrorCode;
+use anchan_core::testing::proptest_cases;
+use anchan_engine::{CommandSpec, Config, Effect, Session};
+use anchan_fs::AppDirs;
+use anchan_fs::testing::TempDir;
+use anchan_platform::RgbaImage;
 use proptest::prelude::*;
 use proptest::strategy::{BoxedStrategy, Union};
 use proptest::test_runner::{TestCaseError, TestRunner};
 use serde_json::{Map, Value, json};
-use shade_core::ErrorCode;
-use shade_core::testing::proptest_cases;
-use shade_engine::{CommandSpec, Config, Effect, Session};
-use shade_fs::AppDirs;
-use shade_fs::testing::TempDir;
-use shade_platform::RgbaImage;
 
 /// The ids of every registered command.
 fn ids() -> Vec<&'static str> {
@@ -518,7 +518,7 @@ fn every_command_has_a_unique_id_and_a_label() {
     let specs = specs();
     let mut seen = BTreeSet::new();
     for spec in &specs {
-        assert!(shade_engine::registry::is_valid_id(spec.id), "{}", spec.id);
+        assert!(anchan_engine::registry::is_valid_id(spec.id), "{}", spec.id);
         assert!(seen.insert(spec.id), "`{}` registered twice", spec.id);
         assert!(
             !spec.label.trim().is_empty() && spec.label.trim() == spec.label,

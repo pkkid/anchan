@@ -4,9 +4,9 @@
 //! so there is one `hsl` format rather than `hsl` and `hsla`. The ids are stable: commands
 //! (`pick.format`), settings (starred formats) and scripts name formats by them.
 
+use anchan_core::Color;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use shade_core::Color;
 
 use crate::convert::{Cmyk, Hsl, Hsv, Oklch};
 

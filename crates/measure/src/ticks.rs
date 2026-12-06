@@ -11,7 +11,7 @@
 //! from the font size with a fixed digit advance ([`DIGIT_ADVANCE`]), since the ruler font
 //! uses tabular digits. A label whose box would cross either end is left out.
 
-use shade_core::{PixelRect, Rect, ValueError};
+use anchan_core::{PixelRect, Rect, ValueError};
 
 use crate::{MAX_FONT_SIZE, MIN_FONT_SIZE, Ruler, bounded, to_u32};
 

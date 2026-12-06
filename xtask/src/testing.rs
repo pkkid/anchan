@@ -20,9 +20,9 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    /// Makes `shade-xtask-<name>-<pid>`, replacing any leftover from an earlier run.
+    /// Makes `anchan-xtask-<name>-<pid>`, replacing any leftover from an earlier run.
     pub fn new(name: &str) -> Scratch {
-        let root = std::env::temp_dir().join(format!("shade-xtask-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("anchan-xtask-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         Scratch { root }

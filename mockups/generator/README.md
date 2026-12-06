@@ -1,7 +1,7 @@
 # Mockup generator
 
-These Python scripts build `../shade.figcraft`. They write a FigCraft command script
-(`shade.jsonl`), and FigCraft's headless CLI runs it. Edit the scripts and rebuild, rather than
+These Python scripts build `../anchan.figcraft`. They write a FigCraft command script
+(`anchan.jsonl`), and FigCraft's headless CLI runs it. Edit the scripts and rebuild, rather than
 hand-editing the `.figcraft` file. If someone edits the file in FigCraft, carry those changes back
 into the scripts before the next rebuild.
 
@@ -26,11 +26,11 @@ Then, from this folder:
 
 ```sh
 python3 -I build.py
-$FC run shade.jsonl --out ../shade.figcraft \
+$FC run anchan.jsonl --out ../anchan.figcraft \
   --automation-read-root "$PWD" --automation-write-root "$PWD/.."
 for p in Overview Snap Pick Ruler; do
   rm -rf "../png/$p"; mkdir -p "../png/$p"
-  $FC export ../shade.figcraft --page "$p" --out "../png/$p" --automation-write-root "$PWD/.."
+  $FC export ../anchan.figcraft --page "$p" --out "../png/$p" --automation-write-root "$PWD/.."
 done
 ```
 

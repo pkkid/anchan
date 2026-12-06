@@ -1,6 +1,6 @@
-# shade-mcp
+# anchan-mcp
 
-MCP server over the command registry, run as `shade mcp`. It lets AI agents drive Shade with
+MCP server over the command registry, run as `anchan mcp`. It lets AI agents drive Anchan with
 the same commands the UI and the CLI use: every tool call goes through
 `Session::execute_envelope` on one session that lives as long as the server.
 
@@ -62,18 +62,18 @@ engine.
 
 ## Testing
 
-`shade_mcp::testing` has the scripted client: `Client` over any reader and writer, `spawn`
-to run a command such as `shade mcp` as a subprocess (stderr collected on a thread), and
+`anchan_mcp::testing` has the scripted client: `Client` over any reader and writer, `spawn`
+to run a command such as `anchan mcp` as a subprocess (stderr collected on a thread), and
 `transcript` to run a `Server` in process over fixed input.
 
 ```rust
-let mut server = spawn(Command::new(env!("CARGO_BIN_EXE_shade")).arg("mcp"))?;
+let mut server = spawn(Command::new(env!("CARGO_BIN_EXE_anchan")).arg("mcp"))?;
 server.client.initialize()?;
 let envelope = server.client.run("app.about", json!({}))?;
 let done = server.finish()?; // closes stdin, waits, returns status, stray stdout, stderr
 ```
 
-Test it alone with `cargo test -p shade-mcp`. `tests/mcp/protocol.rs` covers the handshake,
+Test it alone with `cargo test -p anchan-mcp`. `tests/mcp/protocol.rs` covers the handshake,
 the stateless revision and a full session over pipes; `tests/mcp/tools.rs` the tool list,
 names, hints, confirm and helpers (the document helpers on a Fixture document); `tests/mcp/hostile.rs` malformed, huge and random input.
-The app's `tests/shade/mcp.rs` runs the real binary.
+The app's `tests/anchan/mcp.rs` runs the real binary.

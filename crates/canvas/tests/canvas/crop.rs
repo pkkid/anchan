@@ -2,12 +2,12 @@
 //! presets, snapping, moving and resizing, Enter applying and Esc dropping.
 #![cfg(test)]
 
+use anchan_canvas::display::{DisplayItem, Guide, GuideKind};
+use anchan_canvas::tools::crop::thirds;
+use anchan_canvas::{Input, Key, ToolId};
+use anchan_core::{PixelRect, Rect};
+use anchan_doc::CropTarget;
 use serde_json::json;
-use shade_canvas::display::{DisplayItem, Guide, GuideKind};
-use shade_canvas::tools::crop::thirds;
-use shade_canvas::{Input, Key, ToolId};
-use shade_core::{PixelRect, Rect};
-use shade_doc::CropTarget;
 
 use crate::support::{NONE, Rig, SHIFT, cmd, pt, rect};
 
@@ -254,7 +254,7 @@ fn a_move_never_snaps_out_of_the_image() {
 fn an_image_crop_larger_than_the_export_is_cut_to_it_and_moves() {
     let mut rig = Rig::new(ToolId::Crop);
     rig.doc
-        .apply(shade_doc::Op::Crop {
+        .apply(anchan_doc::Op::Crop {
             target: CropTarget::Image,
             rect: Some(PixelRect {
                 x: 0,

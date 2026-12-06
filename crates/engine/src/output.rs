@@ -1,4 +1,4 @@
-//! A Snap document as pixels: the mapping from `shade_doc::Document` onto the renderer's
+//! A Snap document as pixels: the mapping from `anchan_doc::Document` onto the renderer's
 //! [`Scene`], and the one render every way out of Snap uses (docs/architecture.md §6).
 //!
 //! `doc` and `render` share layer L1, so neither knows the other's types; this module is the
@@ -9,16 +9,16 @@
 //! and shapes, text and numbers, and hides. A number badge gets its number here: its position
 //! among the document's badges (`Document::number_of`).
 
-use shade_core::arrow::Route;
-use shade_core::{Error, Point, Rect, RgbaImage};
-use shade_doc::style::{
+use anchan_core::arrow::Route;
+use anchan_core::{Error, Point, Rect, RgbaImage};
+use anchan_doc::style::{
     ArrowHeads, ArrowPath, Dash, HideMode, HideShape, HideStyle, LineStyle, ShapeStyle, TextAlign,
     TextBackground, TextStyle,
 };
-use shade_doc::{Annotation, Aspect, Background, Document, FrameSettings, GradientKind, Shape};
-use shade_render::frame::{self as rframe, Frame};
-use shade_render::{Item, Renderer, Scene};
-use shade_render::{annot_text, hide, shapes, text as rtext};
+use anchan_doc::{Annotation, Aspect, Background, Document, FrameSettings, GradientKind, Shape};
+use anchan_render::frame::{self as rframe, Frame};
+use anchan_render::{Item, Renderer, Scene};
+use anchan_render::{annot_text, hide, shapes, text as rtext};
 
 /// The renderer's frame for `settings`. Borrows the background image, if any.
 pub fn frame(settings: &FrameSettings) -> Frame<'_> {
@@ -81,7 +81,7 @@ pub fn items(doc: &Document) -> Vec<Item> {
 /// One annotation as a render item. `badges` is the number of badges up to and including
 /// this one.
 fn item(annotation: &Annotation, badges: usize) -> Item {
-    use shade_render::shapes::Shape as R;
+    use anchan_render::shapes::Shape as R;
     let shape = match &annotation.shape {
         Shape::Pen { points, style } => R::Pen {
             points: points.as_slice().to_vec(),
@@ -271,7 +271,7 @@ pub fn placement(doc: &Document, scale: f64) -> Result<Placement, Error> {
         items: &[],
     };
     let layout = Renderer::layout(&scene)?;
-    let size = shade_render::pipeline::output_size(&layout, scale)?;
+    let size = anchan_render::pipeline::output_size(&layout, scale)?;
     let t = layout.source_to_canvas();
     let (vx, vy) = (f64::from(layout.view.x), f64::from(layout.view.y));
     // canvas_to_output is a uniform scale after dropping the view origin.
@@ -292,7 +292,7 @@ pub fn placement(doc: &Document, scale: f64) -> Result<Placement, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_core::Color;
+    use anchan_core::Color;
 
     #[test]
     fn a_plain_document_renders_its_source_exactly() {
@@ -308,8 +308,8 @@ mod tests {
 
     #[test]
     fn shapes_are_drawn_into_the_render() {
-        use shade_core::{Point, Rect};
-        use shade_doc::Op;
+        use anchan_core::{Point, Rect};
+        use anchan_doc::Op;
         let mut doc = Document::new(RgbaImage::filled(20, 20, Color::WHITE).unwrap()).unwrap();
         let rect = Shape::Rect {
             rect: Rect::new(4.0, 4.0, 12.0, 12.0).unwrap(),
@@ -340,9 +340,9 @@ mod tests {
 
     #[test]
     fn hides_map_field_by_field_and_are_drawn_into_the_render() {
-        use shade_core::Rect;
-        use shade_doc::Op;
-        use shade_doc::style::Percent;
+        use anchan_core::Rect;
+        use anchan_doc::Op;
+        use anchan_doc::style::Percent;
         // Distinct pixels, so a redact that let any through would show.
         let mut px = Vec::new();
         for y in 0..20u8 {
@@ -414,9 +414,9 @@ mod tests {
 
     #[test]
     fn text_and_badges_are_drawn_and_badges_renumber() {
-        use shade_core::Point;
-        use shade_doc::Op;
-        use shade_doc::style::NumberStyle;
+        use anchan_core::Point;
+        use anchan_doc::Op;
+        use anchan_doc::style::NumberStyle;
         let mut doc = Document::new(RgbaImage::filled(80, 40, Color::WHITE).unwrap()).unwrap();
         let mut ids = Vec::new();
         for x in [10.0, 40.0, 70.0] {
@@ -436,7 +436,7 @@ mod tests {
         let id = doc.next_annotation_id().unwrap();
         let text = Shape::Text {
             origin: Point::new(4.0, 26.0).unwrap(),
-            text: shade_doc::Text::new("Hi").unwrap(),
+            text: anchan_doc::Text::new("Hi").unwrap(),
             style: TextStyle {
                 background: TextBackground::Box,
                 background_color: Color::from_rgba8(0, 200, 0, 255),
@@ -488,8 +488,8 @@ mod tests {
 
     #[test]
     fn placement_maps_source_pixels_onto_the_render() {
-        use shade_core::PixelRect;
-        use shade_doc::{CropTarget, FrameField, Op};
+        use anchan_core::PixelRect;
+        use anchan_doc::{CropTarget, FrameField, Op};
         let mut px = Vec::new();
         for y in 0..10u32 {
             for x in 0..20u32 {

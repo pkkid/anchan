@@ -1,7 +1,7 @@
 //! The `snap.annot` area: add, edit, move, delete, restack, select and clear annotations, and
 //! choose a tool and its default style (docs/commands.md, snap.annot).
 //!
-//! Every document edit is one `shade_doc::Op` through [`snap::apply`], so it is one step on the
+//! Every document edit is one `anchan_doc::Op` through [`snap::apply`], so it is one step on the
 //! Doc undo stack; `update` and `move` with a `coalesce` key join the step on top, so a drag is
 //! one step. Selection, the active tool and tool styles are not on the undo stack: the
 //! selection lives in [`crate::snap::SnapState`] for this session, and the tool and its styles
@@ -14,11 +14,11 @@
 
 use std::collections::HashSet;
 
+use anchan_core::{AnnotationId, Error};
+use anchan_doc::{Annotation, AnnotationKind, Op, ReorderTo, Shape};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use shade_core::{AnnotationId, Error};
-use shade_doc::{Annotation, AnnotationKind, Op, ReorderTo, Shape};
 
 use crate::session::Session;
 use crate::settings::{self, SNAP_TOOLS};
@@ -280,7 +280,7 @@ const COLOR_KEYS: &[&str] = &["color", "fill", "text_color", "background_color"]
 fn color_text(key: &str, value: &Value) -> Value {
     if COLOR_KEYS.contains(&key)
         && let Some(text) = value.as_str()
-        && let Ok(parsed) = shade_color::parse(text)
+        && let Ok(parsed) = anchan_color::parse(text)
         && let Ok(color) = serde_json::to_value(parsed.color)
     {
         return color;
@@ -462,7 +462,7 @@ fn reorder(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     // Try it on a copy first (cheap: the image is shared), so a reorder that changes nothing
     // records no step and leaves the document clean.
     let doc = session.snap().require_document()?;
-    let order = |d: &shade_doc::Document| d.annotations().iter().map(|a| a.id).collect::<Vec<_>>();
+    let order = |d: &anchan_doc::Document| d.annotations().iter().map(|a| a.id).collect::<Vec<_>>();
     let mut probe = doc.clone();
     probe.apply(op.clone())?;
     if order(&probe) != order(doc) {

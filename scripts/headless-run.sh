@@ -34,7 +34,7 @@ fi
 
 if [[ "${HEADLESS_RUN_INNER:-}" != 1 ]]; then
     # Outer half: a private runtime dir and session bus, with the live session's addresses gone.
-    root="$(mktemp -d "${TMPDIR:-/tmp}/shade-headless.XXXXXX")"
+    root="$(mktemp -d "${TMPDIR:-/tmp}/anchan-headless.XXXXXX")"
     # Bus-activated helpers (the document portal's FUSE mount) can take a moment to go away.
     trap 'rm -rf "$root" 2>/dev/null || { sleep 1; rm -rf "$root"; }' EXIT
     mkdir -m 700 "$root/run" "$root/home"
@@ -83,7 +83,7 @@ trap 'exit 143' TERM INT HUP
 
 pipewire >>"$log" 2>&1 & pids+=($!)
 wireplumber >>"$log" 2>&1 & pids+=($!)
-display="shade-headless-$$"
+display="anchan-headless-$$"
 virtual=(--virtual-monitor "$size")
 for ((i = 1; i < ${#extra[@]}; i += 2)); do virtual+=(--virtual-monitor "${extra[i]}"); done
 mutter --headless --wayland --no-x11 "${virtual[@]}" --wayland-display "$display" \

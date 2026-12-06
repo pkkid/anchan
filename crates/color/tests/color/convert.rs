@@ -1,10 +1,10 @@
 //! Round trips and reference values for every model.
 
+use anchan_color::convert::{linear_to_srgb, srgb_to_linear};
+use anchan_color::{Cmyk, Hsl, Hsv, LinearRgb, Model, Oklab, Oklch};
+use anchan_core::Color;
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
-use shade_color::convert::{linear_to_srgb, srgb_to_linear};
-use shade_color::{Cmyk, Hsl, Hsv, LinearRgb, Model, Oklab, Oklch};
-use shade_core::Color;
-use shade_core::testing::proptest_cases;
 
 use crate::support::{ROUND_TRIP, color, distance, grid, through};
 

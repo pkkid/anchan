@@ -5,16 +5,16 @@
 //! an interactive one, where GNOME's own screenshot UI lets the user pick the area or window.
 //! The app with a window never asks for `Area`: it draws its own selector over a `Screen`
 //! capture. The portal saves a PNG and answers its `file://` URI; that file is read through
-//! `shade-fs` with a size cap, then decoded.
+//! `anchan-fs` with a size cap, then decoded.
 //!
 //! The portal does not say which scale the screen runs at, so a screenshot carries the scale
 //! set with [`PortalScreen::set_scale`], 1 until set.
 
 use std::path::PathBuf;
 
-use shade_core::image::MAX_PIXELS;
-use shade_core::{Error, ErrorCode, ScaleFactor};
-use shade_platform::{CaptureMode, CaptureRequest, RgbaImage, ScreenSource, Screenshot};
+use anchan_core::image::MAX_PIXELS;
+use anchan_core::{Error, ErrorCode, ScaleFactor};
+use anchan_platform::{CaptureMode, CaptureRequest, RgbaImage, ScreenSource, Screenshot};
 
 use crate::portal::{DesktopPortal, Parent, PortalBackend, ScreenshotCall};
 use crate::uri;
@@ -98,7 +98,7 @@ impl<B: PortalBackend> ScreenSource for PortalScreen<B> {
 /// is `io`).
 pub fn load(uri: &str, limit: u64, scale: ScaleFactor) -> Result<Screenshot, Error> {
     let path = path_of(uri)?;
-    let contents = shade_fs::read_limited(&path, limit)?;
+    let contents = anchan_fs::read_limited(&path, limit)?;
     let image = RgbaImage::from_png(&contents.bytes).map_err(|e| {
         Error::new(
             ErrorCode::Io,

@@ -8,15 +8,15 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
+use anchan_core::ErrorCode;
+use anchan_engine::CmdError;
+use anchan_ui_kit::tokens::{label_style, title_large_style};
+use anchan_ui_kit::widgets::{AlertDialog, Appearance, Button, Icon, Segmented, menu};
 use egui::{
     Align, CornerRadius, Layout, Popup, PopupCloseBehavior, PopupKind, Pos2, RectAlign, Response,
     RichText, Role, Sense, TextStyle, Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_core::ErrorCode;
-use shade_engine::CmdError;
-use shade_ui_kit::tokens::{label_style, title_large_style};
-use shade_ui_kit::widgets::{AlertDialog, Appearance, Button, Icon, Segmented, menu};
 
 use crate::dispatch::{Cx, Run, Ticket};
 
@@ -124,7 +124,7 @@ fn popover(ui: &mut Ui, cx: &mut Cx, state: &mut ExportState, arrow: &Response) 
     let mut action = None;
     let (format, scale) = (&mut state.format, &mut state.scale);
     Popup::from_response(arrow)
-        .id(ui.scope_id().with("shade-snap-export"))
+        .id(ui.scope_id().with("anchan-snap-export"))
         .open_bool(&mut open)
         .kind(PopupKind::Menu)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -164,7 +164,7 @@ fn popover(ui: &mut Ui, cx: &mut Cx, state: &mut ExportState, arrow: &Response) 
                     ui.add_space(pad);
                     ui.set_max_width(ui.available_width() - pad);
                     let _ = ui.add(
-                        Segmented::new(&t, ("shade-snap-export", salt), chosen, labels).expand(),
+                        Segmented::new(&t, ("anchan-snap-export", salt), chosen, labels).expand(),
                     );
                 });
             }
@@ -194,7 +194,7 @@ fn popover(ui: &mut Ui, cx: &mut Cx, state: &mut ExportState, arrow: &Response) 
 }
 
 /// A popover item: a 32 px row with a hover fill.
-fn item(ui: &mut Ui, t: &shade_ui_kit::Tokens, label: &str) -> Response {
+fn item(ui: &mut Ui, t: &anchan_ui_kit::Tokens, label: &str) -> Response {
     let m = menu::metrics(t);
     let c = &t.colors;
     let enabled = ui.is_enabled();
@@ -228,7 +228,7 @@ fn item(ui: &mut Ui, t: &shade_ui_kit::Tokens, label: &str) -> Response {
 }
 
 /// A thin line between groups.
-fn separator(ui: &mut Ui, t: &shade_ui_kit::Tokens) {
+fn separator(ui: &mut Ui, t: &anchan_ui_kit::Tokens) {
     let g = t.spacing.grid;
     let (rect, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), 2.0 * g + 1.0),
@@ -432,7 +432,7 @@ impl SaveAs {
         let file = Path::new(&write.path)
             .file_name()
             .map_or_else(|| write.path.clone(), |f| f.to_string_lossy().into_owned());
-        let dialog = AlertDialog::new("shade-snap-replace", format!("Replace {file}?"))
+        let dialog = AlertDialog::new("anchan-snap-replace", format!("Replace {file}?"))
             .body("A file with this name already exists. Replacing it overwrites its contents.")
             .response("cancel", "Cancel", Appearance::Default)
             .response("replace", "Replace", Appearance::Destructive)

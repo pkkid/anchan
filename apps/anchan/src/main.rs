@@ -1,4 +1,4 @@
-//! The Shade desktop binary and CLI in one executable.
+//! The Anchan desktop binary and CLI in one executable.
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;

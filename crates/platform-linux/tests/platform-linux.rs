@@ -1,4 +1,4 @@
-//! Integration tests for shade-platform-linux, through its public API. No display or bus
+//! Integration tests for anchan-platform-linux, through its public API. No display or bus
 //! needed: the clipboard runs over a fake `Selection`, the portals over a fake
 //! `PortalBackend`, and single instance over a peer-to-peer D-Bus link.
 

@@ -15,16 +15,16 @@
 //! The view state (search, rename draft, open dialogs, file choosers in flight) lives in egui
 //! memory; everything else is read from the session each frame.
 
+use anchan_core::ErrorCode;
+use anchan_ui_kit::fonts;
+use anchan_ui_kit::widgets::checker::color32;
+use anchan_ui_kit::widgets::menu::{context, popover};
+use anchan_ui_kit::widgets::{AlertDialog, Appearance, Button, Entry, Icon};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Id, Key, Layout, Rect, Response, RichText, Role,
     ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
 };
 use serde_json::{Value, json};
-use shade_core::ErrorCode;
-use shade_ui_kit::fonts;
-use shade_ui_kit::widgets::checker::color32;
-use shade_ui_kit::widgets::menu::{context, popover};
-use shade_ui_kit::widgets::{AlertDialog, Appearance, Button, Entry, Icon};
 
 use crate::dispatch::{Cx, Run, Ticket};
 use crate::palette_tray::{PaletteColor, PaletteData, Summary, add_color, current_hex, get, list};
@@ -83,7 +83,7 @@ struct LibraryState {
 
 /// Draws the palettes library in the stage.
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
-    let id = Id::unique("shade-palettes-library");
+    let id = Id::unique("anchan-palettes-library");
     let mut state: LibraryState = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
     poll(cx, &mut state);
 
@@ -135,7 +135,7 @@ fn poll(cx: &mut Cx, state: &mut LibraryState) {
 }
 
 /// The path an `app.choose_file` result names.
-fn chosen_path(result: &Result<Value, shade_engine::CmdError>) -> Option<String> {
+fn chosen_path(result: &Result<Value, anchan_engine::CmdError>) -> Option<String> {
     result
         .as_ref()
         .ok()
@@ -240,7 +240,7 @@ fn sidebar(ui: &mut Ui, cx: &mut Cx, state: &mut LibraryState, all: &[Summary]) 
                 list(cx, Some(&state.search))
             };
             ScrollArea::vertical()
-                .id_salt("shade-palettes-list")
+                .id_salt("anchan-palettes-list")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.5 * g;
@@ -412,7 +412,7 @@ fn palette_view(ui: &mut Ui, cx: &mut Cx, state: &mut LibraryState, data: &Palet
     ui.add_space(cx.tokens.spacing.panel);
     let current = current_hex(cx);
     ScrollArea::vertical()
-        .id_salt("shade-palette-grid")
+        .id_salt("anchan-palette-grid")
         .auto_shrink([false, false])
         .show(ui, |ui| grid(ui, cx, data, current.as_deref()));
 }
@@ -539,7 +539,7 @@ fn card(
 ) {
     let t = cx.tokens;
     let g = t.spacing.grid;
-    let id = ui.scope_id().with(("shade-palette-card", index));
+    let id = ui.scope_id().with(("anchan-palette-card", index));
     let response = ui.interact(rect, id, Sense::click_and_drag());
     let label = format!("Color {} {}", color.name, color.hex);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
@@ -631,7 +631,7 @@ fn remove_color(cx: &mut Cx, palette: &str, index: usize, name: &str) {
 /// The dashed "Add current" card: adds the current Pick color to the palette.
 fn add_card(ui: &mut Ui, cx: &mut Cx, palette: &str, rect: Rect) {
     let t = cx.tokens;
-    let id = ui.scope_id().with("shade-palette-add-current");
+    let id = ui.scope_id().with("anchan-palette-add-current");
     let response: Response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Add current"));
     let color = if response.hovered() {
@@ -674,7 +674,7 @@ fn add_card(ui: &mut Ui, cx: &mut Cx, palette: &str, rect: Rect) {
 fn dialogs(ui: &mut Ui, cx: &mut Cx, state: &mut LibraryState) {
     let t = cx.tokens;
     if let Some(name) = state.deleting.clone() {
-        let dialog = AlertDialog::new("shade-palette-delete", format!("Delete {name}?"))
+        let dialog = AlertDialog::new("anchan-palette-delete", format!("Delete {name}?"))
             .body("The palette and its colors are removed. Undo brings them back.")
             .response("cancel", "Cancel", Appearance::Default)
             .response("delete", "Delete", Appearance::Destructive)
@@ -695,7 +695,7 @@ fn dialogs(ui: &mut Ui, cx: &mut Cx, state: &mut LibraryState) {
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.clone());
-        let dialog = AlertDialog::new("shade-palette-overwrite", format!("Replace {file}?"))
+        let dialog = AlertDialog::new("anchan-palette-overwrite", format!("Replace {file}?"))
             .body("A file with this name already exists. Replacing it overwrites its contents.")
             .response("cancel", "Cancel", Appearance::Default)
             .response("replace", "Replace", Appearance::Destructive)

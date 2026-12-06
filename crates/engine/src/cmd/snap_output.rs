@@ -1,23 +1,23 @@
 //! The `snap` area, output: every way an image leaves Snap (docs/commands.md, snap).
 //!
 //! All of them render through [`crate::output::render`], so export, save, copy, upload, open
-//! with and the preview give the same pixels at the same scale. Files are written through `shade-fs`
+//! with and the preview give the same pixels at the same scale. Files are written through `anchan-fs`
 //! (atomic, never over a file that changed under us). None of these record an undo step:
 //! save and export only move the document's path and clear its dirty flag.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use anchan_core::{Error, ErrorCode, RgbaImage};
+use anchan_doc::{Annotation, Document, Op, Shape};
+use anchan_fs::Version;
+use anchan_platform::ClipboardData;
+use anchan_render::Renderer;
+use anchan_render::codec::{self, Format};
 use base64::Engine as _;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_core::{Error, ErrorCode, RgbaImage};
-use shade_doc::{Annotation, Document, Op, Shape};
-use shade_fs::Version;
-use shade_platform::ClipboardData;
-use shade_render::Renderer;
-use shade_render::codec::{self, Format};
 
 use crate::output;
 use crate::session::Session;
@@ -169,13 +169,13 @@ fn render(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     match p.path {
         Some(path) => {
             let path = PathBuf::from(path);
-            if shade_fs::version(&path)? != Version::Absent {
+            if anchan_fs::version(&path)? != Version::Absent {
                 return Err(Error::bad_params(format!(
                     "{} exists; snap.render only writes new files (snap.export replaces)",
                     path.display()
                 )));
             }
-            shade_fs::write(&path, &png, &Version::Absent)?;
+            anchan_fs::write(&path, &png, &Version::Absent)?;
             out["path"] = json!(path.to_string_lossy());
         }
         None => {
@@ -246,7 +246,7 @@ fn export(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let scale = p.scale.unwrap_or(1.0);
     // Render and encode first, so a bad scale or size fails before anything is asked.
     let bytes = codec::encode(&rendered(session, scale)?, format, p.quality)?;
-    let version = shade_fs::version(&path)?;
+    let version = anchan_fs::version(&path)?;
     if version != Version::Absent && !p.confirm {
         return Err(Error::new(
             ErrorCode::NeedsConfirm,
@@ -256,7 +256,7 @@ fn export(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
             ),
         ));
     }
-    shade_fs::write(&path, &bytes, &version)?;
+    anchan_fs::write(&path, &bytes, &version)?;
     session
         .snap_mut()
         .mark_saved(path.clone(), source_format(format), Version::of(&bytes));
@@ -280,7 +280,7 @@ pub(crate) fn save_document(session: &mut Session) -> Result<(PathBuf, SourceFor
     let (path, format, bytes, version) = match (state.path(), state.format()) {
         (Some(path), Some(format)) => {
             let bytes = match format {
-                SourceFormat::Shade => doc.to_shade()?,
+                SourceFormat::Anchan => doc.to_anchan()?,
                 SourceFormat::Png => codec::encode(&rendered(session, 1.0)?, Format::Png, None)?,
                 SourceFormat::Jpeg => codec::encode(&rendered(session, 1.0)?, Format::Jpeg, None)?,
                 SourceFormat::Webp => codec::encode(&rendered(session, 1.0)?, Format::Webp, None)?,
@@ -289,7 +289,7 @@ pub(crate) fn save_document(session: &mut Session) -> Result<(PathBuf, SourceFor
             // since is refused ("changed on disk"), and Save as still works.
             let version = match state.version() {
                 Some(v) => *v,
-                None => shade_fs::version(path)?,
+                None => anchan_fs::version(path)?,
             };
             let path = path.to_path_buf();
             (path, format, bytes, version)
@@ -302,12 +302,12 @@ pub(crate) fn save_document(session: &mut Session) -> Result<(PathBuf, SourceFor
                 )
             })?;
             let bytes = codec::encode(&rendered(session, 1.0)?, Format::Png, None)?;
-            shade_fs::create_dir_all(&dir)?;
+            anchan_fs::create_dir_all(&dir)?;
             let path = new_file(&dir, session.clock().now(), Format::Png)?;
             (path, SourceFormat::Png, bytes, Version::Absent)
         }
     };
-    shade_fs::write(&path, &bytes, &version)?;
+    anchan_fs::write(&path, &bytes, &version)?;
     session
         .snap_mut()
         .mark_saved(path.clone(), format, Version::of(&bytes));
@@ -320,7 +320,7 @@ const MAX_NAME_TRIES: u32 = 1000;
 /// A dated file name in `dir` no file has: `Screenshot <date> <time>.png`, then
 /// `... (2).png` and on.
 fn new_file(dir: &Path, time: std::time::SystemTime, format: Format) -> Result<PathBuf, Error> {
-    let name = shade_fs::screenshot_file_name(time, format.extension());
+    let name = anchan_fs::screenshot_file_name(time, format.extension());
     let stem = name
         .strip_suffix(&format!(".{}", format.extension()))
         .unwrap_or(&name);
@@ -336,7 +336,7 @@ fn free_name(dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, Error> {
             format!("{stem} ({n}).{ext}")
         };
         let path = dir.join(file);
-        if shade_fs::version(&path)? == Version::Absent {
+        if anchan_fs::version(&path)? == Version::Absent {
             return Ok(path);
         }
     }
@@ -421,22 +421,22 @@ fn open_with(session: &mut Session, _: &Value) -> Result<Value, CmdError> {
 /// Numbers each copy's folder, process wide, so no two copies share one.
 static COPY_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Writes `image` as a PNG in a folder of its own under Shade's temp folder
-/// (`<temp>/shade-<pid>/<n>/`) and returns its path. The name follows the document's file,
+/// Writes `image` as a PNG in a folder of its own under Anchan's temp folder
+/// (`<temp>/anchan-<pid>/<n>/`) and returns its path. The name follows the document's file,
 /// else the dated screenshot name, so a pasted file has a useful name. It never replaces a
 /// file, so an earlier copy still on another clipboard stays as it was.
 fn temp_png(session: &Session, image: &RgbaImage) -> Result<PathBuf, Error> {
     let n = COPY_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir()
-        .join(format!("shade-{}", std::process::id()))
+        .join(format!("anchan-{}", std::process::id()))
         .join(n.to_string());
-    shade_fs::create_dir_all(&dir)?;
+    anchan_fs::create_dir_all(&dir)?;
     let name = match session.snap().path().and_then(Path::file_stem) {
         Some(s) => format!("{}.png", s.to_string_lossy()),
-        None => shade_fs::screenshot_file_name(session.clock().now(), "png"),
+        None => anchan_fs::screenshot_file_name(session.clock().now(), "png"),
     };
     let path = dir.join(name);
     let bytes = codec::encode(image, Format::Png, None)?;
-    shade_fs::write(&path, &bytes, &Version::Absent)?;
+    anchan_fs::write(&path, &bytes, &Version::Absent)?;
     Ok(path)
 }

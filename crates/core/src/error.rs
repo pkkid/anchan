@@ -37,7 +37,7 @@ pub enum ErrorCode {
     ReadOnly,
     /// A file or stream operation failed.
     Io,
-    /// A bug in Shade.
+    /// A bug in Anchan.
     Internal,
 }
 

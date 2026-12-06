@@ -4,8 +4,8 @@
 //! Every function returns valid [`Point`]s: results are clamped into core's geometry bounds,
 //! so a constraint applied near the edge of the coordinate space never fails.
 
-use shade_core::geometry::MAX_COORD;
-use shade_core::{Point, Rect};
+use anchan_core::geometry::MAX_COORD;
+use anchan_core::{Point, Rect};
 
 use crate::display::{Guide, GuideKind};
 

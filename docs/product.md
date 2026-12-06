@@ -1,8 +1,11 @@
 # Product
 
-Shade bundles three small desktop tools that people reach for many times a day. Each one opens
+Anchan bundles three small desktop tools that people reach for many times a day. Each one opens
 on its own, fast, from a keyboard shortcut or the tray. They share one look, one settings store
 and one set of palettes.
+
+The name comes from anchan (อัญชัน), the Thai butterfly pea flower. Its tea turns from blue to
+purple to pink when lime goes in, and the app icon shows those colours as five petals.
 
 - **Snap**: take a screenshot, mark it up, frame it, and copy or save it.
 - **Pick**: pick a color from anywhere on screen, adjust it, copy it in any format, and keep it
@@ -14,12 +17,12 @@ AI agent can do through the CLI or the MCP server (see [architecture.md](archite
 
 ## 1. Launch modes
 
-Shade can run in two ways, chosen in Preferences ▸ General:
+Anchan can run in two ways, chosen in Preferences ▸ General:
 
 | Mode | Behaviour |
 |---|---|
-| **On demand** (default) | Nothing runs until a command starts Shade. It opens only the tool that was asked for and exits when its last window closes. |
-| **Keep running in the background** | Shade stays resident, so shortcuts open instantly. A tray icon (top bar on GNOME) offers the same entry points. Optional "Start at login". |
+| **On demand** (default) | Nothing runs until a command starts Anchan. It opens only the tool that was asked for and exits when its last window closes. |
+| **Keep running in the background** | Anchan stays resident, so shortcuts open instantly. A tray icon (top bar on GNOME) offers the same entry points. Optional "Start at login". |
 
 In both modes a CLI call reaches the running instance if there is one (single-instance
 forwarding over D-Bus on Linux, or a named pipe or socket elsewhere), so the call is fast and
@@ -28,35 +31,35 @@ never starts a second copy.
 Entry points:
 
 ```text
-shade snap --area | --window | --screen [--delay N] [--pointer]
-shade snap --open FILE
-shade snap                    # open the Snap window
-shade pick                    # loupe straight away; the result is copied
-shade pick --window           # open the Pick editor (full size)
-shade pick --mini             # open the mini picker (Pick, mini size)
-shade ruler [--horizontal | --vertical]   # show the ruler
-shade run <command-id> --params '{...}'
-shade mcp
+anchan snap --area | --window | --screen [--delay N] [--pointer]
+anchan snap --open FILE
+anchan snap                    # open the Snap window
+anchan pick                    # loupe straight away; the result is copied
+anchan pick --window           # open the Pick editor (full size)
+anchan pick --mini             # open the mini picker (Pick, mini size)
+anchan ruler [--horizontal | --vertical]   # show the ruler
+anchan run <command-id> --params '{...}'
+anchan mcp
 ```
 
-`shade snap --area` captures straight away: the running Shade (or a new one) takes the
-screenshot first, shows its area selector over it, and opens the editor after, so no Shade
+`anchan snap --area` captures straight away: the running Anchan (or a new one) takes the
+screenshot first, shows its area selector over it, and opens the editor after, so no Anchan
 window is in the shot. `--delay` is
 in seconds (fractions allowed, at most an hour), and `--open` takes a path relative to where
 the command runs. Mixing a capture mode with another mode or with `--open`, or `--delay` and
 `--pointer` without a capture, is a usage error (exit code 2).
 
-`shade ruler` shows the ruler, or raises it when it is already open. `--horizontal` or
+`anchan ruler` shows the ruler, or raises it when it is already open. `--horizontal` or
 `--vertical` saves that orientation first; with neither, the ruler keeps the orientation it was
-last left in. A new Shade started this way shows only the ruler.
+last left in. A new Anchan started this way shows only the ruler.
 
-**Global shortcuts.** Shade does not grab keys itself on GNOME. Users bind GNOME custom
+**Global shortcuts.** Anchan does not grab keys itself on GNOME. Users bind GNOME custom
 shortcuts (Settings ▸ Keyboard ▸ Custom Shortcuts) to the lines above, which is the same model
 people already use with other GNOME screenshot tools. Preferences ▸ Shortcuts lists each command
-with a copy button and a suggested key. On Windows and macOS Shade can register the same keys
+with a copy button and a suggested key. On Windows and macOS Anchan can register the same keys
 itself.
 
-**Tray.** Stock GNOME shows tray icons only with the AppIndicator extension. Without it Shade
+**Tray.** Stock GNOME shows tray icons only with the AppIndicator extension. Without it Anchan
 still runs in the background, and shortcuts and the CLI still work. The tray menu offers:
 
 - Capture: Area, Window, Full Screen, Capture in 5 seconds
@@ -72,8 +75,8 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
 - On GNOME Wayland, capture goes through the desktop's screenshot portal, because Wayland
   does not let apps grab the screen themselves.
 - **Screen** captures the current monitor only: the monitor the pointer is on, which is where
-  the desktop puts Shade's full-screen capture window.
-- **Area** uses Shade's own selector: a screenshot is taken at once and frozen full screen on
+  the desktop puts Anchan's full-screen capture window.
+- **Area** uses Anchan's own selector: a screenshot is taken at once and frozen full screen on
   the current monitor, and the user drags a rectangle with a thin outline and small square
   handles, a dimmed outside, a live size in pixels and a magnifier beside the pointer. Arrows
   nudge it (Shift for 10 px), Enter or a double-click captures, Esc cancels. The result is cut
@@ -83,7 +86,7 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
   - open a file
   - paste an image or an image file (Ctrl+V)
   - drop an image on the window
-  - `shade snap --open`
+  - `anchan snap --open`
 - Options: a delay (0, 3, 5 or 10 s, or any value from the CLI) and whether to include the
   pointer.
 - After capture, Snap can copy the result to the clipboard straight away, apply the default
@@ -153,7 +156,7 @@ tool remembers the size it was left in, so captures keep opening mini once you c
 
 ### Eyedropper
 
-- On Wayland, a screenshot is taken through the portal and kept in memory, and Shade shows its
+- On Wayland, a screenshot is taken through the portal and kept in memory, and Anchan shows its
   own loupe in a full-screen window on the current monitor. The window shows that screenshot
   1:1, so it looks like the desktop, with the magnifier of the pixels under the pointer over
   it. A click picks the color: it becomes the current color and joins "Picked today". The same
@@ -173,7 +176,7 @@ tool remembers the size it was left in, so captures keep opening mini once you c
 
 - **Multi-pick:** Ctrl+click adds each color to the active palette. A bar at the top shows what
   has been added, and Enter saves.
-- **After a pick:** copy and show, copy only, or show only. `shade pick` from a shortcut
+- **After a pick:** copy and show, copy only, or show only. `anchan pick` from a shortcut
   defaults to copy and show.
 
 ### Editor
@@ -220,7 +223,7 @@ sliders, keeping everything the earlier Colorpecker app had.
 - A "Picked today" palette fills itself with recent picks.
 - Import and export: GIMP `.gpl`, Adobe `.ase`, JSON, CSS/SCSS variables and plain hex lists.
   More formats can come later.
-- Kept with the settings in Shade's one config file, `shade.json`, which is backed up
+- Kept with the settings in Anchan's one config file, `anchan.json`, which is backed up
   automatically before each session's first change.
 - The active palette is the palette tray shown in Snap as well.
 
@@ -256,9 +259,9 @@ sliders, keeping everything the earlier Colorpecker app had.
   behind the ruler's shape, so a translucent ruler stays readable over busy content. It needs a
   compositor with the Wayland `ext-background-effect-v1` protocol (GNOME 51, KDE Plasma 6.7);
   elsewhere (X11, older GNOME, Windows and macOS for now) the switch says it is not available.
-  The blur shows while the ruler is the window Shade started with, or the last Shade window
+  The blur shows while the ruler is the window Anchan started with, or the last Anchan window
   open. A ruler beside the main window (full or mini) is not blurred, and the switch says it
-  shows when the ruler is Shade's only window. No preset turns it on. While the ruler is being moved the blur is held off and
+  shows when the ruler is Anchan's only window. No preset turns it on. While the ruler is being moved the blur is held off and
   it comes back where the ruler lands: the compositor cannot keep a blur in step with a window
   it is moving, and a stale blur looked worse than none.
 - Settings are saved on every change, including orientation, length and position where the
@@ -266,7 +269,7 @@ sliders, keeping everything the earlier Colorpecker app had.
 - **GNOME Wayland limits:** an app cannot keep itself on top, place its own window, or read the
   pointer outside its window.
   - "Keep on Top…" shows a toast naming Alt+Space, the GNOME shortcut that opens the window
-    menu, where Always on Top works (Shade cannot open that menu for the ruler itself yet).
+    menu, where Always on Top works (Anchan cannot open that menu for the ruler itself yet).
   - Arrow-key nudging of the window is not possible.
   - A later "measure mode" over a frozen screenshot can bring back keyboard placement and
     pointer tracking.
@@ -286,11 +289,11 @@ Packaging:
 - **Windows:** MSI plus a portable zip.
 - **macOS:** a notarized dmg.
 
-App id: `io.github.pkkid.Shade`. The same string is the D-Bus name (object path
-`/io/github/pkkid/Shade`), the desktop entry and AppStream id, the Flatpak id and the icon name.
-It lives in `shade_core::app`, and the Linux desktop entry, AppStream metainfo and icon are in
+App id: `io.github.pkkid.Anchan`. The same string is the D-Bus name (object path
+`/io/github/pkkid/Anchan`), the desktop entry and AppStream id, the Flatpak id and the icon name.
+It lives in `anchan_core::app`, and the Linux desktop entry, AppStream metainfo and icon are in
 `packaging/linux/`. The desktop entry offers Capture Area, Pick a Color and Show Ruler as
-actions that run `shade snap --area`, `shade pick` and `shade ruler`.
+actions that run `anchan snap --area`, `anchan pick` and `anchan ruler`.
 
 ## 6. Decisions so far
 
@@ -301,8 +304,8 @@ actions that run `shade snap --area`, `shade pick` and `shade ruler`.
 | 2026-11-29 | GNOME is the primary platform and must look native; Windows and macOS soon after v1 |
 | 2026-11-29 | Background mode with a tray icon is optional; on-demand is the alternative |
 | 2026-11-29 | Capture uses GNOME's screenshot portal UI on Wayland |
-| 2026-12-01 | Area capture uses Shade's own selector over a frozen screenshot (GNOME's UI is hard to be precise with and cannot be restyled); window capture keeps GNOME's UI. Screen captures and the loupe cover only the current monitor, and the loupe draws only its magnifier over the live desktop |
-| 2026-12-01 | The loupe is a full-screen window drawing the frozen screenshot under its magnifier, not a transparent window over the live desktop: GNOME draws black behind a full-screen window even when it is transparent, and a transparent maximized window cannot cover the top bar (and Wayland does not tell Shade where it sits, so the pixels could be misaligned). Picking from the top bar is required |
+| 2026-12-01 | Area capture uses Anchan's own selector over a frozen screenshot (GNOME's UI is hard to be precise with and cannot be restyled); window capture keeps GNOME's UI. Screen captures and the loupe cover only the current monitor, and the loupe draws only its magnifier over the live desktop |
+| 2026-12-01 | The loupe is a full-screen window drawing the frozen screenshot under its magnifier, not a transparent window over the live desktop: GNOME draws black behind a full-screen window even when it is transparent, and a transparent maximized window cannot cover the top bar (and Wayland does not tell Anchan where it sits, so the pixels could be misaligned). Picking from the top bar is required |
 | 2026-12-01 | The mini picker drops its pin and Paste Color: GNOME on Wayland ignores Always on Top from an app, so the menu offers it only elsewhere |
 | 2026-11-29 | Global shortcuts are CLI lines bound by the user in GNOME Settings |
 | 2026-11-29 | Ship Flatpak and AppImage on Linux |
@@ -311,15 +314,15 @@ actions that run `shade snap --area`, `shade pick` and `shade ruler`.
 | 2026-11-29 | Mini picker: swatch on top, Adjust and Palettes tabs |
 | 2026-12-01 | Mini is a size of the main window, not a second window: one header button swaps full and mini in place, per tool (`snap.mode`, `pick.mode`), and Snap gets a mini window too (preview, Copy, Save, New capture) |
 | 2026-11-29 | UI is egui on every platform; the whole product stays pure Rust |
-| 2026-11-29 | The app is Shade; Snap, Pick and Ruler are its tools |
+| 2026-11-29 | The app is Anchan; Snap, Pick and Ruler are its tools |
 | 2026-11-29 | Tasks are tracked as GitHub issues on a project board |
 | 2026-11-29 | Tests run locally; GitHub Actions only runs minimal Windows and macOS checks |
-| 2026-11-29 | App id and D-Bus name are `io.github.pkkid.Shade` |
-| 2026-11-29 | Settings and palettes share one JSON file, `~/.config/shade/shade.json` (the platform config dir elsewhere), with rolling backups beside it |
+| 2026-11-29 | App id and D-Bus name are `io.github.pkkid.Anchan` |
+| 2026-11-29 | Settings and palettes share one JSON file, `~/.config/anchan/anchan.json` (the platform config dir elsewhere), with rolling backups beside it |
 
 ## 7. Open questions
 
-1. **Default `shade pick`:** loupe then the mini picker, loupe then the full editor, or loupe
+1. **Default `anchan pick`:** loupe then the mini picker, loupe then the full editor, or loupe
    then just copy?
 2. **Ruler:** add a frozen-screen measure mode in v1, or later?
 3. **Pick v1 extras:** contrast checker and the Mix tab, in or out?

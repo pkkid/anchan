@@ -9,12 +9,12 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use anchan_color::{Format, Harmony, Model, ModelColor, format, parse, tints};
+use anchan_core::{Color, Error, ErrorCode};
+use anchan_platform::{ClipboardData, RgbaImage};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_color::{Format, Harmony, Model, ModelColor, format, parse, tints};
-use shade_core::{Color, Error, ErrorCode};
-use shade_platform::{ClipboardData, RgbaImage};
 
 use crate::history;
 use crate::loupe::MAX_PICKS;
@@ -404,7 +404,7 @@ fn sample_image(_: &mut Session, params: &Value) -> Result<Value, CmdError> {
             "size must be 1, 3 or 5, got {size}"
         )));
     }
-    let bytes = shade_fs::read(Path::new(&p.path))?.bytes;
+    let bytes = anchan_fs::read(Path::new(&p.path))?.bytes;
     let image = RgbaImage::from_png(&bytes)?;
     if p.x >= image.width() || p.y >= image.height() {
         return Err(Error::bad_params(format!(

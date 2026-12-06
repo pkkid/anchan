@@ -20,18 +20,18 @@
 //! [`drop_files`] opens a file dropped anywhere on the Snap screen with `snap.open`; Ctrl+V is
 //! the keymap's `snap.paste` (crates/ui/src/keys.rs).
 
+use anchan_canvas::{Key, Pos, ToolId};
+use anchan_core::Point;
+use anchan_core::geometry::PixelRect;
+use anchan_doc::{CropTarget, Document, Op, Shape as DocShape};
+use anchan_engine::preview::Preview as Shown;
+use anchan_ui_kit::widgets::Icon;
+use anchan_ui_kit::widgets::pill::{OsdButton, OsdPill, ValuePill};
 use egui::{
     Align2, ColorImage, Context, Event, Order, PointerButton, Pos2, Rect, Sense, TextureHandle,
     TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::{Value, json};
-use shade_canvas::{Key, Pos, ToolId};
-use shade_core::Point;
-use shade_core::geometry::PixelRect;
-use shade_doc::{CropTarget, Document, Op, Shape as DocShape};
-use shade_engine::preview::Preview as Shown;
-use shade_ui_kit::widgets::Icon;
-use shade_ui_kit::widgets::pill::{OsdButton, OsdPill, ValuePill};
 
 use super::overlay::{Canvas, active_tool};
 use crate::dispatch::Cx;
@@ -85,7 +85,7 @@ impl DocMap {
 
     /// The screen rectangle covering document rectangle `r` (exact, since quarter turns keep
     /// rectangles axis aligned).
-    pub fn rect(&self, r: shade_core::Rect) -> Rect {
+    pub fn rect(&self, r: anchan_core::Rect) -> Rect {
         let corners = [
             (r.x(), r.y()),
             (r.x() + r.width(), r.y()),
@@ -186,7 +186,7 @@ fn image_center(stage: Rect) -> Pos2 {
 /// crop: what the crop tool's image target crops. Only while the crop tool is active, and not
 /// on a rotated document: the crop tool measures the image crop along the source's axes, which
 /// a quarter turn swaps, so there the image target does nothing.
-pub fn export_area(cx: &Cx) -> Option<shade_core::Rect> {
+pub fn export_area(cx: &Cx) -> Option<anchan_core::Rect> {
     let doc = cx.session().snap().document()?;
     if active_tool(cx) != ToolId::Crop || rotated(doc) {
         return None;
@@ -197,7 +197,7 @@ pub fn export_area(cx: &Cx) -> Option<shade_core::Rect> {
         rect: None,
     })
     .ok()?;
-    let place = shade_engine::output::placement(&doc, 1.0).ok()?;
+    let place = anchan_engine::output::placement(&doc, 1.0).ok()?;
     let map = DocMap(place.source_to_output);
     let (w, h) = (place.size.0 as f32, place.size.1 as f32);
     let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
@@ -206,7 +206,7 @@ pub fn export_area(cx: &Cx) -> Option<shade_core::Rect> {
         lo = (lo.0.min(p.x), lo.1.min(p.y));
         hi = (hi.0.max(p.x), hi.1.max(p.y));
     }
-    shade_core::Rect::new(lo.0, lo.1, hi.0 - lo.0, hi.1 - lo.1).ok()
+    anchan_core::Rect::new(lo.0, lo.1, hi.0 - lo.0, hi.1 - lo.1).ok()
 }
 
 /// Draws the image and the OSD.
@@ -238,7 +238,11 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, view: &mut StageView) {
         view.map = Some(DocMap([a * k, b * k, c * k, d * k, e * k + ox, f * k + oy]));
         view.image_rect = Some(rect);
         // The image as one accessible node, named as the header names an unsaved document.
-        let response = ui.interact(rect, ui.scope_id().with("shade-snap-image"), Sense::hover());
+        let response = ui.interact(
+            rect,
+            ui.scope_id().with("anchan-snap-image"),
+            Sense::hover(),
+        );
         response.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, IMAGE_LABEL));
     }
 
@@ -358,7 +362,7 @@ fn refresh(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect, draft:
             p.texture
         }
         None => ctx.load_texture(
-            "shade-snap-stage",
+            "anchan-snap-stage",
             whole(shown, w, h),
             TextureOptions::LINEAR,
         ),
@@ -505,7 +509,7 @@ fn osd(ctx: &Context, cx: &mut Cx, view: &mut StageView, stage: Rect) {
     }
     let percent = format!("{:.0}%", view.current_zoom() * 100.0);
     let t = cx.tokens;
-    let clicked = egui::Area::new(egui::Id::unique("shade-snap-osd"))
+    let clicked = egui::Area::new(egui::Id::unique("anchan-snap-osd"))
         .order(Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(

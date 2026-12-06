@@ -1,10 +1,10 @@
 //! Hostile input: the server answers or ignores every line, never panics, and writes only
 //! JSON-RPC responses.
 
+use anchan_mcp::server::{INVALID_PARAMS, INVALID_REQUEST, MAX_LINE, PARSE_ERROR};
+use anchan_mcp::testing::transcript;
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use shade_mcp::server::{INVALID_PARAMS, INVALID_REQUEST, MAX_LINE, PARSE_ERROR};
-use shade_mcp::testing::transcript;
 
 use crate::support::{TestResult, assert_response, builtin, req};
 
@@ -188,7 +188,7 @@ fn arb_json() -> impl Strategy<Value = Value> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(shade_core::testing::proptest_cases()))]
+    #![proptest_config(ProptestConfig::with_cases(anchan_core::testing::proptest_cases()))]
 
     /// Random bytes: at most one answer, always a well-formed response, and the server keeps
     /// going.

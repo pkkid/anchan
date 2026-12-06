@@ -4,12 +4,12 @@
 //! that cannot blur is asked once.
 #![cfg(test)]
 
-use serde_json::json;
-use shade_engine::raw_window_handle::{
+use anchan_engine::raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
-use shade_engine::ruler::RulerShape;
-use shade_engine::{Fixture, Platform, RegionRect, Session};
+use anchan_engine::ruler::RulerShape;
+use anchan_engine::{Fixture, Platform, RegionRect, Session};
+use serde_json::json;
 
 /// The window the requests go to. The fixture never reads its handles.
 struct Root;

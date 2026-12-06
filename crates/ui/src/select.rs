@@ -20,16 +20,16 @@
 //!
 //! The selection is in pixels of the frozen desktop, edges on pixel boundaries.
 
+use anchan_core::PixelRect;
+use anchan_engine::SelectMode;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::checker::{ink, paper};
+use anchan_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 use egui::{
     Align, CursorIcon, Id, Key, Layout, Modifiers, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::json;
-use shade_core::PixelRect;
-use shade_engine::SelectMode;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::checker::{ink, paper};
-use shade_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 
 use crate::dispatch::Cx;
 use crate::magnifier::{self, Lens, RING};
@@ -283,7 +283,7 @@ struct State {
 /// pixels of the monitor the window is on; while it is `None` nothing is drawn.
 pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     let ctx = ui.ctx().clone();
-    let id = Id::unique("shade-select");
+    let id = Id::unique("anchan-select");
     let Some(mode) = cx.session().selection().map(|s| s.mode()) else {
         return;
     };

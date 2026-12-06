@@ -7,14 +7,14 @@ use std::os::unix::net::UnixStream;
 use std::thread;
 use std::time::Duration;
 
-use serde_json::{Value, json};
-use shade_core::{Error, ErrorCode};
-use shade_platform::{Instance, InstanceRequest, Role};
-use shade_platform_linux::DbusInstance;
-use shade_platform_linux::instance::{
+use anchan_core::{Error, ErrorCode};
+use anchan_platform::{Instance, InstanceRequest, Role};
+use anchan_platform_linux::DbusInstance;
+use anchan_platform_linux::instance::{
     INTERFACE, MAX_ID_BYTES, MAX_IN_FLIGHT, MAX_PARAMS_BYTES, OBJECT_PATH, checked, error_envelope,
 };
-use shade_platform_linux::portal::block_on;
+use anchan_platform_linux::portal::block_on;
+use serde_json::{Value, json};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -125,7 +125,7 @@ fn malformed_calls_get_bad_params_and_the_primary_keeps_serving() {
         );
     }
 
-    // Wrong D-Bus argument types are refused by zbus itself, before Shade sees them.
+    // Wrong D-Bus argument types are refused by zbus itself, before Anchan sees them.
     for body in [
         block_on(client.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), "Run", &(7u32,))),
         block_on(client.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), "Run", &())),

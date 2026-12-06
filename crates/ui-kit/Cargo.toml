@@ -1,5 +1,5 @@
 [package]
-name = "shade-ui-kit"
+name = "anchan-ui-kit"
 description = "egui tokens and widgets (Adwaita, Fluent and macOS token sets)."
 version.workspace = true
 edition.workspace = true
@@ -15,7 +15,7 @@ workspace = true
 egui.workspace = true
 egui_kittest.workspace = true
 tiny-skia.workspace = true
-shade-color.workspace = true
-shade-core.workspace = true
-shade-fs.workspace = true
-shade-render.workspace = true
+anchan-color.workspace = true
+anchan-core.workspace = true
+anchan-fs.workspace = true
+anchan-render.workspace = true

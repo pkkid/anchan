@@ -15,12 +15,12 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
+use anchan_core::image::MAX_PIXELS;
+use anchan_core::{AnnotationId, Error, RgbaImage};
+use anchan_doc::file::MAX_ANCHAN_BYTES;
+use anchan_doc::{Document, EmbeddedImage, Op};
+use anchan_fs::DEFAULT_READ_LIMIT;
 use serde_json::{Value, json};
-use shade_core::image::MAX_PIXELS;
-use shade_core::{AnnotationId, Error, RgbaImage};
-use shade_doc::file::MAX_SHADE_BYTES;
-use shade_doc::{Document, EmbeddedImage, Op};
-use shade_fs::DEFAULT_READ_LIMIT;
 
 use crate::history::Change;
 use crate::session::Session;
@@ -35,18 +35,18 @@ pub enum SourceFormat {
     Jpeg,
     /// A WebP image (its first frame, when animated).
     Webp,
-    /// A `.shade` document.
-    Shade,
+    /// An `.anchan` document.
+    Anchan,
 }
 
 impl SourceFormat {
-    /// The id `snap.inspect` reports: `png`, `jpeg`, `webp` or `shade`.
+    /// The id `snap.inspect` reports: `png`, `jpeg`, `webp` or `anchan`.
     pub const fn as_str(self) -> &'static str {
         match self {
             SourceFormat::Png => "png",
             SourceFormat::Jpeg => "jpeg",
             SourceFormat::Webp => "webp",
-            SourceFormat::Shade => "shade",
+            SourceFormat::Anchan => "anchan",
         }
     }
 }
@@ -61,7 +61,7 @@ pub struct SnapState {
     dirty: bool,
     /// The version of `path` this document was read from or last written as, so a save
     /// never replaces a file another app changed since. `None` when unknown.
-    version: Option<shade_fs::Version>,
+    version: Option<anchan_fs::Version>,
     /// The selected annotations (view state, not on the undo stack). Ids an undo or delete
     /// removed are skipped on read.
     selection: Vec<AnnotationId>,
@@ -128,7 +128,7 @@ impl SnapState {
         &mut self,
         path: PathBuf,
         format: SourceFormat,
-        version: shade_fs::Version,
+        version: anchan_fs::Version,
     ) {
         self.path = Some(path);
         self.format = Some(format);
@@ -137,12 +137,12 @@ impl SnapState {
     }
 
     /// The version of the document's file as last read or written, if known.
-    pub(crate) fn version(&self) -> Option<&shade_fs::Version> {
+    pub(crate) fn version(&self) -> Option<&anchan_fs::Version> {
         self.version.as_ref()
     }
 
     /// Sets the version of the document's file as just read.
-    pub(crate) fn set_version(&mut self, version: Option<shade_fs::Version>) {
+    pub(crate) fn set_version(&mut self, version: Option<anchan_fs::Version>) {
         self.version = version;
     }
 
@@ -264,26 +264,26 @@ pub(crate) fn needs_document(session: &Session, _: &Value) -> Result<(), Disable
 // ---------------------------------------------------------------------------------------------
 // Reading files.
 
-/// The largest image file `snap.open` reads; `.shade` files may be up to [`MAX_SHADE_BYTES`].
+/// The largest image file `snap.open` reads; `.anchan` files may be up to [`MAX_ANCHAN_BYTES`].
 pub const MAX_IMAGE_BYTES: u64 = DEFAULT_READ_LIMIT;
 
-/// Reads the file at `path` through `shade-fs` and decodes it as PNG, JPEG, WebP or `.shade`
+/// Reads the file at `path` through `anchan-fs` and decodes it as PNG, JPEG, WebP or `.anchan`
 /// (by its content, not its name).
 ///
-/// Image files over [`MAX_IMAGE_BYTES`], `.shade` files over [`MAX_SHADE_BYTES`] and images
+/// Image files over [`MAX_IMAGE_BYTES`], `.anchan` files over [`MAX_ANCHAN_BYTES`] and images
 /// over [`MAX_PIXELS`] fail with `bad_params` before any pixels are allocated; so does
 /// anything that is not one of the four formats.
 pub fn read_file(path: &Path) -> Result<(Document, SourceFormat), Error> {
     read_file_versioned(path).map(|(doc, format, _)| (doc, format))
 }
 
-/// [`read_file`], plus the [`shade_fs::Version`] of the bytes it read, for a later save to
+/// [`read_file`], plus the [`anchan_fs::Version`] of the bytes it read, for a later save to
 /// check against.
 pub fn read_file_versioned(
     path: &Path,
-) -> Result<(Document, SourceFormat, shade_fs::Version), Error> {
-    let limit = u64::try_from(MAX_SHADE_BYTES).unwrap_or(u64::MAX);
-    let contents = shade_fs::read_limited(path, limit)?;
+) -> Result<(Document, SourceFormat, anchan_fs::Version), Error> {
+    let limit = u64::try_from(MAX_ANCHAN_BYTES).unwrap_or(u64::MAX);
+    let contents = anchan_fs::read_limited(path, limit)?;
     let (doc, format) = decode(&contents.bytes).map_err(|e| {
         Error::new(
             e.code,
@@ -296,9 +296,9 @@ pub fn read_file_versioned(
 /// Decodes file bytes, sniffing the format from the first bytes.
 pub fn decode(bytes: &[u8]) -> Result<(Document, SourceFormat), Error> {
     let format =
-        sniff(bytes).ok_or_else(|| Error::bad_params("not a PNG, JPEG, WebP or .shade file"))?;
+        sniff(bytes).ok_or_else(|| Error::bad_params("not a PNG, JPEG, WebP or .anchan file"))?;
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    if format != SourceFormat::Shade && len > MAX_IMAGE_BYTES {
+    if format != SourceFormat::Anchan && len > MAX_IMAGE_BYTES {
         return Err(Error::bad_params(format!(
             "an image file is at most {MAX_IMAGE_BYTES} bytes"
         )));
@@ -307,7 +307,7 @@ pub fn decode(bytes: &[u8]) -> Result<(Document, SourceFormat), Error> {
         SourceFormat::Png => Document::from_source(EmbeddedImage::from_png(bytes.to_vec())?),
         SourceFormat::Jpeg => Document::new(decode_jpeg(bytes)?)?,
         SourceFormat::Webp => Document::new(decode_webp(bytes)?)?,
-        SourceFormat::Shade => Document::from_shade(bytes)?,
+        SourceFormat::Anchan => Document::from_anchan(bytes)?,
     };
     Ok((doc, format))
 }
@@ -325,7 +325,7 @@ fn sniff(bytes: &[u8]) -> Option<SourceFormat> {
     }
     let text = bytes.trim_ascii_start();
     if text.starts_with(b"{") {
-        return Some(SourceFormat::Shade);
+        return Some(SourceFormat::Anchan);
     }
     None
 }
@@ -397,7 +397,7 @@ fn to_u32(n: usize) -> Result<u32, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_core::Color;
+    use anchan_core::Color;
 
     fn png(w: u32, h: u32) -> Vec<u8> {
         RgbaImage::filled(w, h, Color::WHITE)
@@ -412,8 +412,8 @@ mod tests {
         assert_eq!(sniff(&[0xFF, 0xD8, 0xFF, 0xE0]), Some(SourceFormat::Jpeg));
         assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), Some(SourceFormat::Webp));
         assert_eq!(
-            sniff(b"  {\"format\":\"shade\"}"),
-            Some(SourceFormat::Shade)
+            sniff(b"  {\"format\":\"anchan\"}"),
+            Some(SourceFormat::Anchan)
         );
         assert_eq!(sniff(b"RIFF\0\0\0\0WAVE"), None);
         assert_eq!(sniff(b""), None);
@@ -438,7 +438,7 @@ mod tests {
             b"hello",
         ] {
             let err = decode(bytes).unwrap_err();
-            assert_eq!(err.code, shade_core::ErrorCode::BadParams, "{bytes:?}");
+            assert_eq!(err.code, anchan_core::ErrorCode::BadParams, "{bytes:?}");
         }
     }
 

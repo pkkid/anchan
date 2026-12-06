@@ -5,9 +5,9 @@
 //! only fills those slots, so the Pick and Snap screens grow without touching the shell. Every
 //! slot gets a [`Cx`], whose only way to change anything is [`Cx::run`].
 
+use anchan_engine::{Context, Tool};
+use anchan_ui_kit::widgets::Icon;
 use egui::Ui;
-use shade_engine::{Context, Tool};
-use shade_ui_kit::widgets::Icon;
 
 use crate::dispatch::Cx;
 

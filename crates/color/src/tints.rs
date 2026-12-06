@@ -9,7 +9,7 @@
 //!
 //! The Pick editor shows 11 steps ([`DEFAULT_STEPS`]): 5 tints, the color and 5 shades.
 
-use shade_core::{Color, ValueError};
+use anchan_core::{Color, ValueError};
 
 use crate::convert::Oklch;
 use crate::gamut::map_oklch;

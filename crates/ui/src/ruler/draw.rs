@@ -2,18 +2,18 @@
 //! background, the ticks and numbers in the foreground color, and, while the pointer is over
 //! it, the cursor readout in the accent color.
 //!
-//! Every mark comes from `shade_measure`, which places it on the physical pixel grid; this
+//! Every mark comes from `anchan_measure`, which places it on the physical pixel grid; this
 //! module only converts those rects to points and paints them. The ruler counts physical px,
 //! the unit `ruler.length` is saved in (a window `n` points long at `ppp` is `n * ppp` px), so
 //! the numbers agree with the saved length at any display scale.
 
+use anchan_core::{PixelRect, ScaleFactor};
+use anchan_engine::Session;
+use anchan_measure::{Orientation, Readout, Ruler};
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::on_fill;
 use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use serde_json::Value;
-use shade_core::{PixelRect, ScaleFactor};
-use shade_engine::Session;
-use shade_measure::{Orientation, Readout, Ruler};
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::on_fill;
 
 /// The ruler's corner radius, in points (the mockup's).
 pub const RADIUS: u8 = 4;
@@ -58,7 +58,7 @@ impl Style {
 }
 
 /// The measure geometry of a ruler filling `rect` (points) at `ppp` pixels per point, in
-/// physical px at measure's scale 1, clamped into what `shade_measure` accepts. `None` for a
+/// physical px at measure's scale 1, clamped into what `anchan_measure` accepts. `None` for a
 /// ruler too small or a bad scale.
 pub fn ruler(rect: Rect, horizontal: bool, ppp: f32) -> Option<Ruler> {
     let (along, across) = if horizontal {
@@ -75,8 +75,8 @@ pub fn ruler(rect: Rect, horizontal: bool, ppp: f32) -> Option<Ruler> {
         return None;
     }
     let px = |points: f32| (f64::from(points) * f64::from(ppp)).round();
-    let length = px(along).min(shade_measure::MAX_LENGTH);
-    let thickness = px(across).clamp(shade_measure::MIN_THICKNESS, shade_measure::MAX_THICKNESS);
+    let length = px(along).min(anchan_measure::MAX_LENGTH);
+    let thickness = px(across).clamp(anchan_measure::MIN_THICKNESS, anchan_measure::MAX_THICKNESS);
     Ruler::new(orientation, length, thickness, ScaleFactor::ONE).ok()
 }
 
@@ -98,10 +98,10 @@ pub fn paint(painter: &Painter, rect: Rect, style: &Style, pointer: Option<Pos2>
         return;
     };
     let font_size = f64::from(style.font_size * ppp)
-        .clamp(shade_measure::MIN_FONT_SIZE, shade_measure::MAX_FONT_SIZE);
+        .clamp(anchan_measure::MIN_FONT_SIZE, anchan_measure::MAX_FONT_SIZE);
     let to_points = |r: PixelRect| pixel_rect(rect.min, r, ppp);
 
-    if let Ok(layout) = shade_measure::layout(&ruler, font_size) {
+    if let Ok(layout) = anchan_measure::layout(&ruler, font_size) {
         for tick in &layout.ticks {
             painter.rect_filled(to_points(tick.rect), 0.0, style.foreground);
         }
@@ -168,7 +168,7 @@ pub fn paint(painter: &Painter, rect: Rect, style: &Style, pointer: Option<Pos2>
 /// window edge.
 fn fitted_readout(ruler: &Ruler, local: Vec2, font_size: f64) -> Option<Readout> {
     let (x, y) = (f64::from(local.x), f64::from(local.y));
-    let readout = shade_measure::readout(ruler, x, y, font_size).ok()?;
+    let readout = anchan_measure::readout(ruler, x, y, font_size).ok()?;
     let across = match ruler.orientation() {
         Orientation::Horizontal => readout.rect.height(),
         Orientation::Vertical => readout.rect.width(),
@@ -179,8 +179,8 @@ fn fitted_readout(ruler: &Ruler, local: Vec2, font_size: f64) -> Option<Readout>
     }
     let fit = (font_size * room / across)
         .floor()
-        .max(shade_measure::MIN_FONT_SIZE);
-    shade_measure::readout(ruler, x, y, fit).ok()
+        .max(anchan_measure::MIN_FONT_SIZE);
+    anchan_measure::readout(ruler, x, y, fit).ok()
 }
 
 /// A ruler-local physical pixel rect as a rect in points, from the ruler's `origin`.
@@ -231,7 +231,7 @@ mod tests {
     fn the_readout_fits_across_a_vertical_ruler() {
         let tall = Rect::from_min_size(Pos2::ZERO, Vec2::new(40.0, 600.0));
         let r = ruler(tall, false, 1.0).unwrap();
-        let unfit = shade_measure::readout(&r, 20.0, 222.0, 11.0).unwrap();
+        let unfit = anchan_measure::readout(&r, 20.0, 222.0, 11.0).unwrap();
         assert!(unfit.rect.width() > 40.0, "the plain box overflows");
         let fit = fitted_readout(&r, Vec2::new(20.0, 222.0), 11.0).unwrap();
         assert!(fit.rect.width() <= 40.0, "{fit:?}");
@@ -263,8 +263,8 @@ mod tests {
     fn a_fresh_session_reads_the_paper_style() {
         let session = Session::new().unwrap();
         let tokens = Tokens::adwaita(
-            shade_ui_kit::Scheme::Light,
-            shade_ui_kit::tokens::ADWAITA_BLUE,
+            anchan_ui_kit::Scheme::Light,
+            anchan_ui_kit::tokens::ADWAITA_BLUE,
         );
         let style = Style::read(&session, &tokens);
         assert!(style.horizontal);

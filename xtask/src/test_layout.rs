@@ -8,7 +8,7 @@
 //! 2. **No per-milestone test files.** No `.rs` file or folder is named after a milestone
 //!    (`parse_m1.rs`, `m2/`, `milestone_tests.rs`).
 //! 3. **Property tests share one case count.** A file that uses proptest takes its count from
-//!    `shade_core::testing::proptest_cases()`, and any `with_cases(..)` or `cases: ..` is either
+//!    `anchan_core::testing::proptest_cases()`, and any `with_cases(..)` or `cases: ..` is either
 //!    that call (maybe divided by a positive literal) or a literal of at most
 //!    [`MAX_LITERAL_CASES`].
 //!
@@ -245,7 +245,7 @@ fn check_cases(code: &str, shown: &str, problems: &mut Vec<String>) {
         });
         if !configured {
             problems.push(format!(
-                "{shown}:{}: proptest! block must set its case count with ProptestConfig::with_cases(shade_core::testing::{SHARED_CASES}())",
+                "{shown}:{}: proptest! block must set its case count with ProptestConfig::with_cases(anchan_core::testing::{SHARED_CASES}())",
                 line(at),
             ));
         }
@@ -511,7 +511,7 @@ mod tests {
     use super::*;
     use crate::testing::{Scratch, quiet};
 
-    /// A scratch workspace with one crate, `crates/demo` (package `shade-demo`).
+    /// A scratch workspace with one crate, `crates/demo` (package `anchan-demo`).
     struct Fixture(Scratch);
 
     impl Fixture {
@@ -524,7 +524,7 @@ mod tests {
                 )
                 .write(
                     "crates/demo/Cargo.toml",
-                    "[package]\nname = \"shade-demo\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+                    "[package]\nname = \"anchan-demo\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
                 )
                 .write("crates/demo/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n");
             Fixture(scratch)
@@ -554,7 +554,7 @@ mod tests {
     /// A test file using proptest with the given case count expression.
     fn prop_file(cases: &str) -> String {
         format!(
-            "use proptest::prelude::*;\nuse shade_core::testing::proptest_cases;\n\n\
+            "use proptest::prelude::*;\nuse anchan_core::testing::proptest_cases;\n\n\
              proptest! {{\n    #![proptest_config(ProptestConfig::with_cases({cases}))]\n    \
              #[test]\n    fn holds(x in 0u8..) {{\n        prop_assert!(x >= 0);\n    }}\n}}\n"
         )
@@ -579,7 +579,7 @@ mod tests {
         // The package name works as well as the folder name.
         fs::rename(
             f.0.root.join("crates/demo/tests/demo.rs"),
-            f.0.root.join("crates/demo/tests/shade_demo.rs"),
+            f.0.root.join("crates/demo/tests/anchan_demo.rs"),
         )
         .unwrap();
         f.passes();
@@ -607,7 +607,7 @@ mod tests {
         let f = Fixture::new("manifest-target");
         f.write("crates/demo/tests/demo.rs", "").write(
             "crates/demo/Cargo.toml",
-            "[package]\nname = \"shade-demo\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n\
+            "[package]\nname = \"anchan-demo\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n\
              [[test]]\nname = \"slow\"\npath = \"checks/slow.rs\"\n",
         );
         f.fails_with("checks/slow.rs");
@@ -769,9 +769,9 @@ mod tests {
             "1",
             "16u32",
             "proptest_cases()",
-            "shade_core::testing::proptest_cases()",
+            "anchan_core::testing::proptest_cases()",
             "proptest_cases() / 8",
-            "shade_core::testing::proptest_cases()/2",
+            "anchan_core::testing::proptest_cases()/2",
         ] {
             assert!(case_count_ok(ok), "{ok}");
         }

@@ -1,6 +1,6 @@
 //! Color conversions, parsing, formatting, names, contrast and palette file formats.
 //!
-//! Colors are stored as [`shade_core::Color`] (f64 sRGB plus alpha) and converted to other
+//! Colors are stored as [`anchan_core::Color`] (f64 sRGB plus alpha) and converted to other
 //! models on demand:
 //!
 //! - [`convert`]: sRGB to and from linear sRGB, HSL, HSV, CMYK, OKLab and OKLCH.
@@ -12,7 +12,7 @@
 //! - [`harmony`]: complement, analogous, triadic and split harmonies.
 //! - [`parse`]: the lenient parser that finds a color in pasted text.
 //! - [`format`]: the copy formats, their stable ids and labels, and writing a color in each.
-//! - [`palette`]: the palette data model and the palette file formats (`.gpl`, `.ase`, Shade
+//! - [`palette`]: the palette data model and the palette file formats (`.gpl`, `.ase`, Anchan
 //!   JSON, CSS, SCSS and hex lists), on bytes in and out.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

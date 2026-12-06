@@ -38,31 +38,31 @@ impl Layer {
 /// The layer table, by package name. Keep in step with docs/architecture.md §1; a new crate
 /// is registered here in the same commit.
 pub const LAYERS: &[(&str, Layer)] = &[
-    ("shade-core", Layer::Rank(0)),
-    ("shade-fs", Layer::Rank(1)),
-    ("shade-color", Layer::Rank(1)),
-    ("shade-doc", Layer::Rank(1)),
-    ("shade-render", Layer::Rank(1)),
-    ("shade-measure", Layer::Rank(1)),
-    ("shade-canvas", Layer::Rank(2)),
-    ("shade-platform", Layer::Rank(2)),
-    ("shade-platform-linux", Layer::Rank(3)),
-    ("shade-platform-windows", Layer::Rank(3)),
-    ("shade-platform-macos", Layer::Rank(3)),
-    ("shade-engine", Layer::Rank(4)),
-    ("shade-mcp", Layer::Rank(5)),
-    ("shade-control", Layer::Rank(5)),
-    ("shade-ui-kit", Layer::Rank(5)),
-    ("shade-ui", Layer::Rank(6)),
-    ("shade", Layer::Rank(7)),
+    ("anchan-core", Layer::Rank(0)),
+    ("anchan-fs", Layer::Rank(1)),
+    ("anchan-color", Layer::Rank(1)),
+    ("anchan-doc", Layer::Rank(1)),
+    ("anchan-render", Layer::Rank(1)),
+    ("anchan-measure", Layer::Rank(1)),
+    ("anchan-canvas", Layer::Rank(2)),
+    ("anchan-platform", Layer::Rank(2)),
+    ("anchan-platform-linux", Layer::Rank(3)),
+    ("anchan-platform-windows", Layer::Rank(3)),
+    ("anchan-platform-macos", Layer::Rank(3)),
+    ("anchan-engine", Layer::Rank(4)),
+    ("anchan-mcp", Layer::Rank(5)),
+    ("anchan-control", Layer::Rank(5)),
+    ("anchan-ui-kit", Layer::Rank(5)),
+    ("anchan-ui", Layer::Rank(6)),
+    ("anchan", Layer::Rank(7)),
     ("xtask", Layer::Tool),
 ];
 
 /// Packages allowed to declare a toolkit crate.
-const TOOLKIT_USERS: &[&str] = &["shade-ui-kit", "shade-ui"];
+const TOOLKIT_USERS: &[&str] = &["anchan-ui-kit", "anchan-ui"];
 
 /// Prefix of the packages allowed to declare an OS desktop crate.
-const PLATFORM_PREFIX: &str = "shade-platform-";
+const PLATFORM_PREFIX: &str = "anchan-platform-";
 
 fn is_toolkit(dep: &str) -> bool {
     matches!(dep, "egui" | "eframe" | "winit" | "wgpu")
@@ -96,8 +96,8 @@ pub struct Package {
 /// Runs the check against the workspace at `ctx.root`.
 pub fn run(ctx: &Ctx) -> StepResult {
     let packages = packages(&ctx.metadata(true)?)?;
-    if !is_shade_workspace(&packages) {
-        ctx.say("layers: no crate from the layer table here, not a Shade workspace, skipping");
+    if !is_anchan_workspace(&packages) {
+        ctx.say("layers: no crate from the layer table here, not an Anchan workspace, skipping");
         return Ok(());
     }
     let problems = check(&packages);
@@ -115,8 +115,8 @@ pub fn run(ctx: &Ctx) -> StepResult {
 }
 
 /// True when at least one package is in [`LAYERS`]. Scratch workspaces (such as the gate's
-/// own test fixtures in `ci.rs`) hold none and are not checked; Shade itself holds them all.
-pub fn is_shade_workspace(packages: &[Package]) -> bool {
+/// own test fixtures in `ci.rs`) hold none and are not checked; Anchan itself holds them all.
+pub fn is_anchan_workspace(packages: &[Package]) -> bool {
     packages
         .iter()
         .any(|p| LAYERS.iter().any(|(name, _)| *name == p.name))
@@ -242,19 +242,19 @@ mod tests {
     #[test]
     fn downward_dependencies_pass() {
         let packages = workspace(&[
-            ("shade-engine", &["shade-core", "shade-platform"]),
+            ("anchan-engine", &["anchan-core", "anchan-platform"]),
             (
-                "shade-ui",
-                &["shade-engine", "shade-ui-kit", "egui", "eframe"],
+                "anchan-ui",
+                &["anchan-engine", "anchan-ui-kit", "egui", "eframe"],
             ),
             (
-                "shade-platform-linux",
-                &["shade-platform", "ashpd", "zbus", "serde"],
+                "anchan-platform-linux",
+                &["anchan-platform", "ashpd", "zbus", "serde"],
             ),
-            ("shade-ui-kit", &["egui", "wgpu"]),
-            ("shade-platform-macos", &["objc2", "objc2-app-kit"]),
-            ("shade-fs", &["shade-core"]),
-            ("shade", &["shade-ui", "shade-core", "shade-engine"]),
+            ("anchan-ui-kit", &["egui", "wgpu"]),
+            ("anchan-platform-macos", &["objc2", "objc2-app-kit"]),
+            ("anchan-fs", &["anchan-core"]),
+            ("anchan", &["anchan-ui", "anchan-core", "anchan-engine"]),
         ]);
         assert_eq!(check(&packages), Vec::<String>::new());
     }
@@ -263,31 +263,35 @@ mod tests {
     fn upward_and_same_layer_dependencies_are_rejected_naming_both_crates() {
         for (from, to, needle) in [
             (
-                "shade-core",
-                "shade-engine",
-                "`shade-core` (L0) depends on `shade-engine` (L4)",
+                "anchan-core",
+                "anchan-engine",
+                "`anchan-core` (L0) depends on `anchan-engine` (L4)",
             ),
             (
-                "shade-core",
-                "shade-fs",
-                "`shade-core` (L0) depends on `shade-fs` (L1)",
+                "anchan-core",
+                "anchan-fs",
+                "`anchan-core` (L0) depends on `anchan-fs` (L1)",
             ),
             (
-                "shade-doc",
-                "shade-color",
-                "`shade-doc` (L1) depends on `shade-color` (L1)",
+                "anchan-doc",
+                "anchan-color",
+                "`anchan-doc` (L1) depends on `anchan-color` (L1)",
             ),
             (
-                "shade-color",
-                "shade-fs",
-                "`shade-color` (L1) depends on `shade-fs` (L1)",
+                "anchan-color",
+                "anchan-fs",
+                "`anchan-color` (L1) depends on `anchan-fs` (L1)",
             ),
             (
                 "xtask",
-                "shade-core",
-                "`xtask` (tool) depends on `shade-core` (L0)",
+                "anchan-core",
+                "`xtask` (tool) depends on `anchan-core` (L0)",
             ),
-            ("shade", "xtask", "`shade` (app) depends on `xtask` (tool)"),
+            (
+                "anchan",
+                "xtask",
+                "`anchan` (app) depends on `xtask` (tool)",
+            ),
         ] {
             one_problem(
                 &problems(from, &[to]),
@@ -298,20 +302,20 @@ mod tests {
 
     #[test]
     fn crate_missing_from_the_table_is_rejected() {
-        let mut packages = workspace(&[("shade", &["shade-new"])]);
-        packages.push(pkg("shade-new", &["shade-core"]));
+        let mut packages = workspace(&[("anchan", &["anchan-new"])]);
+        packages.push(pkg("anchan-new", &["anchan-core"]));
         one_problem(
             &check(&packages),
-            &["`shade-new` is not in the layer table"],
+            &["`anchan-new` is not in the layer table"],
         );
     }
 
     #[test]
     fn toolkit_outside_ui_is_rejected() {
         for dep in ["egui", "eframe", "winit", "wgpu", "egui_extras"] {
-            let needle = format!("`shade-engine` depends on `{dep}`");
+            let needle = format!("`anchan-engine` depends on `{dep}`");
             one_problem(
-                &problems("shade-engine", &[dep]),
+                &problems("anchan-engine", &[dep]),
                 &[&needle, "only ui-kit and ui"],
             );
         }
@@ -329,11 +333,11 @@ mod tests {
             "objc2",
             "objc2-app-kit",
         ] {
-            one_problem(&problems("shade-ui", &[dep]), &["only platform-* crates"]);
+            one_problem(&problems("anchan-ui", &[dep]), &["only platform-* crates"]);
         }
         // The `platform` traits crate is not a backend.
         one_problem(
-            &problems("shade-platform", &["zbus"]),
+            &problems("anchan-platform", &["zbus"]),
             &["only platform-* crates"],
         );
     }
@@ -342,11 +346,11 @@ mod tests {
     fn parses_cargo_metadata_output() {
         let meta = serde_json::json!({
             "packages": [
-                {"name": "shade-core", "dependencies": []},
-                {"name": "shade", "id": "x", "dependencies": [
-                    {"name": "shade-core", "rename": null, "kind": null, "optional": false},
-                    {"name": "shade-engine", "rename": "eng", "kind": "dev", "req": "*"},
-                    {"name": "shade-core", "kind": "build"}
+                {"name": "anchan-core", "dependencies": []},
+                {"name": "anchan", "id": "x", "dependencies": [
+                    {"name": "anchan-core", "rename": null, "kind": null, "optional": false},
+                    {"name": "anchan-engine", "rename": "eng", "kind": "dev", "req": "*"},
+                    {"name": "anchan-core", "kind": "build"}
                 ]}
             ],
             "version": 1, "workspace_root": "/w"
@@ -354,8 +358,8 @@ mod tests {
         assert_eq!(
             packages(&meta).unwrap(),
             [
-                pkg("shade-core", &[]),
-                pkg("shade", &["shade-core", "shade-engine"]),
+                pkg("anchan-core", &[]),
+                pkg("anchan", &["anchan-core", "anchan-engine"]),
             ]
         );
     }
@@ -374,11 +378,11 @@ mod tests {
     }
 
     #[test]
-    fn foreign_workspace_is_skipped_but_a_new_shade_crate_is_not() {
-        assert!(!is_shade_workspace(&[pkg("fixture", &[])]));
+    fn foreign_workspace_is_skipped_but_a_new_anchan_crate_is_not() {
+        assert!(!is_anchan_workspace(&[pkg("fixture", &[])]));
         let mut packages = workspace(&[]);
         packages.push(pkg("fixture", &[]));
-        assert!(is_shade_workspace(&packages));
+        assert!(is_anchan_workspace(&packages));
         assert_eq!(check(&packages).len(), 1);
     }
 

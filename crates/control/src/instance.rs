@@ -1,18 +1,18 @@
 //! `platform::Instance` over the control channel: the portable single-instance transport.
 //!
 //! The first process to write a token file pointing at a live listener is primary. A later
-//! one finds the file, pings the port with the token, and becomes secondary when a Shade
+//! one finds the file, pings the port with the token, and becomes secondary when an Anchan
 //! answers. A file whose port does not answer that way is stale and gets replaced. Two
-//! processes racing to replace the same file are settled by [`shade_fs::write_private`]'s
+//! processes racing to replace the same file are settled by [`anchan_fs::write_private`]'s
 //! compare-before-replace: the loser re-reads and forwards to the winner.
 
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use anchan_core::{Error, ErrorCode, Result};
+use anchan_platform::{Incoming, Instance, InstanceRequest, Role};
 use serde_json::Value;
-use shade_core::{Error, ErrorCode, Result};
-use shade_platform::{Incoming, Instance, InstanceRequest, Role};
 
 use crate::{Client, Server, TokenFile, token};
 
@@ -78,7 +78,7 @@ impl ControlInstance {
 
     /// Becomes primary or secondary (see the module docs), retrying lost races.
     fn claim(&mut self) -> Result<Role> {
-        shade_fs::create_dir_all(&self.data_dir)?;
+        anchan_fs::create_dir_all(&self.data_dir)?;
         for _ in 0..ACQUIRE_ATTEMPTS {
             let (file, version) = token::read(&self.data_dir)?;
             if let Some(file) = file
@@ -110,12 +110,12 @@ impl ControlInstance {
         }
         Err(Error::new(
             ErrorCode::Io,
-            "could not settle which Shade is primary; the token file keeps changing",
+            "could not settle which Anchan is primary; the token file keeps changing",
         ))
     }
 }
 
-/// Whether a Shade that knows this token answers on its port.
+/// Whether an Anchan that knows this token answers on its port.
 fn is_live(file: &TokenFile) -> bool {
     Client::connect_to(file)
         .and_then(|mut client| client.ping())
@@ -153,8 +153,8 @@ impl Instance for ControlInstance {
 mod tests {
     use std::time::Instant;
 
+    use anchan_fs::testing::TempDir;
     use serde_json::json;
-    use shade_fs::testing::TempDir;
 
     use super::*;
 

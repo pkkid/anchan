@@ -2,13 +2,13 @@
 //! window around a capture, the defaults in the inspector, Open), and the editor slots once a
 //! document is open.
 
+use anchan_core::Color;
+use anchan_engine::Tool;
+use anchan_ui::snap::{RAIL, open_dialog};
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::ViewportCommand;
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_engine::Tool;
-use shade_ui::snap::{RAIL, open_dialog};
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::snap_support::{TempPng, click_frames, root_commands, run, sent_params, setting};
 use crate::support::{App, WIDE, app, harness, sent};

@@ -1,5 +1,5 @@
 [package]
-name = "shade-engine"
+name = "anchan-engine"
 description = "Session, command registry, undo history, keymap, jobs, settings and the palette store."
 version.workspace = true
 edition.workspace = true
@@ -9,12 +9,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shade-core.workspace = true
-shade-doc.workspace = true
-shade-color.workspace = true
-shade-platform.workspace = true
-shade-fs.workspace = true
-shade-render.workspace = true
+anchan-core.workspace = true
+anchan-doc.workspace = true
+anchan-color.workspace = true
+anchan-platform.workspace = true
+anchan-fs.workspace = true
+anchan-render.workspace = true
 base64.workspace = true
 schemars.workspace = true
 serde.workspace = true

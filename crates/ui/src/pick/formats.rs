@@ -11,6 +11,8 @@
 
 use std::sync::Arc;
 
+use anchan_ui_kit::fonts;
+use anchan_ui_kit::widgets::{Button, Icon, menu};
 use egui::epaint::{Mesh, Shape};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
@@ -18,8 +20,6 @@ use egui::{
     WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_ui_kit::fonts;
-use shade_ui_kit::widgets::{Button, Icon, menu};
 
 use super::stage::text_of;
 use crate::dispatch::Cx;
@@ -306,7 +306,7 @@ fn value_galley(ui: &Ui, cx: &Cx, text: &str, width: f32) -> Arc<Galley> {
 
 /// The star toggle of a row. Its tooltip names the shortcut of a starred format.
 fn star(ui: &mut Ui, cx: &Cx, rect: Rect, format: &Format, slot: Option<usize>) -> egui::Response {
-    let id = ui.scope_id().with(("shade-pick-star", &format.id));
+    let id = ui.scope_id().with(("anchan-pick-star", &format.id));
     let response = ui.interact(rect, id, Sense::click());
     paint_star(ui, cx, rect, slot.is_some(), response.hovered());
     if response.has_focus() {

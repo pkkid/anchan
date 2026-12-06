@@ -1,32 +1,32 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/shade", "xtask"]
+members = ["crates/*", "apps/anchan", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
-repository = "https://github.com/pkkid/shade"
+repository = "https://github.com/pkkid/anchan"
 publish = false
 
 # Shared versions, for internal crates and third-party ones. Add an entry when a crate first
 # uses it (Cargo warns on unused entries); crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
-shade-canvas = { path = "crates/canvas" }
-shade-color = { path = "crates/color" }
-shade-control = { path = "crates/control" }
-shade-core = { path = "crates/core" }
-shade-doc = { path = "crates/doc" }
-shade-engine = { path = "crates/engine" }
-shade-fs = { path = "crates/fs" }
-shade-platform = { path = "crates/platform" }
-shade-platform-linux = { path = "crates/platform-linux" }
-shade-mcp = { path = "crates/mcp" }
-shade-measure = { path = "crates/measure" }
-shade-render = { path = "crates/render" }
-shade-ui = { path = "crates/ui" }
-shade-ui-kit = { path = "crates/ui-kit" }
+anchan-canvas = { path = "crates/canvas" }
+anchan-color = { path = "crates/color" }
+anchan-control = { path = "crates/control" }
+anchan-core = { path = "crates/core" }
+anchan-doc = { path = "crates/doc" }
+anchan-engine = { path = "crates/engine" }
+anchan-fs = { path = "crates/fs" }
+anchan-platform = { path = "crates/platform" }
+anchan-platform-linux = { path = "crates/platform-linux" }
+anchan-mcp = { path = "crates/mcp" }
+anchan-measure = { path = "crates/measure" }
+anchan-render = { path = "crates/render" }
+anchan-ui = { path = "crates/ui" }
+anchan-ui-kit = { path = "crates/ui-kit" }
 # `open_uri` for "Open with..." (crates/platform-linux/src/launcher.rs).
 ashpd = { version = "0.13", default-features = false, features = ["open_uri"] }
 async-io = "2"
@@ -85,18 +85,18 @@ lto = "thin"
 [profile.dev.package."*"]
 opt-level = 2
 
-# The snapshot rasterizer (`shade_ui_kit::testing::raster`) fills every pixel of every UI
+# The snapshot rasterizer (`anchan_ui_kit::testing::raster`) fills every pixel of every UI
 # snapshot; unoptimized, it was most of the UI tests' time. An edit to ui-kit rebuilds it a
 # little slower (docs/development.md).
-[profile.dev.package.shade-ui-kit]
+[profile.dev.package.anchan-ui-kit]
 opt-level = 2
 
 # The renderer draws every Snap preview frame: a drag on a 2560x1440 capture took about 45 ms
 # per frame in it unoptimized, 5 ms at `opt-level = 2` (docs/development.md).
-[profile.dev.package.shade-render]
+[profile.dev.package.anchan-render]
 opt-level = 2
 
 # The image code (PNG decode into `RgbaImage`, crops) runs on every eyedropper pick and capture:
 # a 3440x3360 desktop took about 0.45 s unoptimized, 0.04 s at `opt-level = 2`.
-[profile.dev.package.shade-core]
+[profile.dev.package.anchan-core]
 opt-level = 2

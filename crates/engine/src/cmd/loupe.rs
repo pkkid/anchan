@@ -6,10 +6,10 @@
 //! collection (adding it to the active palette) and `cancel` drops it. Nothing reaches the
 //! Pick color, the palettes or the clipboard until a pick finishes.
 
+use anchan_platform::{CaptureMode, CaptureRequest};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_platform::{CaptureMode, CaptureRequest};
 
 use crate::cmd::pick::finish_picks;
 use crate::loupe::Loupe;
@@ -144,7 +144,7 @@ fn finish(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 /// Runs the pick steps, then closes the loupe. A failure leaves it open with its picks.
 fn close_with(
     session: &mut Session,
-    picks: &[shade_core::Color],
+    picks: &[anchan_core::Color],
     add: bool,
 ) -> Result<Value, CmdError> {
     let mut out = finish_picks(session, picks, add)?;

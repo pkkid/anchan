@@ -1,14 +1,14 @@
 //! The eyedropper over the Fixture: `pick.loupe.*` and `pick.sample` (docs/commands.md, pick).
 #![cfg(test)]
 
-use serde_json::{Value, json};
-use shade_core::{Color, Error, ErrorCode};
-use shade_engine::{Config, History, Session, Tool, WindowRequest};
-use shade_fs::AppDirs;
-use shade_fs::testing::TempDir;
-use shade_platform::{
+use anchan_core::{Color, Error, ErrorCode};
+use anchan_engine::{Config, History, Session, Tool, WindowRequest};
+use anchan_fs::AppDirs;
+use anchan_fs::testing::TempDir;
+use anchan_platform::{
     ClipboardData, ColorSampler, Fixture, Platform, RgbaImage, Service, Services,
 };
+use serde_json::{Value, json};
 
 use crate::support::{fails, hex, run};
 
@@ -83,13 +83,13 @@ fn open_then_commit_sets_copies_and_records_in_the_config_file() {
         "copy-show shows Pick, in the size it was left in"
     );
 
-    // It is in shade.json on disk.
+    // It is in anchan.json on disk.
     let file: Value = serde_json::from_slice(&std::fs::read(dirs.config_file()).unwrap()).unwrap();
     let items = file["palettes"]["items"].as_array().unwrap();
     let today = items
         .iter()
         .find(|p| p["auto"] == "picked_today")
-        .expect("Picked today in shade.json");
+        .expect("Picked today in anchan.json");
     assert_eq!(today["name"], "Picked today");
     assert_eq!(today["colors"].as_array().unwrap().len(), 1);
 

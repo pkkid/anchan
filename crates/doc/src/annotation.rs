@@ -7,9 +7,9 @@
 
 use std::borrow::Cow;
 
+use anchan_core::{AnnotationId, Point, Rect, ValueError};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
-use shade_core::{AnnotationId, Point, Rect, ValueError};
 
 use crate::style::{
     ArrowStyle, HideStyle, LineStyle, NumberStyle, ShapeStyle, StrokeStyle, TextStyle,

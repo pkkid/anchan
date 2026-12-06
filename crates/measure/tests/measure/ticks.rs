@@ -1,10 +1,10 @@
 //! The ruler geometry, tick layout and labels.
 
 use crate::support::{close, ruler};
+use anchan_core::testing::proptest_cases;
+use anchan_core::{PixelRect, ScaleFactor, ValueError};
+use anchan_measure::{Edge, Orientation, Ruler, TickKind, TickLayout, layout};
 use proptest::prelude::*;
-use shade_core::testing::proptest_cases;
-use shade_core::{PixelRect, ScaleFactor, ValueError};
-use shade_measure::{Edge, Orientation, Ruler, TickKind, TickLayout, layout};
 
 const HOSTILE: [f64; 9] = [
     f64::NAN,
@@ -206,7 +206,7 @@ fn hostile_lengths_and_thicknesses_are_refused() {
     assert_eq!(nan, Err(ValueError::NotFinite));
     let long = Ruler::new(Orientation::Horizontal, 1e9, 40.0, one);
     assert_eq!(long, Err(ValueError::OutOfRange));
-    for length in [shade_measure::MIN_LENGTH, shade_measure::MAX_LENGTH] {
+    for length in [anchan_measure::MIN_LENGTH, anchan_measure::MAX_LENGTH] {
         assert!(Ruler::new(Orientation::Horizontal, length, 40.0, one).is_ok());
     }
 }

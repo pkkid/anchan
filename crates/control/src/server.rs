@@ -9,10 +9,10 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use anchan_core::{Error, ErrorCode, Result};
+use anchan_engine::Envelope;
+use anchan_platform::{Incoming, InstanceRequest};
 use serde_json::{Value, json};
-use shade_core::{Error, ErrorCode, Result};
-use shade_engine::Envelope;
-use shade_platform::{Incoming, InstanceRequest};
 
 use crate::{
     ANSWER_TIMEOUT, Line, MAX_LINE_BYTES, RequestLine, envelope_line, error_line, read_line, token,
@@ -122,7 +122,7 @@ impl Server {
         let accept = {
             let stop = Arc::clone(&stop);
             thread::Builder::new()
-                .name("shade-control-accept".into())
+                .name("anchan-control-accept".into())
                 .spawn(move || accept_loop(&listener, &stop, &shared))
                 .map_err(|e| {
                     Error::new(
@@ -211,7 +211,7 @@ fn accept_loop(listener: &TcpListener, stop: &AtomicBool, shared: &Shared) {
         let conn = shared.clone();
         let release = Arc::clone(&counter);
         let spawned = thread::Builder::new()
-            .name("shade-control-conn".into())
+            .name("anchan-control-conn".into())
             .spawn(move || {
                 serve(stream, &conn, busy);
                 release.fetch_sub(1, Ordering::SeqCst);
@@ -310,14 +310,14 @@ fn answer(bytes: &[u8], shared: &Shared, busy: bool) -> Reply {
     if shared.requests.send(Incoming::new(request, tx)).is_err() {
         return Reply::Line(error_line(Error::new(
             ErrorCode::Io,
-            "this Shade is shutting down",
+            "this Anchan is shutting down",
         )));
     }
     match rx.recv_timeout(ANSWER_TIMEOUT) {
         Ok(envelope) => Reply::Line(envelope),
         Err(e) => Reply::Line(error_line(Error::new(
             ErrorCode::Io,
-            format!("the running Shade did not answer: {e}"),
+            format!("the running Anchan did not answer: {e}"),
         ))),
     }
 }

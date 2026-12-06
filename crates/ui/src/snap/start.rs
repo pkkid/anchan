@@ -5,18 +5,18 @@
 //! and the `snap.after_capture.*` switches). A card runs `snap.capture`, and the Look and the
 //! switches run `settings.set`.
 //!
-//! Shade's main window hides before `snap.capture` runs and comes back once it finished (for an
-//! area or screen capture, once Shade's area selector closed), so it is never in the shot. The
+//! Anchan's main window hides before `snap.capture` runs and comes back once it finished (for an
+//! area or screen capture, once Anchan's area selector closed), so it is never in the shot. The
 //! dispatcher queues the capture (it can block on the desktop), so the hide request goes out at
 //! least one frame before the capture starts.
 
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::{Card, Row, Segmented, Switch, on_fill};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Pos2, Rect, Response, RichText,
     Role, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::{Card, Row, Segmented, Switch, on_fill};
 
 use super::looks;
 use crate::dispatch::{Cx, Run, Ticket};
@@ -86,7 +86,7 @@ const CARD: Vec2 = Vec2::new(150.0, 120.0);
 const LOOK: Vec2 = Vec2::new(68.0, 48.0);
 
 /// The start screen's view state: the options for the next capture (not settings: they only
-/// last while Shade runs) and the capture in flight.
+/// last while Anchan runs) and the capture in flight.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StartState {
     /// The mode last captured with, drawn as the primary card.
@@ -95,7 +95,7 @@ pub struct StartState {
     pub delay: usize,
     /// Include the pointer in the shot.
     pub pointer: bool,
-    /// The queued `snap.capture`, while Shade's window is hidden for it.
+    /// The queued `snap.capture`, while Anchan's window is hidden for it.
     capturing: Option<Ticket>,
     /// The capture opened the selector, and the window stays hidden until it closes.
     selecting: bool,
@@ -117,7 +117,7 @@ impl StartState {
         self.capturing.is_some() || self.selecting
     }
 
-    /// Hides Shade's window and runs `snap.capture` for `mode`. A command that does not queue
+    /// Hides Anchan's window and runs `snap.capture` for `mode`. A command that does not queue
     /// (it failed at once) shows the window again straight away.
     pub fn capture(&mut self, ui: &Ui, cx: &mut Cx, mode: Mode) {
         if self.capturing.is_some() {
@@ -139,7 +139,7 @@ impl StartState {
             && cx.finished(ticket).is_some()
         {
             self.capturing = None;
-            // An area or screen capture opened Shade's selector: stay hidden until it
+            // An area or screen capture opened Anchan's selector: stay hidden until it
             // closes, so the window is never over it.
             self.selecting = cx.session().selection().is_some();
             if !self.selecting {
@@ -217,7 +217,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut StartState) {
     ui.add_space(5.0 * g);
 
     // The delay and pointer options, centered on the width they had last frame.
-    let width_id = egui::Id::unique("shade-snap-options-width");
+    let width_id = egui::Id::unique("anchan-snap-options-width");
     let last_w: Option<f32> = ui.data(|d| d.get_temp(width_id));
     let avail = ui.available_rect_before_wrap();
     let x = last_w.map_or(avail.min.x, |w| avail.center().x - w / 2.0);
@@ -239,7 +239,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut StartState) {
             plain_text(ui, "Delay", t.colors.fg);
             ui.add(Segmented::new(
                 &t,
-                "shade-snap-delay",
+                "anchan-snap-delay",
                 &mut state.delay,
                 &DELAY_LABELS,
             ));
@@ -256,7 +256,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut StartState) {
     ui.allocate_exact_size(Vec2::new(pill.width(), pill.height()), Sense::hover());
     ui.add_space(3.0 * g);
     ui.label(
-        RichText::new("Shade asks the desktop for the screenshot, then opens it here.")
+        RichText::new("Anchan asks the desktop for the screenshot, then opens it here.")
             .size(t.type_scale.caption)
             .color(t.colors.fg_dim),
     );
@@ -291,7 +291,7 @@ fn mode_card(ui: &mut Ui, t: &Tokens, mode: Mode, primary: bool, rect: Rect) -> 
     let c = &t.colors;
     let response = ui.interact(
         rect,
-        egui::Id::unique(("shade-snap-mode", mode.label())),
+        egui::Id::unique(("anchan-snap-mode", mode.label())),
         Sense::click(),
     );
     let name = mode.label();

@@ -1,5 +1,5 @@
 [package]
-name = "shade-core"
+name = "anchan-core"
 description = "Shared ids, geometry (f64, physical px plus scale factor), color types, the RGBA image type and errors."
 version.workspace = true
 edition.workspace = true

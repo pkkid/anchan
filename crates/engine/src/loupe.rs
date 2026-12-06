@@ -7,8 +7,8 @@
 //! here until `pick.loupe.finish` saves them or `pick.loupe.cancel` drops them, so a cancelled
 //! loupe changes nothing.
 
-use shade_core::{Color, Error, ScaleFactor};
-use shade_platform::{MonitorLayout, RgbaImage, Screenshot};
+use anchan_core::{Color, Error, ScaleFactor};
+use anchan_platform::{MonitorLayout, RgbaImage, Screenshot};
 
 /// The most colors one multi-pick collects.
 pub const MAX_PICKS: usize = 64;
@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(l.sample(1, 0).unwrap().to_rgba8(), [0, 0, 255, 255]);
         assert_eq!(
             l.sample(2, 0).unwrap_err().code,
-            shade_core::ErrorCode::BadParams
+            anchan_core::ErrorCode::BadParams
         );
         assert_eq!(l.scale().get(), 2.0);
     }

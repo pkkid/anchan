@@ -1,17 +1,17 @@
-//! Launch: the shortcut lines (`shade pick`, `shade snap`, `shade ruler`) and the test-only
-//! headless primary `shade serve`.
+//! Launch: the shortcut lines (`anchan pick`, `anchan snap`, `anchan ruler`) and the test-only
+//! headless primary `anchan serve`.
 //!
-//! A launch is one command (`Launch`). Shade first settles which process is primary through
+//! A launch is one command (`Launch`). Anchan first settles which process is primary through
 //! single instance (`Single`):
 //!
-//! - **Secondary**: another Shade runs. The command is forwarded to it, its envelope printed,
+//! - **Secondary**: another Anchan runs. The command is forwarded to it, its envelope printed,
 //!   and this process exits at once. That is what makes a GNOME shortcut feel instant.
 //! - **Primary**: this process runs the command itself, on a session over the desktop
-//!   platform (`shade_platform_linux::platform()`) with the UI, or over a Fixture with no
+//!   platform (`anchan_platform_linux::platform()`) with the UI, or over a Fixture with no
 //!   window when `--screen` is given. Either way it then serves requests later launches
 //!   forward, until its last window closes (headless: until the loupe closes).
 //!
-//! Single instance is D-Bus name ownership on Linux. `SHADE_INSTANCE=control` picks the
+//! Single instance is D-Bus name ownership on Linux. `ANCHAN_INSTANCE=control` picks the
 //! loopback control channel instead (tests, and the fallback when there is no session bus).
 //! A forward that fails because the primary went away settles again, so a dead instance never
 //! blocks a launch: the stale one is replaced and this process becomes primary.
@@ -21,17 +21,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use anchan_control::ControlInstance;
+use anchan_core::{Error, ErrorCode, SystemClock};
+use anchan_engine::{Config, Envelope, Mode, Session, Tool, WindowRequest};
+use anchan_fs::AppDirs;
+use anchan_platform::{Fixture, Incoming, Instance, InstanceRequest, Platform, Role};
 use serde_json::{Value, json};
-use shade_control::ControlInstance;
-use shade_core::{Error, ErrorCode, SystemClock};
-use shade_engine::{Config, Envelope, Mode, Session, Tool, WindowRequest};
-use shade_fs::AppDirs;
-use shade_platform::{Fixture, Incoming, Instance, InstanceRequest, Platform, Role};
 
 use crate::cli::{EXIT_FAILED, EXIT_OK, Usage, cannot_start, envelope_text, write_envelope};
 
 /// Chooses the single-instance transport: `control` or `dbus` (the default on Linux).
-pub const INSTANCE_ENV: &str = "SHADE_INSTANCE";
+pub const INSTANCE_ENV: &str = "ANCHAN_INSTANCE";
 
 /// How long a headless primary waits for a request before it looks at the session again.
 const POLL: Duration = Duration::from_millis(100);
@@ -39,7 +39,7 @@ const POLL: Duration = Duration::from_millis(100);
 /// What a shortcut line asks for: one command, and the window a new primary starts with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Launch {
-    /// The command id, forwarded as is to a running Shade.
+    /// The command id, forwarded as is to a running Anchan.
     pub id: String,
     /// Its params (an object).
     pub params: Value,
@@ -81,7 +81,7 @@ impl Launch {
     }
 }
 
-/// Single instance from `SHADE_INSTANCE`: D-Bus on Linux, or the control channel.
+/// Single instance from `ANCHAN_INSTANCE`: D-Bus on Linux, or the control channel.
 pub struct Single {
     transport: Transport,
     data_dir: PathBuf,
@@ -89,15 +89,15 @@ pub struct Single {
 
 /// The single-instance mechanism behind [`Single`].
 enum Transport {
-    /// The loopback control channel (`shade-control`): tests, and Windows and macOS later.
+    /// The loopback control channel (`anchan-control`): tests, and Windows and macOS later.
     Control(ControlInstance),
-    /// Ownership of `io.github.pkkid.Shade` on the session bus.
+    /// Ownership of `io.github.pkkid.Anchan` on the session bus.
     #[cfg(unix)]
-    Dbus(shade_platform_linux::DbusInstance),
+    Dbus(anchan_platform_linux::DbusInstance),
 }
 
 impl Single {
-    /// The transport `SHADE_INSTANCE` asks for (`control`, or `dbus`, the default on Unix),
+    /// The transport `ANCHAN_INSTANCE` asks for (`control`, or `dbus`, the default on Unix),
     /// with the control channel's token file in `data_dir`. An unknown value is a usage
     /// error.
     pub fn from_env(data_dir: &Path) -> Result<Single, Usage> {
@@ -106,7 +106,7 @@ impl Single {
             Some("control") => Transport::Control(ControlInstance::new(data_dir)),
             #[cfg(unix)]
             None | Some("" | "dbus") => {
-                Transport::Dbus(shade_platform_linux::DbusInstance::session())
+                Transport::Dbus(anchan_platform_linux::DbusInstance::session())
             }
             #[cfg(not(unix))]
             None | Some("") => Transport::Control(ControlInstance::new(data_dir)),
@@ -160,11 +160,11 @@ impl Instance for Single {
 pub enum Settled {
     /// This process is primary and holds the instance.
     Primary(Box<dyn Instance>),
-    /// Another Shade ran the command; this is its envelope as JSON text.
+    /// Another Anchan ran the command; this is its envelope as JSON text.
     Forwarded(String),
 }
 
-/// Settles which process runs `launch`: forwards it when another Shade is primary, and
+/// Settles which process runs `launch`: forwards it when another Anchan is primary, and
 /// otherwise keeps the claimed instance. `fresh` makes a new, unclaimed instance; a forward
 /// that fails because the primary is gone settles once more with a fresh one, so a stale
 /// primary is replaced instead of failing the launch. A primary that is alive but fails to
@@ -192,7 +192,7 @@ pub fn settle(
     Err(last.unwrap_or_else(|| Error::internal("single instance did not settle")))
 }
 
-/// The app dirs, from `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` or the platform defaults.
+/// The app dirs, from `ANCHAN_DATA_DIR` and `ANCHAN_CONFIG_DIR` or the platform defaults.
 fn dirs() -> Result<AppDirs, Usage> {
     AppDirs::from_env().map_err(cannot_start)
 }
@@ -226,23 +226,23 @@ fn primary_session(dirs: &AppDirs, screen: Option<&Path>) -> Result<Session, Usa
 
 /// Runs the UI over a Fixture whose screen is this PNG, as `--screen` does headless, for a dev
 /// run in `scripts/headless-run.sh` (which has no screenshot portal).
-const UI_SCREEN_ENV: &str = "SHADE_UI_SCREEN";
+const UI_SCREEN_ENV: &str = "ANCHAN_UI_SCREEN";
 /// The fixture's monitors for such a run: `name,x,y,width,height` per monitor, separated by
 /// `;`, in logical pixels at scale 1. Unset, the layout is unknown (one monitor).
-const UI_MONITORS_ENV: &str = "SHADE_UI_MONITORS";
+const UI_MONITORS_ENV: &str = "ANCHAN_UI_MONITORS";
 
 /// The monitors [`UI_MONITORS_ENV`] names, when set; a malformed entry is left out.
-fn dev_monitors() -> Option<Vec<shade_platform::Monitor>> {
+fn dev_monitors() -> Option<Vec<anchan_platform::Monitor>> {
     let spec = std::env::var(UI_MONITORS_ENV).ok()?;
     Some(spec.split(';').filter_map(parse_monitor).collect())
 }
 
-fn parse_monitor(entry: &str) -> Option<shade_platform::Monitor> {
+fn parse_monitor(entry: &str) -> Option<anchan_platform::Monitor> {
     let mut f = entry.split(',').map(str::trim);
     let name = f.next()?.to_owned();
     let mut num = || f.next()?.parse::<i64>().ok();
     let (x, y, width, height) = (num()?, num()?, num()?, num()?);
-    Some(shade_platform::Monitor {
+    Some(anchan_platform::Monitor {
         name,
         x: i32::try_from(x).ok()?,
         y: i32::try_from(y).ok()?,
@@ -255,7 +255,7 @@ fn parse_monitor(entry: &str) -> Option<shade_platform::Monitor> {
 /// The real desktop backend.
 #[cfg(unix)]
 fn desktop_platform() -> Platform {
-    shade_platform_linux::platform()
+    anchan_platform_linux::platform()
 }
 
 // Windows and macOS get their backends in M6; until then a fixture keeps the binary usable.
@@ -277,7 +277,7 @@ pub fn launch(launch: &Launch, screen: Option<&Path>, out: &mut dyn Write) -> Re
         Ok(Settled::Primary(instance)) => instance,
         Err(e) => {
             return Err(Usage(format!(
-                "cannot reach the running Shade: {}",
+                "cannot reach the running Anchan: {}",
                 e.message
             )));
         }
@@ -291,15 +291,15 @@ pub fn launch(launch: &Launch, screen: Option<&Path>, out: &mut dyn Write) -> Re
     }
 }
 
-/// `shade serve [--screen PNG]`: a primary with no window that runs forwarded requests until
-/// `app.quit`. It prints one ready line first. A running Shade makes it fail: there is never
+/// `anchan serve [--screen PNG]`: a primary with no window that runs forwarded requests until
+/// `app.quit`. It prints one ready line first. A running Anchan makes it fail: there is never
 /// a second primary.
 pub fn serve(screen: Option<&Path>, out: &mut dyn Write) -> Result<u8, Usage> {
     let dirs = dirs()?;
     let mut instance = Single::from_env(dirs.data_dir())?;
     match instance.acquire() {
         Ok(Role::Primary) => {}
-        Ok(Role::Secondary) => return Err(Usage("a Shade is already running".to_owned())),
+        Ok(Role::Secondary) => return Err(Usage("an Anchan is already running".to_owned())),
         Err(e) => return Err(cannot_start(e)),
     }
     let mut session = primary_session(&dirs, screen)?;
@@ -378,7 +378,8 @@ fn ui(
         Prepared::Exit(code) => return Ok(code),
     };
     let host = Host { app, instance };
-    match shade_ui::eframe::run_native("Shade", options, Box::new(move |_cc| Ok(Box::new(host)))) {
+    match anchan_ui::eframe::run_native("Anchan", options, Box::new(move |_cc| Ok(Box::new(host))))
+    {
         Ok(()) => Ok(EXIT_OK),
         Err(e) => Err(Usage(format!("cannot open a window: {e}"))),
     }
@@ -387,16 +388,16 @@ fn ui(
 /// What a new UI primary does after its launch command ran.
 enum Prepared {
     /// Run the UI: the app and its window options.
-    Ui(Box<(shade_ui::ShadeApp, shade_ui::eframe::NativeOptions)>),
+    Ui(Box<(anchan_ui::AnchanApp, anchan_ui::eframe::NativeOptions)>),
     /// Exit with this code and start no UI: the command failed (its envelope is printed),
     /// or it opened no window (a capture that only copied or saved).
     Exit(u8),
 }
 
 /// Makes a new UI primary's app and window options, running the launch command exactly once:
-/// before the UI when it opens what it needs itself (a capture, so no Shade window is in the
+/// before the UI when it opens what it needs itself (a capture, so no Anchan window is in the
 /// shot), else right after its window is made. The root viewport starts as the window the
-/// command opened (`ShadeApp::native_options`), so no other window is ever mapped.
+/// command opened (`AnchanApp::native_options`), so no other window is ever mapped.
 fn prepare_ui(
     mut session: Session,
     launch: &Launch,
@@ -412,10 +413,10 @@ fn prepare_ui(
         }
         let main = main_window(&session.take_window_requests());
         let mut app =
-            shade_ui::ShadeApp::new(session, main.unwrap_or(Tool::Pick)).map_err(cannot_start)?;
+            anchan_ui::AnchanApp::new(session, main.unwrap_or(Tool::Pick)).map_err(cannot_start)?;
         if main.is_none() {
             // Only what the command opened (the loupe, the area selector), or nothing at all.
-            app.close(shade_ui::Window::Main);
+            app.close(anchan_ui::Window::Main);
         }
         if !app.has_open_window() {
             let _ = write_envelope(out, &envelope);
@@ -426,8 +427,8 @@ fn prepare_ui(
     };
     // The window is already open; run the command in it (an `app.open` too, so a new primary
     // goes through `Session::execute` exactly as a forwarded launch does).
-    let mut app = shade_ui::ShadeApp::new(session, tool).map_err(cannot_start)?;
-    if let shade_ui::Run::Failed(e) = app.run(&launch.id, launch.params.clone()) {
+    let mut app = anchan_ui::AnchanApp::new(session, tool).map_err(cannot_start)?;
+    if let anchan_ui::Run::Failed(e) = app.run(&launch.id, launch.params.clone()) {
         let _ = write_envelope(out, &Envelope::err(e, Vec::new()));
         return Ok(Prepared::Exit(EXIT_FAILED));
     }
@@ -446,14 +447,14 @@ fn main_window(requests: &[WindowRequest]) -> Option<Tool> {
     })
 }
 
-/// The eframe app of a UI primary: [`shade_ui::ShadeApp`] plus the forwarded requests.
+/// The eframe app of a UI primary: [`anchan_ui::AnchanApp`] plus the forwarded requests.
 struct Host {
-    app: shade_ui::ShadeApp,
+    app: anchan_ui::AnchanApp,
     instance: Box<dyn Instance>,
 }
 
-impl shade_ui::eframe::App for Host {
-    fn logic(&mut self, ctx: &shade_ui::egui::Context, frame: &mut shade_ui::eframe::Frame) {
+impl anchan_ui::eframe::App for Host {
+    fn logic(&mut self, ctx: &anchan_ui::egui::Context, frame: &mut anchan_ui::eframe::Frame) {
         for incoming in self.instance.take_requests() {
             let params = params_of(&incoming.request);
             let envelope = ui_answer(&mut self.app, &incoming.request.id, params);
@@ -467,20 +468,20 @@ impl shade_ui::eframe::App for Host {
 
     /// The app's own clear color (transparent), not eframe's default dark gray, which would
     /// show through the rounded corners and the ruler's translucent surface.
-    fn clear_color(&self, visuals: &shade_ui::egui::Visuals) -> [f32; 4] {
+    fn clear_color(&self, visuals: &anchan_ui::egui::Visuals) -> [f32; 4] {
         self.app.clear_color(visuals)
     }
 
-    fn ui(&mut self, ui: &mut shade_ui::egui::Ui, frame: &mut shade_ui::eframe::Frame) {
+    fn ui(&mut self, ui: &mut anchan_ui::egui::Ui, frame: &mut anchan_ui::eframe::Frame) {
         self.app.ui(ui, frame);
     }
 }
 
-/// Runs a forwarded request in a running UI. A file opened in Snap (`shade snap --open`) also
+/// Runs a forwarded request in a running UI. A file opened in Snap (`anchan snap --open`) also
 /// shows the Snap window, as it does in a new primary.
-fn ui_answer(app: &mut shade_ui::ShadeApp, id: &str, params: Value) -> Envelope {
+fn ui_answer(app: &mut anchan_ui::AnchanApp, id: &str, params: Value) -> Envelope {
     let run = app.run(id, params);
-    if id == "snap.open" && matches!(run, shade_ui::Run::Done(_)) {
+    if id == "snap.open" && matches!(run, anchan_ui::Run::Done(_)) {
         let _ = app.run("app.open", json!({ "tool": Tool::Snap }));
     }
     ui_envelope(run, id)
@@ -488,12 +489,12 @@ fn ui_answer(app: &mut shade_ui::ShadeApp, id: &str, params: Value) -> Envelope 
 
 /// The envelope for a request the UI ran. A command that can block on the desktop is queued
 /// for the next frame (`Dispatcher::pump`), so its answer is `{ "queued": id }`; its failure,
-/// if any, shows as a toast in the running Shade.
-fn ui_envelope(run: shade_ui::Run, id: &str) -> Envelope {
+/// if any, shows as a toast in the running Anchan.
+fn ui_envelope(run: anchan_ui::Run, id: &str) -> Envelope {
     match run {
-        shade_ui::Run::Done(value) => Envelope::ok(value),
-        shade_ui::Run::Failed(error) => Envelope::err(error, Vec::new()),
-        shade_ui::Run::Started(_) => Envelope::ok(json!({ "queued": id })),
+        anchan_ui::Run::Done(value) => Envelope::ok(value),
+        anchan_ui::Run::Failed(error) => Envelope::err(error, Vec::new()),
+        anchan_ui::Run::Started(_) => Envelope::ok(json!({ "queued": id })),
     }
 }
 
@@ -536,8 +537,8 @@ mod tests {
 
     #[test]
     fn the_host_keeps_the_app_clear_color() {
-        use shade_ui::eframe::App;
-        let app = shade_ui::ShadeApp::new(Session::new().unwrap(), Tool::Pick).unwrap();
+        use anchan_ui::eframe::App;
+        let app = anchan_ui::AnchanApp::new(Session::new().unwrap(), Tool::Pick).unwrap();
         let host = Host {
             app,
             instance: Box::new(Scripted {
@@ -545,7 +546,7 @@ mod tests {
                 forward: Ok(String::new()),
             }),
         };
-        let visuals = shade_ui::egui::Visuals::dark();
+        let visuals = anchan_ui::egui::Visuals::dark();
         assert_eq!(host.clear_color(&visuals), [0.0; 4], "transparent");
     }
 
@@ -578,7 +579,7 @@ mod tests {
     }
 
     fn gone() -> Error {
-        Error::new(ErrorCode::Io, "the running Shade did not answer")
+        Error::new(ErrorCode::Io, "the running Anchan did not answer")
     }
 
     #[test]
@@ -633,14 +634,14 @@ mod tests {
 
     #[test]
     fn ui_answers_say_when_a_command_was_queued() {
-        let done = ui_envelope(shade_ui::Run::Done(json!({"x": 1})), "a.b");
+        let done = ui_envelope(anchan_ui::Run::Done(json!({"x": 1})), "a.b");
         assert_eq!(
             serde_json::to_value(&done).unwrap(),
             json!({"ok": true, "result": {"x": 1}})
         );
-        let failed = ui_envelope(shade_ui::Run::Failed(Error::bad_params("no")), "a.b");
+        let failed = ui_envelope(anchan_ui::Run::Failed(Error::bad_params("no")), "a.b");
         assert!(!failed.is_ok());
-        let queued = ui_envelope(shade_ui::Run::Started(ticket()), "pick.loupe.open");
+        let queued = ui_envelope(anchan_ui::Run::Started(ticket()), "pick.loupe.open");
         assert_eq!(
             serde_json::to_value(&queued).unwrap(),
             json!({"ok": true, "result": {"queued": "pick.loupe.open"}})
@@ -648,11 +649,11 @@ mod tests {
     }
 
     /// A ticket, as the dispatcher hands out for a queued command.
-    fn ticket() -> shade_ui::Ticket {
-        let mut dispatch = shade_ui::Dispatcher::new();
+    fn ticket() -> anchan_ui::Ticket {
+        let mut dispatch = anchan_ui::Dispatcher::new();
         let mut session = Session::new().unwrap();
         match dispatch.run(&mut session, "pick.loupe.open", json!({})) {
-            shade_ui::Run::Started(ticket) => ticket,
+            anchan_ui::Run::Started(ticket) => ticket,
             other => panic!("pick.loupe.open should queue: {other:?}"),
         }
     }
@@ -673,7 +674,7 @@ mod tests {
     /// The app and options of a launch that starts the UI.
     fn ui_of(
         prepared: Result<Prepared, Usage>,
-    ) -> (shade_ui::ShadeApp, shade_ui::eframe::NativeOptions) {
+    ) -> (anchan_ui::AnchanApp, anchan_ui::eframe::NativeOptions) {
         match prepared {
             Ok(Prepared::Ui(ui)) => *ui,
             Ok(Prepared::Exit(code)) => panic!("the launch exited with {code}"),
@@ -688,9 +689,9 @@ mod tests {
         let (app, options) = ui_of(prepare_ui(fixture_session(1), &launch, &mut out));
         assert_eq!(app.main_tool(), Some(Tool::Pick));
         assert_eq!(app.session().mode(Tool::Pick), Mode::Mini);
-        assert_eq!(app.root_window(), shade_ui::Window::Main);
+        assert_eq!(app.root_window(), anchan_ui::Window::Main);
         assert_eq!(options.viewport.title.as_deref(), Some("Pick"));
-        assert_eq!(options.viewport.inner_size, Some(shade_ui::mini::SIZE));
+        assert_eq!(options.viewport.inner_size, Some(anchan_ui::mini::SIZE));
         assert_eq!(options.viewport.resizable, Some(false));
         assert_ne!(options.viewport.visible, Some(false));
     }
@@ -700,9 +701,9 @@ mod tests {
         let launch = Launch::command("pick.loupe.open", json!({}));
         let mut out = Vec::new();
         let (app, options) = ui_of(prepare_ui(fixture_session(4), &launch, &mut out));
-        assert!(app.is_open(shade_ui::Window::Loupe));
+        assert!(app.is_open(anchan_ui::Window::Loupe));
         assert_eq!(app.main_tool(), None);
-        assert_eq!(app.root_window(), shade_ui::Window::Loupe);
+        assert_eq!(app.root_window(), anchan_ui::Window::Loupe);
         assert_eq!(options.viewport.fullscreen, Some(true));
         assert_ne!(options.viewport.visible, Some(false));
     }
@@ -724,7 +725,7 @@ mod tests {
 
     /// A session over a fixture screen of `width` x 1 white pixels.
     fn fixture_session(width: u32) -> Session {
-        let screen = shade_platform::RgbaImage::new(width, 1, vec![255; 4 * width as usize]);
+        let screen = anchan_platform::RgbaImage::new(width, 1, vec![255; 4 * width as usize]);
         Session::new()
             .unwrap()
             .with_platform(Platform::fixture(&Fixture::with_screen(screen.unwrap())))
@@ -737,8 +738,8 @@ mod tests {
         let (mut app, options) = ui_of(prepare_ui(fixture_session(2), &launch, &mut out));
         assert!(out.is_empty());
         assert_eq!(app.main_tool(), Some(Tool::Snap));
-        assert_eq!(app.root_window(), shade_ui::Window::Main);
-        assert_eq!(options.viewport.title.as_deref(), Some("Shade"));
+        assert_eq!(app.root_window(), anchan_ui::Window::Main);
+        assert_eq!(options.viewport.title.as_deref(), Some("Anchan"));
         assert_ne!(options.viewport.visible, Some(false));
         // Nothing runs or waits in the UI: a second capture would be queued for its first frame.
         assert_eq!(app.dispatcher().sent().count(), 0);
@@ -746,7 +747,7 @@ mod tests {
         // One capture is one undo step: undoing it leaves no document.
         assert!(matches!(
             app.run("snap.undo", json!({})),
-            shade_ui::Run::Done(_)
+            anchan_ui::Run::Done(_)
         ));
         assert_eq!(app.session().snap().to_json()["open"], false);
     }
@@ -758,13 +759,13 @@ mod tests {
             let mut out = Vec::new();
             let (app, options) = ui_of(prepare_ui(fixture_session(2), &launch, &mut out));
             assert!(out.is_empty(), "{mode}");
-            assert!(app.is_open(shade_ui::Window::Select), "{mode}");
+            assert!(app.is_open(anchan_ui::Window::Select), "{mode}");
             assert_eq!(
                 app.main_tool(),
                 None,
                 "the editor opens after the selection"
             );
-            assert_eq!(app.root_window(), shade_ui::Window::Select);
+            assert_eq!(app.root_window(), anchan_ui::Window::Select);
             assert_eq!(options.viewport.fullscreen, Some(true));
             assert_eq!(options.viewport.title.as_deref(), Some("Select area"));
             assert_eq!(app.session().snap().to_json()["open"], false);
@@ -785,11 +786,11 @@ mod tests {
 
     #[test]
     fn a_running_ui_shows_snap_for_a_forwarded_open() {
-        let dir = shade_fs::testing::TempDir::new("M3.21-ui-open").unwrap();
+        let dir = anchan_fs::testing::TempDir::new("M3.21-ui-open").unwrap();
         let path = dir.path().join("shot.png");
-        let png = shade_platform::RgbaImage::new(1, 1, vec![9, 9, 9, 255]).unwrap();
+        let png = anchan_platform::RgbaImage::new(1, 1, vec![9, 9, 9, 255]).unwrap();
         std::fs::write(&path, png.to_png().unwrap()).unwrap();
-        let mut app = shade_ui::ShadeApp::new(fixture_session(1), Tool::Pick).unwrap();
+        let mut app = anchan_ui::AnchanApp::new(fixture_session(1), Tool::Pick).unwrap();
         let missing = ui_answer(&mut app, "snap.open", json!({"path": "/nope/M3.21.png"}));
         assert!(!missing.is_ok());
         assert_eq!(app.session().pending_window_requests(), 0);
@@ -809,20 +810,20 @@ mod tests {
         let mut out = Vec::new();
         let (mut app, options) = ui_of(prepare_ui(fixture_session(1), &launch, &mut out));
         assert!(out.is_empty());
-        assert!(app.is_open(shade_ui::Window::Ruler));
+        assert!(app.is_open(anchan_ui::Window::Ruler));
         assert_eq!(app.main_tool(), None);
         // The root viewport is the ruler itself, so no main window is ever mapped.
-        assert_eq!(app.root_window(), shade_ui::Window::Ruler);
+        assert_eq!(app.root_window(), anchan_ui::Window::Ruler);
         assert_eq!(options.viewport.title.as_deref(), Some("Ruler"));
         assert_eq!(options.viewport.transparent, Some(true));
         assert_ne!(options.viewport.visible, Some(false));
         assert_eq!(app.session().pending_window_requests(), 1);
         let ruler = app.run("settings.get", json!({"key": "ruler.orientation"}));
         assert!(
-            matches!(&ruler, shade_ui::Run::Done(v) if v["value"] == "vertical"),
+            matches!(&ruler, anchan_ui::Run::Done(v) if v["value"] == "vertical"),
             "{ruler:?}"
         );
-        // A forwarded `shade ruler` in the running UI raises the ruler again.
+        // A forwarded `anchan ruler` in the running UI raises the ruler again.
         let raised = ui_answer(&mut app, "ruler.show", json!({}));
         assert!(raised.is_ok());
         assert_eq!(app.session().pending_window_requests(), 2);
@@ -838,7 +839,7 @@ mod tests {
         };
         answer(&mut session, Incoming::new(request, tx));
         let reply: Value = serde_json::from_str(&rx.recv().unwrap()).unwrap();
-        assert_eq!(reply["result"]["name"], "Shade");
+        assert_eq!(reply["result"]["name"], "Anchan");
     }
 
     #[test]

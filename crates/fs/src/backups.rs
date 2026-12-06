@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use shade_core::{Clock, Error, ErrorCode, Result};
+use anchan_core::{Clock, Error, ErrorCode, Result};
 
 use crate::atomic::{self, create_dir_all};
 use crate::hash::Version;
@@ -16,7 +16,7 @@ const STAMP_DIGITS: usize = 20;
 /// Keeps up to `keep` copies of each file in one directory, newest first.
 ///
 /// A copy of `blue.json` is named `blue.json.<unix-ms>.bak`. Taking a backup is a normal
-/// atomic write; the oldest copies beyond `keep` are then removed. They are Shade's own extra
+/// atomic write; the oldest copies beyond `keep` are then removed. They are Anchan's own extra
 /// copies, so removing them does not go through the trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Backups {

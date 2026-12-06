@@ -28,7 +28,7 @@ fn a_second_primary_never_starts_while_one_runs() -> TestResult {
     let state = home.request("pick.loupe.cancel", json!({}))?;
     assert_eq!(state["ok"], true, "{state}");
     let token: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        home.data_dir().join(shade_control::token::TOKEN_FILE),
+        home.data_dir().join(anchan_control::token::TOKEN_FILE),
     )?)?;
     assert_eq!(token["pid"], pid);
     Ok(())
@@ -43,7 +43,7 @@ fn a_launch_after_the_primary_died_starts_a_new_primary() -> TestResult {
     first.kill()?;
     assert!(
         home.data_dir()
-            .join(shade_control::token::TOKEN_FILE)
+            .join(anchan_control::token::TOKEN_FILE)
             .exists()
     );
 
@@ -68,10 +68,10 @@ fn an_unknown_instance_transport_is_a_usage_error() -> TestResult {
     let home = Home::new("M2.19-env")?;
     let out = home
         .command(&["pick"])
-        .env("SHADE_INSTANCE", "carrier-pigeon")
+        .env("ANCHAN_INSTANCE", "carrier-pigeon")
         .output()?;
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
-    assert!(String::from_utf8(out.stderr)?.contains("SHADE_INSTANCE"));
+    assert!(String::from_utf8(out.stderr)?.contains("ANCHAN_INSTANCE"));
     Ok(())
 }

@@ -10,7 +10,7 @@
 //! from its top left corner, which stays put, so the ruler does not move and the menu opens at
 //! the pointer. The ruler keeps its own size in the top left corner and the rest of the window
 //! is transparent. Once the window has grown (or the compositor would not grow it), the menu is
-//! the ui-kit popover at the pointer, so it looks and behaves like every other Shade menu
+//! the ui-kit popover at the pointer, so it looks and behaves like every other Anchan menu
 //! (hover and arrow keys open submenus, Esc closes). It closes when an item fires, on a click
 //! outside the menu (in the grown window, so that click does not reach the window below), on
 //! Esc, on a click on the ruler, and when the ruler window loses the focus; the window then
@@ -20,14 +20,14 @@
 //! GNOME the app answers with a toast naming Alt+Space ([`super::WINDOW_MENU_HINT`]), and the
 //! item's tooltip says so before it is clicked ([`KEEP_ON_TOP_NOTE`]).
 
+use anchan_core::Color;
+use anchan_engine::ruler::Preset;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::menu::{self as kit_menu, Menu};
+use anchan_ui_kit::widgets::swatch::Swatch;
+use anchan_ui_kit::widgets::{Button, Icon};
 use egui::{Id, Pos2, Rect, Response, Sense, TextStyle, Ui, Vec2, ViewportId};
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_engine::ruler::Preset;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::menu::{self as kit_menu, Menu};
-use shade_ui_kit::widgets::swatch::Swatch;
-use shade_ui_kit::widgets::{Button, Icon};
 
 use super::settings;
 use crate::app::hex_color;
@@ -131,7 +131,7 @@ struct State {
 }
 
 fn state_id() -> Id {
-    Id::unique("shade-ruler-menu-state")
+    Id::unique("anchan-ruler-menu-state")
 }
 
 fn state(ctx: &egui::Context) -> State {

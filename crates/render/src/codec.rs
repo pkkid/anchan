@@ -2,7 +2,7 @@
 //!
 //! [`encode`] turns a rendered [`RgbaImage`] into file bytes. Every encoder is pure Rust:
 //!
-//! - **PNG** is 8-bit RGBA, lossless, through `shade-core`'s encoder, so a PNG export decodes
+//! - **PNG** is 8-bit RGBA, lossless, through `anchan-core`'s encoder, so a PNG export decodes
 //!   to exactly the rendered pixels.
 //! - **JPEG** has no alpha, so the image is laid over white first. `quality` is 1 to 100.
 //! - **WebP** is lossless (VP8L), the only kind a pure Rust encoder writes today; it keeps
@@ -13,7 +13,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use shade_core::{Error, RgbaImage};
+use anchan_core::{Error, RgbaImage};
 
 /// The JPEG quality used when none is given.
 pub const DEFAULT_JPEG_QUALITY: u8 = 90;

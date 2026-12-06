@@ -1,4 +1,4 @@
-# shade-engine
+# anchan-engine
 
 Session, command registry, undo history, keymap, jobs, settings and the palette store.
 Every surface (UI, CLI, MCP, control channel) changes state only through
@@ -10,26 +10,26 @@ Every surface (UI, CLI, MCP, control channel) changes state only through
 | `history` | `Undo` (one stack per `History` target), the `Change` trait, coalescing, the cap. |
 | `registry` | `Registry`: specs by id, id validation, nearest-id `suggest`. |
 | `session` | `Session` and the execute contract. |
-| `pick` | `PickState`: the Pick color (a `shade_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
+| `pick` | `PickState`: the Pick color (an `anchan_color::ModelColor`), its "Was" value, and `PickChange`, its undo step. |
 | `loupe` | `Loupe`: the eyedropper's frozen screen (`Session::loupe`) with its monitor layout, and the colors a multi-pick has collected. |
 | `select` | `Selection`: Snap's frozen desktop for its own area selector (`Session::selection`), with the monitor layout and the mode (`SelectMode::Area` or `Screen`), and the crop `snap.select.commit` takes. |
-| `snap` | `SnapState`: the Snap document (a `shade_doc::Document`), the file it came from, its format, dirty flag and annotation selection; `DocChange`, its step on the Doc stack (a whole-state swap, or one `shade_doc::Op` with its exact inverse); and the PNG, JPEG (zune-jpeg), WebP (image-webp) and `.shade` readers, capped before any pixels are allocated. |
-| `config` | `Config`, the one JSON config file (`shade.json`): sections, safe saves, backups. |
+| `snap` | `SnapState`: the Snap document (an `anchan_doc::Document`), the file it came from, its format, dirty flag and annotation selection; `DocChange`, its step on the Doc stack (a whole-state swap, or one `anchan_doc::Op` with its exact inverse); and the PNG, JPEG (zune-jpeg), WebP (image-webp) and `.anchan` readers, capped before any pixels are allocated. |
+| `config` | `Config`, the one JSON config file (`anchan.json`): sections, safe saves, backups. |
 | `settings` | `Settings` / `SettingsMut`, views of the `settings` section: `KEYS` (typed keys and defaults). |
 | `ruler` | The ruler's fields (its `ruler.*` settings), the presets, `RulerDrag`, which groups a resize drag's `ruler.length.set` calls, and `RulerBlur`, `RulerShape` and `blur_region`, the blur request `Session::sync_ruler_blur` last sent and the ruler's rounded shape as rectangles. |
 | `palettes` | The palette store in the `palettes` section: `Store` (palettes, ids, the active palette, "Picked today"), its reversible `Op`s and `PaletteChange`, their undo step. |
-| `preview` | `Preview`: the stage's live render (`snap.render` with `preview`, read through `Session::snap_preview`), premultiplied, with the box that changed since the last one; the cache keeps `shade_render`'s base while only annotations change. |
-| `output` | The bridge from `shade_doc::Document` to `shade_render::Scene` (frame, crops, rotation, and strokes and shapes; text, numbers and hides join in `item` as render learns to draw them) and `render`, the one render every Snap output uses; `placement` maps source pixels onto a render at any scale (the `transform` of `snap.render`). |
+| `preview` | `Preview`: the stage's live render (`snap.render` with `preview`, read through `Session::snap_preview`), premultiplied, with the box that changed since the last one; the cache keeps `anchan_render`'s base while only annotations change. |
+| `output` | The bridge from `anchan_doc::Document` to `anchan_render::Scene` (frame, crops, rotation, and strokes and shapes; text, numbers and hides join in `item` as render learns to draw them) and `render`, the one render every Snap output uses; `placement` maps source pixels onto a render at any scale (the `transform` of `snap.render`). |
 | `looks` | Saved Looks in the `looks` section: read, find, save (replacing needs confirm) and delete by name, keeping unknown keys; `default_frame` for the `snap.default_look` setting. |
 | `envelope` | `Envelope`, the JSON every surface prints for one command. |
 | `view` | `WindowRequest` (`OpenTool`, `CloseTool`, `ShowWindowMenu`, `Toast`) and `Tool`: the window outbox commands push onto and the UI drains each frame with `Session::take_window_requests`. Without a window, pushes are dropped (there is no UI to act). |
 | `keymap` | `Keymap`: resolves `(Context, accel)` to a `Binding { id, params }` from each spec's `keys` plus the `EXTRA` table (bindings with params or in another context), context first, then global. Building fails on two bindings for one accel in one context. docs/commands.md (Keys) lists every binding. |
-| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library), `cmd/ruler.rs`, `cmd/snap.rs` (the Snap engine core: capture, open, paste, new, inspect, undo, crop, rotate), `cmd/snap_select.rs` (`snap.select.*`, the area selector's commit and cancel), `cmd/snap_annot.rs` (`snap.annot.*` and `snap.tool.*`: annotation edits as `shade_doc::Op`s, the selection, and the tool, its style as settings and `snap.tool.style.save`), `cmd/snap_frame.rs` (`snap.frame.*` and `snap.look.*`), and `cmd/snap_output.rs` (`snap.render`, `snap.export`, `snap.save`, `snap.copy`, `snap.upload`, `snap.open_with`). |
+| `cmd` | The built-in areas, one file each: `cmd/app.rs` (also `app.open`, `app.appearance`, `app.choose_file`), `cmd/settings.rs`, `cmd/pick.rs` (the Pick commands, with `pick.sample`, `pick.copy` and `pick.paste`), `cmd/loupe.rs` (`pick.loupe.*`), `cmd/palette.rs` (the palette library), `cmd/ruler.rs`, `cmd/snap.rs` (the Snap engine core: capture, open, paste, new, inspect, undo, crop, rotate), `cmd/snap_select.rs` (`snap.select.*`, the area selector's commit and cancel), `cmd/snap_annot.rs` (`snap.annot.*` and `snap.tool.*`: annotation edits as `anchan_doc::Op`s, the selection, and the tool, its style as settings and `snap.tool.style.save`), `cmd/snap_frame.rs` (`snap.frame.*` and `snap.look.*`), and `cmd/snap_output.rs` (`snap.render`, `snap.export`, `snap.save`, `snap.copy`, `snap.upload`, `snap.open_with`). |
 
 ## The execute contract
 
 `Session::execute` runs these steps in order and stops at the first failure. Errors are the
-shared `shade_core::Error`, so the codes are those of docs/architecture.md §3.
+shared `anchan_core::Error`, so the codes are those of docs/architecture.md §3.
 
 1. Look up the id. Unknown ids fail with `unknown_command`, naming the nearest ids.
 2. Validate params by deserializing them into the command's params struct, which uses
@@ -44,7 +44,7 @@ shared `shade_core::Error`, so the codes are those of docs/architecture.md §3.
 `execute_envelope` wraps the outcome:
 
 ```json
-{"ok": true, "result": {"name": "Shade"}}
+{"ok": true, "result": {"name": "Anchan"}}
 {"ok": false, "error": {"code": "unknown_command", "message": "...", "suggestions": ["app.about"]}}
 ```
 
@@ -92,19 +92,19 @@ Each command has:
 State lives in private fields on `Session` (undo history, settings, the Pick color, the
 palette store, the platform handle), each with an accessor, and is set up in `Session::with_registry`. Commands
 reach it through `&Session` and `&mut Session`, never globals. The engine sees platforms only
-through the traits in `shade-platform`, never a `platform-*` crate: `session.platform()` returns
+through the traits in `anchan-platform`, never a `platform-*` crate: `session.platform()` returns
 the `Platform` handle, and `Session::with_platform` replaces the default fixture (no screen).
 
 A new session holds `Config::in_memory()`. A surface that should keep preferences and palettes
 passes `Session::with_config(Config::open_in(&dirs)?)`, which opens `dirs.config_file()`
-(`shade.json`) with rolling backups in `dirs.backups_dir()`. The file is one JSON object: a
+(`anchan.json`) with rolling backups in `dirs.backups_dir()`. The file is one JSON object: a
 `version` number plus one section per owner (`settings`, and `palettes` from the palette
 store). An owner reads its section with `Config::section(name)` and changes it with
 `Config::edit_section(name, |map| ...)`, which re-reads the file, hands over just that object,
-and writes the whole file pretty-printed with `shade_fs::write` and the version it read. Other
+and writes the whole file pretty-printed with `anchan_fs::write` and the version it read. Other
 sections and unknown keys are kept in order (serde_json `preserve_order`); comments cannot
 be, as JSON has none. The first change of a session backs the file up first. A file that is
-not valid JSON, too large, or from a newer Shade is never written; `Config::problem` says why.
+not valid JSON, too large, or from a newer Anchan is never written; `Config::problem` says why.
 A change that would make the file larger than `MAX_FILE_BYTES` (8 MiB, what `Config::open`
 reads) fails with `io` before anything is written or changed in memory, so an undo or redo that
 would pass it fails and keeps its step.
@@ -115,12 +115,12 @@ row to `settings::KEYS` and to the key table in docs/commands.md.
 
 The Pick color is `session.pick()`, a `PickState`; only the `pick.*` edits change it, and each
 records a `PickChange` with the whole state before and after. `pick.sample_image` reads the
-file with `shade_fs::read` and decodes it with `shade_platform::RgbaImage::from_png`, the PNG
+file with `anchan_fs::read` and decodes it with `anchan_platform::RgbaImage::from_png`, the PNG
 decoder the Fixture platform already uses, so the engine adds no image dependency.
 
 The Snap document is `session.snap()`, a `SnapState`. Capture, open, paste and new call
 `snap::replace`, which swaps the whole state and records the old one, so undo puts back even
-an unsaved document. Crop and rotate call `snap::apply` with a `shade_doc::Op`; the inverse
+an unsaved document. Crop and rotate call `snap::apply` with an `anchan_doc::Op`; the inverse
 `Document::apply` returns is what undo applies, so it is exact. Later Snap edits
 (annotations, frame) go through `snap::apply` too.
 
@@ -136,9 +136,9 @@ the ops as one `PaletteChange` on the Palette stack. Undo applies the inverse op
 finding the palette by id and the color by index and value, so a later pick in "Picked today"
 does not throw it off. `palettes::record_picks` adds picks to "Picked today" without an undo
 step; the eyedropper (`pick.sample` and `pick.loupe.*`) calls it. Import and export read and
-write files with `shade-fs` and convert with `shade_color::palette::{read, write}`.
+write files with `anchan-fs` and convert with `anchan_color::palette::{read, write}`.
 
-Test it alone with `cargo test -p shade-engine`. Unit tests for each execute step live in
+Test it alone with `cargo test -p anchan-engine`. Unit tests for each execute step live in
 `src/session.rs`. Tests over the whole registry live in `tests/engine/`: `contract.rs`
 (unique ids and labels, closed schemas, hostile params, schema-driven fuzzing of each command
 and of command sequences, and `Destructive` commands answering `needs_confirm` without

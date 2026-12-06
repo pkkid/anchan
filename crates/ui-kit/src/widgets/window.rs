@@ -1,4 +1,4 @@
-//! Top-level window chrome (docs/ux-guidelines.md §2): Shade draws its own decorations, so it
+//! Top-level window chrome (docs/ux-guidelines.md §2): Anchan draws its own decorations, so it
 //! also draws the window's shape and its resize edges.
 //!
 //! - The window is transparent. Its background is a rounded rectangle with
@@ -130,7 +130,7 @@ pub fn resize_edges(ui: &mut Ui, rect: Rect) -> Option<ResizeDirection> {
     ];
     let mut pressed = None;
     for (i, strip) in strips.into_iter().enumerate() {
-        let id = ui.scope_id().with(("shade-resize-edge", i));
+        let id = ui.scope_id().with(("anchan-resize-edge", i));
         let area = Area::new(id)
             .order(Order::Tooltip)
             .fixed_pos(strip.min)

@@ -1,18 +1,18 @@
-//! The M3 exit check: `shade snap --area` from a shortcut reaches the running Shade, which
+//! The M3 exit check: `anchan snap --area` from a shortcut reaches the running Anchan, which
 //! captures with the default Look, and an annotation and `snap.copy` there leave the framed,
-//! annotated image on the clipboard. `shade run snap.export` headless on the same document
-//! as a `.shade` file then gives the same pixels as `snap.save`, byte for byte.
+//! annotated image on the clipboard. `anchan run snap.export` headless on the same document
+//! as an `.anchan` file then gives the same pixels as `snap.save`, byte for byte.
 //!
 //! After an intended change to the rendered output, regenerate the golden PNG with
-//! `SHADE_BLESS=1 cargo test -p shade --test shade snap::`, then look at it. Without
-//! `SHADE_BLESS` the test only compares.
+//! `ANCHAN_BLESS=1 cargo test -p anchan --test anchan snap::`, then look at it. Without
+//! `ANCHAN_BLESS` the test only compares.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use anchan_engine::{Platform, Session};
+use anchan_platform::{Fixture, RgbaImage};
 use serde_json::{Value, json};
-use shade_engine::{Platform, Session};
-use shade_platform::{Fixture, RgbaImage};
 
 use crate::support::{Home, TestResult};
 
@@ -50,7 +50,7 @@ fn annotations() -> Vec<Value> {
 fn golden_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
-        .join("shade")
+        .join("anchan")
         .join("golden")
         .join("snap-exit.png")
 }
@@ -121,7 +121,7 @@ fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_sa
     let home = Home::new("M3.21-snap")?;
     let screen = screen(&home)?;
 
-    // The default Look, made through commands in a headless run that shares shade.json.
+    // The default Look, made through commands in a headless run that shares anchan.json.
     let mut steps = vec![("snap.open", json!({"path": text(&screen)?}))];
     steps.extend(look_steps());
     steps.push(("snap.look.save", json!({"name": "Exit"})));
@@ -188,7 +188,7 @@ fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_sa
     // The frame grew the image, and the annotations drew on it.
     assert!(saved_image.width() > WIDTH && saved_image.height() > HEIGHT);
 
-    // The same document as a `.shade` file: replay the steps on an in-process session over
+    // The same document as an `.anchan` file: replay the steps on an in-process session over
     // the same screen, check it matches the primary's document, and write it.
     let mut session = Session::new()
         .map_err(|e| e.message)?
@@ -209,11 +209,11 @@ fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_sa
         document_of(&state),
         "the replay is the primary's document"
     );
-    let shade_file = home.dir.path().join("exit-M3.21.shade");
+    let anchan_file = home.dir.path().join("exit-M3.21.anchan");
     let doc = session.snap().document().ok_or("no document")?;
-    std::fs::write(&shade_file, doc.to_shade()?)?;
+    std::fs::write(&anchan_file, doc.to_anchan()?)?;
 
-    // `shade run` headless, in a process of its own: open the `.shade` file and export it.
+    // `anchan run` headless, in a process of its own: open the `.anchan` file and export it.
     let export_path = home.dir.path().join("export-M3.21.png");
     let export = home.run(&[
         "run",
@@ -221,7 +221,7 @@ fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_sa
             &home,
             "export.jsonl",
             &[
-                ("snap.open", json!({"path": text(&shade_file)?})),
+                ("snap.open", json!({"path": text(&anchan_file)?})),
                 ("snap.export", json!({"path": text(&export_path)?})),
             ],
         )?)?,
@@ -229,16 +229,16 @@ fn a_forwarded_snap_area_copies_the_framed_annotated_image_and_export_matches_sa
     assert_eq!(export.code, Some(0), "{}{}", export.stdout, export.stderr);
     assert!(
         std::fs::read(&export_path)? == std::fs::read(&save_path)?,
-        "snap.export of the .shade file is byte for byte what snap.save wrote"
+        "snap.export of the .anchan file is byte for byte what snap.save wrote"
     );
 
     let golden = golden_path();
-    if std::env::var_os("SHADE_BLESS").is_some_and(|v| v == "1") {
+    if std::env::var_os("ANCHAN_BLESS").is_some_and(|v| v == "1") {
         std::fs::write(&golden, std::fs::read(&save_path)?)?;
     }
     let want = RgbaImage::from_png(&std::fs::read(&golden).map_err(|e| {
         format!(
-            "{}: {e} (run with SHADE_BLESS=1 to create it)",
+            "{}: {e} (run with ANCHAN_BLESS=1 to create it)",
             golden.display()
         )
     })?)?;
@@ -270,7 +270,7 @@ fn snap_open_forwards_an_absolute_path_and_snap_alone_forwards_app_open() -> Tes
     assert_eq!(path.canonicalize()?, screen.canonicalize()?);
     assert_eq!(opened["result"]["width"], WIDTH);
 
-    // `shade snap` alone is `app.open { tool: snap }`, which a headless primary refuses.
+    // `anchan snap` alone is `app.open { tool: snap }`, which a headless primary refuses.
     let alone = home.run(&["snap"])?;
     assert_eq!(alone.code, Some(1));
     let direct = home.request("app.open", json!({"tool": "snap"}))?;

@@ -1,15 +1,15 @@
-//! `PortalScreen` over a fake `PortalBackend`: the call Shade builds, the file it reads back,
+//! `PortalScreen` over a fake `PortalBackend`: the call Anchan builds, the file it reads back,
 //! the size cap, and the error codes. Also `Parent` and the `Failure` mapping, which every
 //! portal service shares.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use shade_core::{Error, ErrorCode, ScaleFactor};
-use shade_fs::testing::TempDir;
-use shade_platform::{CaptureMode, CaptureRequest, RgbaImage, ScreenSource};
-use shade_platform_linux::screenshot::{MAX_FILE_BYTES, load, path_of};
-use shade_platform_linux::{
+use anchan_core::{Error, ErrorCode, ScaleFactor};
+use anchan_fs::testing::TempDir;
+use anchan_platform::{CaptureMode, CaptureRequest, RgbaImage, ScreenSource};
+use anchan_platform_linux::screenshot::{MAX_FILE_BYTES, load, path_of};
+use anchan_platform_linux::{
     Failure, Parent, PickColorCall, PortalBackend, PortalScreen, ScreenshotCall,
 };
 
@@ -268,7 +268,7 @@ fn parent_handles_parse_and_print_in_portal_form() {
 
 #[test]
 fn the_linux_platform_builds_without_touching_the_desktop() {
-    let mut platform = shade_platform_linux::platform();
+    let mut platform = anchan_platform_linux::platform();
     assert_eq!(platform.name(), "linux");
     // Services not built yet are fixtures: they answer without a desktop.
     assert!(platform.shortcuts().bindings().is_empty());

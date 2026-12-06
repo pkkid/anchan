@@ -1,14 +1,14 @@
-//! Moving a window by its header bar or the ruler's body on the first press (`shade_ui::grab`):
+//! Moving a window by its header bar or the ruler's body on the first press (`anchan_ui::grab`):
 //! a press on a window without the focus waits for it while the button is held, a release
 //! before it drops the move, and a press after the compositor took the pointer (and never gave
 //! the window the release) starts a new move. Viewport commands and the focus are read from and
 //! written to the harness, so nothing reaches a compositor.
 
+use anchan_engine::Tool;
+use anchan_ui::ruler::BODY_LABEL;
+use anchan_ui_kit::Scheme;
+use anchan_ui_kit::testing::TestUi;
 use egui::{Event, PointerButton, Pos2, Vec2, ViewportCommand, ViewportId, pos2};
-use shade_engine::Tool;
-use shade_ui::ruler::BODY_LABEL;
-use shade_ui_kit::Scheme;
-use shade_ui_kit::testing::TestUi;
 
 use crate::support::{WIDE, app, button, frames, harness};
 

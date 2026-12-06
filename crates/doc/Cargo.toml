@@ -1,5 +1,5 @@
 [package]
-name = "shade-doc"
+name = "anchan-doc"
 description = "The Snap document: source image, frame settings, ordered annotations and invertible operations."
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shade-core.workspace = true
+anchan-core.workspace = true
 base64.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -1,5 +1,5 @@
 [package]
-name = "shade-measure"
+name = "anchan-measure"
 description = "Ruler math: tick layout, scale factors and snapping on images."
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shade-core.workspace = true
+anchan-core.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

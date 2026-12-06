@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Regenerate Shade's icon font: a static subset of Material Symbols Rounded.
+"""Regenerate Anchan's icon font: a static subset of Material Symbols Rounded.
 
 A dev tool, not a build step. It downloads the variable font from google/material-design-icons
-(Apache-2.0) at a pinned commit, pins the axes to the look Shade uses (weight 400, fill 0,
+(Apache-2.0) at a pinned commit, pins the axes to the look Anchan uses (weight 400, fill 0,
 grade 0, optical size 20), keeps only the glyphs named in crates/ui-kit/assets/icons/icons.txt
 and writes crates/ui-kit/assets/icons/MaterialSymbolsRounded-Subset.ttf. It prints each name
 with its code point, for the `Icon` enum in crates/ui-kit/src/widgets/button.rs.

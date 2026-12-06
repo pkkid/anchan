@@ -17,17 +17,17 @@
 
 use std::cell::RefCell;
 
+use anchan_engine::Tool;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::{
+    Button, ButtonLayout, HeaderBar, Icon, Segmented, WindowButton, headerbar, on_fill, popover,
+    window,
+};
 use egui::{
     Align, Area, CornerRadius, Frame, Id, Layout, Order, Pos2, Rect, ResizeDirection, Response,
     Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use serde_json::json;
-use shade_engine::Tool;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::{
-    Button, ButtonLayout, HeaderBar, Icon, Segmented, WindowButton, headerbar, on_fill, popover,
-    window,
-};
 
 use crate::dispatch::Cx;
 use crate::mode;
@@ -118,7 +118,7 @@ pub fn show(
     // Registered before the header's widgets, so they sit on top of it.
     let grab = ui.interact(
         header_rect,
-        Id::unique("shade-shell-header"),
+        Id::unique("anchan-shell-header"),
         Sense::click_and_drag(),
     );
     let button = header(ui, header_rect, cx, screen, state, layout, narrow);
@@ -176,7 +176,7 @@ pub fn show(
         }
         None if state.inspector_open => {
             let width = INSPECTOR_WIDTH.min(body.width());
-            Area::new(Id::unique("shade-shell-inspector"))
+            Area::new(Id::unique("anchan-shell-inspector"))
                 .order(Order::Foreground)
                 .fixed_pos(Pos2::new(body.max.x - width, body.min.y))
                 .show(ui.ctx(), |ui| {
@@ -286,7 +286,7 @@ fn switcher(ui: &mut Ui, cx: &mut Cx, current: Tool) {
     if ui
         .add(Segmented::new(
             &t,
-            "shade-tool-switcher",
+            "anchan-tool-switcher",
             &mut selected,
             &labels,
         ))
@@ -364,7 +364,7 @@ fn rail(ui: &mut Ui, stage: Rect, t: &Tokens, items: &[RailItem]) -> Option<usiz
 
 fn rail_button(ui: &mut Ui, t: &Tokens, item: &RailItem, rect: Rect) -> Response {
     let c = &t.colors;
-    let response = ui.interact(rect, Id::unique(("shade-rail", item.name)), Sense::click());
+    let response = ui.interact(rect, Id::unique(("anchan-rail", item.name)), Sense::click());
     let radius = CornerRadius::same(t.radii.button);
     let painter = ui.painter();
     let fg = if item.active {
@@ -422,7 +422,7 @@ fn inspector(ui: &mut Ui, cx: &mut Cx, screen: &mut dyn Screen, state: &mut Shel
     let mut tab = state.tab(tool).min(tabs.len().saturating_sub(1));
     if !tabs.is_empty() {
         if ui
-            .add(Segmented::new(&t, ("shade-inspector-tabs", tool), &mut tab, tabs).expand())
+            .add(Segmented::new(&t, ("anchan-inspector-tabs", tool), &mut tab, tabs).expand())
             .changed()
         {
             state.set_tab(tool, tab);
@@ -430,7 +430,7 @@ fn inspector(ui: &mut Ui, cx: &mut Cx, screen: &mut dyn Screen, state: &mut Shel
         ui.add_space(t.spacing.panel);
     }
     ScrollArea::vertical()
-        .id_salt(("shade-inspector", tool))
+        .id_salt(("anchan-inspector", tool))
         .auto_shrink([false, false])
         .show(ui, |ui| screen.inspector(ui, cx, tab));
 }

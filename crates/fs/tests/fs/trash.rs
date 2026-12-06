@@ -3,9 +3,9 @@
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 
-use shade_core::{ErrorCode, ManualClock};
-use shade_fs::Trash;
-use shade_fs::testing::TempDir;
+use anchan_core::{ErrorCode, ManualClock};
+use anchan_fs::Trash;
+use anchan_fs::testing::TempDir;
 
 fn clock() -> ManualClock {
     ManualClock::new(UNIX_EPOCH + Duration::from_secs(1_700_000_000))

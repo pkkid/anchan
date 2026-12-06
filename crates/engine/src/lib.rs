@@ -41,7 +41,7 @@ pub use view::{Mode, Tool, WindowRequest};
 /// The platform types [`Session::with_platform`] takes, so a frontend's tests can run a session
 /// on a [`Fixture`] (a scripted screen and an in-memory clipboard) without depending on the
 /// platform crate themselves.
-pub use shade_platform::{ClipboardData, Fixture, Monitor, MonitorLayout, Platform};
+pub use anchan_platform::{ClipboardData, Fixture, Monitor, MonitorLayout, Platform};
 /// What [`Session::sync_ruler_blur`] takes and the region of a ruler blur request, so the
 /// frontend and its tests name no platform type themselves.
-pub use shade_platform::{NativeWindow, RegionRect, raw_window_handle};
+pub use anchan_platform::{NativeWindow, RegionRect, raw_window_handle};

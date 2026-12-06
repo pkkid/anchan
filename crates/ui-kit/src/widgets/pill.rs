@@ -9,11 +9,11 @@
 //! Value pills and hint bars sit over arbitrary content, so they use the neutral [`ink`] and
 //! [`paper`] colors in both schemes, like libadwaita's OSD style.
 
+use anchan_core::Color;
 use egui::{
     Color32, CornerRadius, FontId, Galley, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind,
     Ui, Vec2, WidgetInfo,
 };
-use shade_core::Color;
 use std::sync::Arc;
 
 use crate::tokens::Tokens;
@@ -288,7 +288,7 @@ impl<'t, 'a> OsdPill<'t, 'a> {
             }
             for button in group.iter() {
                 let r = Rect::from_min_size(Pos2::new(x, top), Vec2::splat(OSD_BUTTON));
-                let id = ui.scope_id().with(("shade-osd", button.id));
+                let id = ui.scope_id().with(("anchan-osd", button.id));
                 let response = ui.interact(r, id, Sense::click());
                 let label = button.label;
                 let active = button.active;

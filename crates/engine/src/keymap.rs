@@ -13,8 +13,8 @@
 
 use std::collections::HashMap;
 
+use anchan_core::Error;
 use serde_json::Value;
-use shade_core::Error;
 
 use crate::registry::Registry;
 use crate::spec::{CommandSpec, Context};
@@ -238,8 +238,8 @@ pub fn normalize(accel: &str) -> Result<String, Error> {
 mod tests {
     use super::*;
     use crate::spec::{Effect, NoParams};
+    use anchan_core::ErrorCode;
     use serde_json::json;
-    use shade_core::ErrorCode;
 
     #[test]
     fn normalize_ignores_modifier_order_and_case() {

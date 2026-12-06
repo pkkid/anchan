@@ -6,12 +6,12 @@
 //! so it is an input and the accent text color is derived from it the way libadwaita does.
 //! [`apply`] maps the tokens onto egui's `Style` and `Visuals`.
 
+use anchan_color::{Oklab, Oklch, map_oklch};
+use anchan_core::Color;
 use egui::{
     Color32, Context, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, Style, TextStyle,
     Theme, Vec2,
 };
-use shade_color::{Oklab, Oklch, map_oklch};
-use shade_core::Color;
 
 use crate::fonts;
 

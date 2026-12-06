@@ -1,9 +1,9 @@
 //! Harmonies.
 
+use anchan_color::{Harmony, Oklch};
+use anchan_core::Color;
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
-use shade_color::{Harmony, Oklch};
-use shade_core::Color;
-use shade_core::testing::proptest_cases;
 
 use crate::support::color;
 

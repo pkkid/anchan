@@ -1,13 +1,13 @@
 //! Test support: scratch directories that clean themselves up.
 //!
-//! Every Shade crate that needs files in its tests takes them from here, so tests never touch
+//! Every Anchan crate that needs files in its tests takes them from here, so tests never touch
 //! the real user dirs and leave nothing behind.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use shade_core::{Error, ErrorCode, Result};
+use anchan_core::{Error, ErrorCode, Result};
 
 use crate::io_error;
 
@@ -20,7 +20,7 @@ pub struct TempDir {
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl TempDir {
-    /// Make a new directory whose name starts with `shade-<label>-`.
+    /// Make a new directory whose name starts with `anchan-<label>-`.
     ///
     /// The name also holds the process id, the time and a counter, so parallel tests and
     /// parallel test runs never share one.
@@ -32,7 +32,7 @@ impl TempDir {
             .unwrap_or(0);
         for _ in 0..64 {
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = base.join(format!("shade-{label}-{}-{nanos}-{n}", std::process::id()));
+            let path = base.join(format!("anchan-{label}-{}-{nanos}-{n}", std::process::id()));
             match std::fs::create_dir(&path) {
                 Ok(()) => return Ok(TempDir { path }),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

@@ -1,4 +1,4 @@
-# shade-platform
+# anchan-platform
 
 Platform traits (screen, monitors, color sampler, clipboard, shortcuts, tray, notifier,
 appearance, file chooser, single instance, launcher, window effects) and the Fixture backend.
@@ -11,7 +11,7 @@ crates. This crate calls no OS desktop API.
 | `monitor` | `Monitor` and `MonitorLayout`: where each monitor sits in the desktop's logical coordinates and its scale, and `MonitorLayout::pixel_rect`, the pixels of one monitor in a whole-desktop screenshot (the union of the logical rectangles scaled to the image, so it holds for side-by-side, mixed and fractional scales and negative origins). |
 | `platform` | `Platform`, the handle a `Session` holds: one boxed service per trait, built from `Services` (plus `with_launcher`, `with_effects` and `with_monitors`) or from a `Fixture`. |
 | `fixture` | `Fixture`, every trait from files and memory, and `Service`, to script failures. |
-| `image` | A re-export of `shade_core::image` (`RgbaImage`, `MAX_PIXELS`), which lives in `shade-core` so the Snap document and the renderer share it. |
+| `image` | A re-export of `anchan_core::image` (`RgbaImage`, `MAX_PIXELS`), which lives in `anchan-core` so the Snap document and the renderer share it. |
 
 ## Traits with more to say
 
@@ -26,7 +26,7 @@ crates. This crate calls no OS desktop API.
   primary does not answer. The primary calls `take_requests()` each frame and answers each
   `Incoming` with `reply(envelope)`.
 - **`Launcher`**: `run_command(cmdline, file)` runs the user's upload command as a shell
-  command line, with the file as `$1` and in `$SHADE_FILE` and no standard input, and returns
+  command line, with the file as `$1` and in `$ANCHAN_FILE` and no standard input, and returns
   its standard output. A non-zero exit, a kill, a run past the timeout (`RUN_TIMEOUT`, 60 s by
   default) or output over the cap (`MAX_RUN_OUTPUT`, 1 MiB by default) is `io`, with the
   command's standard error in the message. `open_with(file)` asks the desktop which app opens
@@ -46,7 +46,7 @@ crates. This crate calls no OS desktop API.
 
 ## Errors
 
-Every call returns `shade_core::Error`. `unsupported` means this platform or compositor cannot
+Every call returns `anchan_core::Error`. `unsupported` means this platform or compositor cannot
 do it, `cancelled` that the user dismissed the dialog or loupe, `permission_denied` that a
 portal refused.
 
@@ -86,4 +86,4 @@ check what happened, and hands `Platform::fixture(&fx)` to the session.
   to that service fail with that code, once (queue several to fail several calls). This is how
   tests reach the `cancelled` and `permission_denied` paths of capture, pick and file choice.
 
-Test it alone with `cargo test -p shade-platform`.
+Test it alone with `cargo test -p anchan-platform`.

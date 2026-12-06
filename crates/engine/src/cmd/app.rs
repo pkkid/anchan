@@ -1,11 +1,11 @@
 //! The `app` area: listing commands, about and quit, opening tools, the desktop's appearance
 //! and the file chooser.
 
+use anchan_core::{Error, ErrorCode, app};
+use anchan_platform::{ColorScheme, FileFilter, FileRequest};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_core::{Error, ErrorCode, app};
-use shade_platform::{ColorScheme, FileFilter, FileRequest};
 
 use crate::pick::color_json;
 use crate::session::Session;
@@ -13,7 +13,7 @@ use crate::spec::{CmdError, CommandSpec, Context, Effect, Needs, NoParams, parse
 use crate::view::{Mode, Tool, WindowRequest};
 
 pub(crate) static COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new::<NoParams>("app.quit", "Quit Shade", Effect::System, quit)
+    CommandSpec::new::<NoParams>("app.quit", "Quit Anchan", Effect::System, quit)
         .with_keys(&[(Context::Global, "Ctrl+Q")]),
     CommandSpec::new::<NoParams>("app.about", "About", Effect::Query, about),
     CommandSpec::new::<CommandsParams>("app.commands", "List commands", Effect::Query, commands),
@@ -287,7 +287,7 @@ fn commands(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_core::ErrorCode;
+    use anchan_core::ErrorCode;
 
     fn session() -> Session {
         Session::new().unwrap()
@@ -296,10 +296,10 @@ mod tests {
     #[test]
     fn about_reports_the_app_identity() {
         let v = session().execute("app.about", json!({})).unwrap();
-        assert_eq!(v["name"], "Shade");
+        assert_eq!(v["name"], "Anchan");
         assert_eq!(v["id"], app::APP_ID);
         assert_eq!(v["version"], app::VERSION);
-        assert_eq!(v["binary"], "shade");
+        assert_eq!(v["binary"], "anchan");
     }
 
     #[test]
@@ -344,7 +344,7 @@ mod tests {
             .unwrap();
         assert_eq!(ids(by_id), ["app.about"]);
         let by_label = s
-            .execute("app.commands", json!({"filter": "quit shade"}))
+            .execute("app.commands", json!({"filter": "quit anchan"}))
             .unwrap();
         assert_eq!(ids(by_label), ["app.quit"]);
         let none = s.execute("app.commands", json!({"filter": "zzz"})).unwrap();

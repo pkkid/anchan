@@ -6,15 +6,15 @@
 //! from `snap.look.list`. A card is marked when its frame is the document's frame. The view
 //! state (the name being typed, the open dialog) lives in egui memory.
 
+use anchan_core::ErrorCode;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::menu::{Dropdown, context};
+use anchan_ui_kit::widgets::{AlertDialog, Appearance, Button, Card, Entry, Row};
 use egui::{
     Align, CornerRadius, Id, Key, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind,
     Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_core::ErrorCode;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::menu::{Dropdown, context};
-use shade_ui_kit::widgets::{AlertDialog, Appearance, Button, Card, Entry, Row};
 
 use super::controls::{caption, note};
 use super::frame::{name_text, paint_miniature, read};
@@ -79,7 +79,7 @@ struct LooksState {
 
 /// Where [`LooksState`] lives in egui memory.
 fn state_id() -> Id {
-    Id::unique("shade-snap-looks")
+    Id::unique("anchan-snap-looks")
 }
 
 /// Draws the Looks section.
@@ -293,7 +293,7 @@ fn card(ui: &mut Ui, t: &Tokens, look: &Look, selected: bool, is_default: bool) 
 fn dialogs(ui: &mut Ui, cx: &mut Cx, state: &mut LooksState) {
     let t = cx.tokens;
     if let Some(name) = state.replacing.clone() {
-        let dialog = AlertDialog::new("shade-look-replace", format!("Replace “{name}”?"))
+        let dialog = AlertDialog::new("anchan-look-replace", format!("Replace “{name}”?"))
             .body("A Look with this name exists. Looks have no undo, so its settings are lost.")
             .response("cancel", "Cancel", Appearance::Default)
             .response("replace", "Replace", Appearance::Destructive)
@@ -307,7 +307,7 @@ fn dialogs(ui: &mut Ui, cx: &mut Cx, state: &mut LooksState) {
         }
     }
     if let Some(name) = state.deleting.clone() {
-        let dialog = AlertDialog::new("shade-look-delete", format!("Delete “{name}”?"))
+        let dialog = AlertDialog::new("anchan-look-delete", format!("Delete “{name}”?"))
             .body("The Look is removed for good. Screenshots that use it keep their frame.")
             .response("cancel", "Cancel", Appearance::Default)
             .response("delete", "Delete", Appearance::Destructive)

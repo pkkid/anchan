@@ -3,14 +3,14 @@
 //! custom color. They only draw and report what the user did; the tabs turn that into
 //! commands.
 
+use anchan_core::Color;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::swatch::{Swatch, SwatchShape};
+use anchan_ui_kit::widgets::{Button, Entry, Icon, on_fill};
 use egui::{
     Align, CornerRadius, Id, Key, Layout, Pos2, Rect, RichText, Role, Sense, Stroke, StrokeKind,
     Ui, Vec2, WidgetInfo,
 };
-use shade_core::Color;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::swatch::{Swatch, SwatchShape};
-use shade_ui_kit::widgets::{Button, Entry, Icon, on_fill};
 
 /// The preset colors of the color rows, as in the mockup: red, orange, yellow, green, blue,
 /// white and black. Annotation content, not chrome, so they are not tokens.
@@ -61,7 +61,7 @@ pub fn note(ui: &mut Ui, t: &Tokens, text: &str) {
 
 /// A fresh coalesce key for one drag: `<what>.<n>`, so the drag is one undo step.
 pub fn drag_key(ui: &Ui, what: &str) -> String {
-    let counter = Id::unique("shade-snap-drag-counter");
+    let counter = Id::unique("anchan-snap-drag-counter");
     let n = ui.data_mut(|d| {
         let n = d.get_temp::<u64>(counter).unwrap_or(0) + 1;
         d.insert_temp(counter, n);

@@ -2,8 +2,8 @@
 //!
 //! GNOME shows its own crosshair; the portal answers the picked pixel as sRGB floats.
 
-use shade_core::{Color, Error, ErrorCode};
-use shade_platform::ColorSampler;
+use anchan_core::{Color, Error, ErrorCode};
+use anchan_platform::ColorSampler;
 
 use crate::portal::{DesktopPortal, Parent, PickColorCall, PortalBackend};
 

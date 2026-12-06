@@ -1,7 +1,7 @@
 //! Shared fixtures.
 
-use shade_core::ScaleFactor;
-use shade_measure::{Orientation, Ruler};
+use anchan_core::ScaleFactor;
+use anchan_measure::{Orientation, Ruler};
 
 /// A 40 px thick ruler.
 pub fn ruler(orientation: Orientation, length: f64, scale: f64) -> Ruler {

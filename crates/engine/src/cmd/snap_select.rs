@@ -4,10 +4,10 @@
 //! [`crate::select::Selection`] on the session. `commit` crops it to the chosen rectangle into
 //! a new document, exactly as a capture makes one; `cancel` drops it and changes nothing.
 
+use anchan_core::PixelRect;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_core::PixelRect;
 
 use crate::session::Session;
 use crate::spec::{

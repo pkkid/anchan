@@ -14,7 +14,7 @@
 //!
 //! A gray has no hue, so every color of its harmony is the input gray, unchanged.
 
-use shade_core::{Color, ValueError};
+use anchan_core::{Color, ValueError};
 
 use crate::convert::{ACHROMATIC, Oklch, wrap_hue};
 use crate::gamut::map_oklch;

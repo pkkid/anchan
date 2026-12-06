@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks which windows Shade maps on Wayland, in a private headless GNOME session
+# Checks which windows Anchan maps on Wayland, in a private headless GNOME session
 # (scripts/headless-run.sh). See docs/development.md, "Headless runs".
 #
 #   scripts/headless-windows.sh [--wait SECS] [--shot FILE.png] [--backdrop] [--log FILE]
@@ -7,7 +7,7 @@
 #
 # Each STEP is one argument:
 #
-#   "pick --mini"     runs `shade pick --mini`: the first one is the primary, logged with
+#   "pick --mini"     runs `anchan pick --mini`: the first one is the primary, logged with
 #                     WAYLAND_DEBUG=client; later ones forward to it and exit
 #   @sleep SECS       waits
 #   @close            presses Alt+F4: the compositor closes the focused window
@@ -23,7 +23,7 @@
 #
 # Afterwards it prints every toplevel the primary created, with its titles and when it got its
 # first buffer and was destroyed, and the result of each @expect. It exits 1 when an @expect
-# failed. The binary is SHADE_BIN, by default target/debug/shade (build it first).
+# failed. The binary is ANCHAN_BIN, by default target/debug/anchan (build it first).
 # HEADLESS_WINDOWS_VERBOSE=1 also prints the session's own output.
 set -euo pipefail
 
@@ -113,7 +113,7 @@ PY
             "@key "*) input ${step#@key } ;;
             "@expect "*) ;;
             *)
-                # shellcheck disable=SC2086 # a step is shade's arguments, split on spaces
+                # shellcheck disable=SC2086 # a step is anchan's arguments, split on spaces
                 if [[ $first == 1 ]]; then
                     WAYLAND_DEBUG=client "$HEADLESS_WINDOWS_BIN" $step >>"$log" 2>&1 &
                     first=0
@@ -129,9 +129,9 @@ PY
     exit 0
 fi
 
-bin="${SHADE_BIN:-$here/../target/debug/shade}"
+bin="${ANCHAN_BIN:-$here/../target/debug/anchan}"
 if [[ ! -x "$bin" ]]; then
-    echo "headless-windows: no binary at $bin (cargo build -p shade, or set SHADE_BIN)" >&2
+    echo "headless-windows: no binary at $bin (cargo build -p anchan, or set ANCHAN_BIN)" >&2
     exit 2
 fi
 if [[ -z "$wait_secs" ]]; then
@@ -143,7 +143,7 @@ if [[ -z "$wait_secs" ]]; then
         fi
     done
 fi
-work="$(mktemp -d "${TMPDIR:-/tmp}/shade-windows.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/anchan-windows.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 log="$work/log"
 : >"$log"

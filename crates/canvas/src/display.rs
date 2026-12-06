@@ -4,9 +4,9 @@
 //! ui-kit tokens and widgets (docs/ux-guidelines.md §5, Handles), so the canvas stays free of
 //! toolkit and theme. Items are listed bottom to top.
 
-use shade_core::{AnnotationId, Point, Rect};
-use shade_doc::Shape;
-use shade_doc::style::TextStyle;
+use anchan_core::{AnnotationId, Point, Rect};
+use anchan_doc::Shape;
+use anchan_doc::style::TextStyle;
 
 use crate::handles::HandleId;
 

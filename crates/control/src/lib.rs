@@ -1,6 +1,6 @@
 //! Loopback JSON-lines control channel used for single-instance hand-off.
 //!
-//! A primary Shade runs a [`Server`] on `127.0.0.1` at a random port and writes the port and a
+//! A primary Anchan runs a [`Server`] on `127.0.0.1` at a random port and writes the port and a
 //! random token to the [token file](token) in its data dir. A [`Client`] reads that file,
 //! connects, and sends one request per line; each line gets one envelope line back, in order
 //! (docs/architecture.md §4). [`ControlInstance`] builds `platform::Instance` on top: the
@@ -23,10 +23,10 @@ pub use token::TokenFile;
 use std::io::{self, BufRead, Write};
 use std::time::Duration;
 
+use anchan_core::Error;
+use anchan_engine::Envelope;
 use serde::Deserialize;
 use serde_json::Value;
-use shade_core::Error;
-use shade_engine::Envelope;
 
 /// The longest request or answer line: 16 MiB, newline not counted. A longer request gets a
 /// `bad_params` error line and is skipped.

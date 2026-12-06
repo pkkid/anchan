@@ -10,9 +10,9 @@
 //! ```
 //!
 //! - Looks are addressed by name. Names are unique ignoring case, trimmed, not empty, at most
-//!   `shade_color::palette::MAX_NAME_CHARS` characters and free of control characters.
+//!   `anchan_color::palette::MAX_NAME_CHARS` characters and free of control characters.
 //! - A Look's `frame` is a whole [`FrameSettings`], so applying one sets every frame setting.
-//! - Keys Shade does not know, in the section or in a Look, are kept. A Look Shade cannot read
+//! - Keys Anchan does not know, in the section or in a Look, are kept. A Look Anchan cannot read
 //!   is reported as a `problem` and skipped by reads, but kept on disk; saving over it or
 //!   deleting it by name still works.
 //! - The `snap.look.*` commands in `cmd/snap_frame.rs` are the only writers. Looks have no undo
@@ -20,10 +20,10 @@
 //! - The `snap.default_look` setting names the Look a new capture, paste or opened image starts
 //!   with ([`default_frame`]).
 
+use anchan_core::{Error, ErrorCode, Result};
+use anchan_doc::{FrameField, FrameSettings, Op};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use shade_core::{Error, ErrorCode, Result};
-use shade_doc::{FrameField, FrameSettings, Op};
 
 use crate::config::Config;
 use crate::palettes::{clean_name, same_name};
@@ -229,7 +229,7 @@ fn items_mut(map: &mut Map<String, Value>) -> Result<&mut Vec<Value>> {
     items.as_array_mut().ok_or_else(|| {
         Error::new(
             ErrorCode::Io,
-            "`looks.items` in the config file is not a list; fix or move it, Shade will not \
+            "`looks.items` in the config file is not a list; fix or move it, Anchan will not \
              overwrite it",
         )
     })
@@ -238,9 +238,9 @@ fn items_mut(map: &mut Map<String, Value>) -> Result<&mut Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_color::palette::MAX_NAME_CHARS;
-    use shade_core::Color;
-    use shade_doc::Background;
+    use anchan_color::palette::MAX_NAME_CHARS;
+    use anchan_core::Color;
+    use anchan_doc::Background;
 
     fn framed() -> FrameSettings {
         FrameSettings {

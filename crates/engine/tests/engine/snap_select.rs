@@ -3,10 +3,10 @@
 //! it (docs/commands.md, snap, Selection).
 #![cfg(test)]
 
+use anchan_core::ErrorCode;
+use anchan_engine::{History, Session, Tool, WindowRequest};
+use anchan_platform::{ClipboardData, Fixture, Monitor, Platform, RgbaImage, Service};
 use serde_json::json;
-use shade_core::ErrorCode;
-use shade_engine::{History, Session, Tool, WindowRequest};
-use shade_platform::{ClipboardData, Fixture, Monitor, Platform, RgbaImage, Service};
 
 use crate::support::{fails, rect, run};
 

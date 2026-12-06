@@ -4,12 +4,12 @@
 
 use std::path::PathBuf;
 
+use anchan_core::{AnnotationId, ErrorCode};
+use anchan_engine::{Config, History, Session};
+use anchan_fs::AppDirs;
+use anchan_fs::testing::TempDir;
+use anchan_platform::{Fixture, Platform, RgbaImage};
 use serde_json::{Value, json};
-use shade_core::{AnnotationId, ErrorCode};
-use shade_engine::{Config, History, Session};
-use shade_fs::AppDirs;
-use shade_fs::testing::TempDir;
-use shade_platform::{Fixture, Platform, RgbaImage};
 
 use crate::support::{fails, run, steps};
 
@@ -490,7 +490,7 @@ fn save_as_default_makes_the_selection_style_its_tool_style() {
 }
 
 #[test]
-fn tool_styles_survive_a_new_session_through_shade_json() {
+fn tool_styles_survive_a_new_session_through_anchan_json() {
     let dir = TempDir::new("m3.10-annot").unwrap();
     let dirs = AppDirs::new(dir.path().join("data"), dir.path().join("config"));
     let open = || {
@@ -498,7 +498,7 @@ fn tool_styles_survive_a_new_session_through_shade_json() {
             .unwrap()
             .with_config(Config::open_in(&dirs).unwrap())
     };
-    let file: PathBuf = dir.path().join("config").join("shade.json");
+    let file: PathBuf = dir.path().join("config").join("anchan.json");
 
     let mut s = open();
     let out = run(

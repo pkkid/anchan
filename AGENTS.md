@@ -1,6 +1,6 @@
-# Shade
+# Anchan
 
-Shade is a Rust desktop app with three tools: **Snap** (screenshot markup), **Pick** (color
+Anchan is a Rust desktop app with three tools: **Snap** (screenshot markup), **Pick** (color
 picker and palettes) and **Ruler** (borderless pixel ruler). GNOME on Wayland is the primary
 platform. Windows and macOS follow.
 
@@ -14,7 +14,7 @@ platform. Windows and macOS follow.
 | Command ids and params (source of truth) | `docs/commands.md` |
 | Build, run, test and the local gate | `docs/development.md` |
 | Layout, tokens, components, keys, platform look | `docs/ux-guidelines.md` |
-| Approved screens | `mockups/shade.figcraft` (PNGs in `mockups/png/`, built by `mockups/generator/`) |
+| Approved screens | `mockups/anchan.figcraft` (PNGs in `mockups/png/`, built by `mockups/generator/`) |
 | Research on reference apps (private, gitignored) | `notes/README.md` |
 
 ## Rules
@@ -39,7 +39,7 @@ platform. Windows and macOS follow.
 9. **Pure Rust.** No C/C++ build dependencies and no GPL/LGPL code (`cargo xtask deps`).
 10. **Test locally.** `cargo xtask ci` on this machine is the gate. GitHub Actions only runs a
     minimal Windows and macOS check; never add anything there that can run locally.
-11. **Tasks live in GitHub issues** in `pkkid/shade`, tracked on the project board
+11. **Tasks live in GitHub issues** in `pkkid/anchan`, tracked on the project board
     https://github.com/users/pkkid/projects/6 (one GitHub milestone per plan milestone). File new
     work and backlog items there, and move the issue's Status as you work. Each milestone has a
     parent issue ("M0: Decide and scaffold", "M1: Headless core", ...) and its stories are

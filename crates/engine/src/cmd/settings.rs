@@ -84,9 +84,9 @@ fn reset(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
 mod tests {
     use super::*;
     use crate::config::Config;
-    use shade_core::ErrorCode;
-    use shade_fs::AppDirs;
-    use shade_fs::testing::TempDir;
+    use anchan_core::ErrorCode;
+    use anchan_fs::AppDirs;
+    use anchan_fs::testing::TempDir;
 
     #[test]
     fn get_lists_every_key_with_its_default() {
@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn get_reports_an_unusable_file() {
         let dir = TempDir::new("m1.9-settings-cmd").unwrap();
-        let path = dir.path().join("shade.json");
+        let path = dir.path().join("anchan.json");
         std::fs::write(&path, "{\"settings\": ").unwrap();
         let mut s = Session::new()
             .unwrap()

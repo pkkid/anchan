@@ -1,12 +1,12 @@
 //! The traits each backend implements, and the plain data they pass.
 //!
-//! Every call returns `shade_core::Error` on failure. Backends use the codes of
+//! Every call returns `anchan_core::Error` on failure. Backends use the codes of
 //! docs/architecture.md §3: `unsupported` when this platform or compositor cannot do it,
 //! `cancelled` when the user dismissed a dialog, `permission_denied` when a portal refused.
 
 use std::path::PathBuf;
 
-use shade_core::{Color, Error, ScaleFactor};
+use anchan_core::{Color, Error, ScaleFactor};
 
 use crate::image::RgbaImage;
 use crate::monitor::MonitorLayout;
@@ -73,7 +73,7 @@ pub enum ClipboardData {
 
 /// The system clipboard.
 pub trait Clipboard: Send {
-    /// What the clipboard holds now, or `None` when it is empty or holds nothing Shade reads.
+    /// What the clipboard holds now, or `None` when it is empty or holds nothing Anchan reads.
     fn read(&mut self) -> Result<Option<ClipboardData>, Error>;
     /// Replaces the clipboard contents.
     fn write(&mut self, data: ClipboardData) -> Result<(), Error>;
@@ -192,16 +192,16 @@ pub trait FileChooser: Send {
     fn save(&mut self, request: FileRequest) -> Result<PathBuf, Error>;
 }
 
-/// Which Shade process this one is.
+/// Which Anchan process this one is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
-    /// The first Shade: it owns the app name and runs requests from later ones.
+    /// The first Anchan: it owns the app name and runs requests from later ones.
     Primary,
-    /// Another Shade is running; forward requests to it.
+    /// Another Anchan is running; forward requests to it.
     Secondary,
 }
 
-/// One command handed from a second Shade to the running one.
+/// One command handed from a second Anchan to the running one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstanceRequest {
     /// The command id.
@@ -235,10 +235,10 @@ impl Incoming {
     }
 }
 
-/// Single instance: the first Shade becomes primary, later ones hand it their command.
+/// Single instance: the first Anchan becomes primary, later ones hand it their command.
 pub trait Instance: Send {
     /// Claims the app name. Returns `Primary` when this process got it, `Secondary` when
-    /// another Shade holds it.
+    /// another Anchan holds it.
     fn acquire(&mut self) -> Result<Role, Error>;
     /// From a secondary: hands one request to the primary, waits for it to run, and returns
     /// the primary's envelope as JSON text. Fails with `io` when the primary does not answer.
@@ -258,7 +258,7 @@ pub const MAX_RUN_OUTPUT: usize = 1 << 20;
 /// "Open with...").
 pub trait Launcher: Send {
     /// Runs the shell command line `cmdline` on `file` and returns what it printed on standard
-    /// output. The command gets the file as `$1` and in `$SHADE_FILE`, and no standard input.
+    /// output. The command gets the file as `$1` and in `$ANCHAN_FILE`, and no standard input.
     /// A command that exits non-zero, is killed, runs past the backend's timeout or prints
     /// more than its output cap fails with `io`, carrying the command's standard error when it
     /// wrote any.

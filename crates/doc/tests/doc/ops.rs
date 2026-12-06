@@ -2,14 +2,14 @@
 //! refused ops leave it untouched.
 #![cfg(test)]
 
-use proptest::prelude::*;
-use shade_core::geometry::PixelRect;
-use shade_core::testing::proptest_cases;
-use shade_core::{AnnotationId, Color, ErrorCode, Point, RgbaImage};
-use shade_doc::style::{NumberStyle, StrokeStyle};
-use shade_doc::{
+use anchan_core::geometry::PixelRect;
+use anchan_core::testing::proptest_cases;
+use anchan_core::{AnnotationId, Color, ErrorCode, Point, RgbaImage};
+use anchan_doc::style::{NumberStyle, StrokeStyle};
+use anchan_doc::{
     Annotation, Aspect, CropTarget, Document, FrameField, Op, Points, ReorderTo, Shape,
 };
+use proptest::prelude::*;
 
 use crate::support::{badge, crop_rect, document, frame_field, id, shape, target};
 
@@ -77,7 +77,7 @@ fn seed() -> impl Strategy<Value = Seed> {
 fn id_at(doc: &Document, pick: Pick) -> AnnotationId {
     doc.annotations()
         .get(pick)
-        .map_or(AnnotationId::new(shade_core::ids::MAX_ID).unwrap(), |a| {
+        .map_or(AnnotationId::new(anchan_core::ids::MAX_ID).unwrap(), |a| {
             a.id
         })
 }
@@ -166,7 +166,7 @@ fn resolve(seed: &Seed, doc: &Document) -> Op {
 }
 
 fn bytes(doc: &Document) -> Vec<u8> {
-    doc.to_shade().unwrap()
+    doc.to_anchan().unwrap()
 }
 
 proptest! {
@@ -422,7 +422,7 @@ fn hostile_ops_are_refused_and_change_nothing() {
 #[test]
 fn batches_nest_only_so_deep() {
     let mut op = Op::Clear;
-    for _ in 0..shade_doc::ops::MAX_BATCH_DEPTH {
+    for _ in 0..anchan_doc::ops::MAX_BATCH_DEPTH {
         op = Op::Batch(vec![op]);
     }
     // At the limit the op applies, and its inverse and the redo are flat, so both apply too.
@@ -441,7 +441,7 @@ fn batches_nest_only_so_deep() {
 #[test]
 fn the_annotation_cap_holds() {
     let mut doc = Document::new(RgbaImage::filled(1, 1, Color::WHITE).unwrap()).unwrap();
-    let max = shade_doc::document::MAX_ANNOTATIONS;
+    let max = anchan_doc::document::MAX_ANNOTATIONS;
     let adds = (0..max)
         .map(|i| Op::Add {
             index: i,

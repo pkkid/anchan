@@ -1,17 +1,17 @@
 # Allow-lists for `cargo xtask deps` (see xtask/src/deps.rs and docs/development.md).
 #
-# Shade is pure Rust with no GPL/LGPL code (AGENTS.md rule 9). Every entry needs a `reason`.
+# Anchan is pure Rust with no GPL/LGPL code (AGENTS.md rule 9). Every entry needs a `reason`.
 # GPL, LGPL and AGPL can never be listed here; the check refuses the file if they are.
 
 # Licences any crate may use. Ids are SPDX; `+`, `-only` and `-or-later` are folded.
 
 [[licence]]
 id = "MIT"
-reason = "Permissive. Shade itself is MIT."
+reason = "Permissive. Anchan itself is MIT."
 
 [[licence]]
 id = "Apache-2.0"
-reason = "Permissive with a patent grant. Shade itself is MIT."
+reason = "Permissive with a patent grant. Anchan itself is MIT."
 
 [[licence]]
 id = "BSD-2-Clause"
@@ -68,86 +68,86 @@ reason = "Boost licence, permissive and notice only. Error type used by clipboar
 
 [[native]]
 crate = "windows-sys"
-under = ["shade-platform-windows", "shade-platform-linux", "shade-ui", "shade-ui-kit"]
-reason = "Raw Win32 bindings generated in Rust; links system DLLs that ship with Windows, no C build step. eframe and winit need it for windows on Windows. Under shade-platform-linux it is only the Windows target of zbus's async-io, rustix and uds_windows (the portals); Linux builds never compile it."
+under = ["anchan-platform-windows", "anchan-platform-linux", "anchan-ui", "anchan-ui-kit"]
+reason = "Raw Win32 bindings generated in Rust; links system DLLs that ship with Windows, no C build step. eframe and winit need it for windows on Windows. Under anchan-platform-linux it is only the Windows target of zbus's async-io, rustix and uds_windows (the portals); Linux builds never compile it."
 
 [[native]]
 crate = "objc2*"
-under = ["shade-platform-macos", "shade-ui", "shade-ui-kit"]
+under = ["anchan-platform-macos", "anchan-ui", "anchan-ui-kit"]
 without-features = ["exception"]
 reason = "Objective-C runtime bindings in Rust; links system frameworks that ship with macOS, no C build step. eframe, winit and wgpu (Metal) need it on macOS. `exception` pulls a C helper, so it must stay off."
 
 [[native]]
 crate = "objc-sys"
-under = ["shade-platform-macos", "shade-ui", "shade-ui-kit"]
+under = ["anchan-platform-macos", "anchan-ui", "anchan-ui-kit"]
 without-features = ["unstable-exception"]
 reason = "Rust declarations for the Objective-C runtime (older objc2 0.5 family, from wgpu); links libobjc that ships with macOS. Its build script compiles an Objective-C shim only with `unstable-exception`, which must stay off."
 
 [[native]]
 crate = "core-foundation-sys"
-under = ["shade-platform-macos", "shade-ui", "shade-ui-kit"]
+under = ["anchan-platform-macos", "anchan-ui", "anchan-ui-kit"]
 reason = "Rust declarations for CoreFoundation, a system framework on macOS; no C build step. winit and wgpu use it on macOS."
 
 # Linux window system and GPU loaders. All are loaded at run time with dlopen; none compiles C.
 
 [[native]]
 crate = "wayland-sys"
-under = ["shade-platform-linux", "shade-ui", "shade-ui-kit"]
+under = ["anchan-platform-linux", "anchan-ui", "anchan-ui-kit"]
 with-features = ["dlopen"]
 reason = "Rust declarations for libwayland-client. With `dlopen` the library is loaded at run time and the build script links nothing; without it the build script would probe pkg-config."
 
 [[native]]
 crate = "wayland-backend"
-under = ["shade-platform-linux", "shade-ui", "shade-ui-kit"]
+under = ["anchan-platform-linux", "anchan-ui", "anchan-ui-kit"]
 without-features = ["log"]
 reason = "Wayland protocol backend in Rust. Its build script compiles a small C log shim only with the `log` feature, which must stay off."
 
 [[native]]
 crate = "x11-dl"
-under = ["shade-ui", "shade-ui-kit"]
+under = ["anchan-ui", "anchan-ui-kit"]
 reason = "Xlib declarations loaded with dlopen at run time (winit's X11 backend). The build script only asks pkg-config for library folders; it compiles and links nothing."
 
 [[native]]
 crate = "khronos-egl"
-under = ["shade-ui", "shade-ui-kit"]
+under = ["anchan-ui", "anchan-ui-kit"]
 reason = "EGL bindings for wgpu's GLES fallback, loaded with libloading at run time. pkg-config is only used with `static` and without `no-pkg-config`; wgpu sets `no-pkg-config`. No C build step."
 
 [[native]]
 crate = "renderdoc-sys"
-under = ["shade-ui", "shade-ui-kit"]
+under = ["anchan-ui", "anchan-ui-kit"]
 reason = "Rust declarations for the RenderDoc in-app API, used by wgpu only when RenderDoc is injected at run time. Links nothing, no build script."
 
 [[native]]
 crate = "linux-raw-sys"
 reason = "Linux syscall numbers and types written in Rust for rustix. Links nothing and has no build script, so it is allowed anywhere."
 
-# Target-only crates. Cargo lists them for every platform, but Shade never builds these targets
+# Target-only crates. Cargo lists them for every platform, but Anchan never builds these targets
 # (Android, wasm). They come in through winit and wgpu.
 
 [[native]]
 crate = "android-activity"
-under = ["shade-ui", "shade-ui-kit"]
-reason = "winit's Android glue; builds C++ only when compiling for Android, which Shade does not target."
+under = ["anchan-ui", "anchan-ui-kit"]
+reason = "winit's Android glue; builds C++ only when compiling for Android, which Anchan does not target."
 
 [[native]]
 crate = "ndk-sys"
-under = ["shade-ui", "shade-ui-kit"]
-reason = "Android NDK declarations, built only for Android, which Shade does not target."
+under = ["anchan-ui", "anchan-ui-kit"]
+reason = "Android NDK declarations, built only for Android, which Anchan does not target."
 
 [[native]]
 crate = "jni-sys"
-under = ["shade-ui", "shade-ui-kit"]
-reason = "Java Native Interface declarations, built only for Android, which Shade does not target."
+under = ["anchan-ui", "anchan-ui-kit"]
+reason = "Java Native Interface declarations, built only for Android, which Anchan does not target."
 
 [[native]]
 crate = "js-sys"
-reason = "JavaScript bindings for wasm32, which Shade does not target; Rust only. Allowed anywhere: getrandom and friends list it for wasm32 under the core crates too."
+reason = "JavaScript bindings for wasm32, which Anchan does not target; Rust only. Allowed anywhere: getrandom and friends list it for wasm32 under the core crates too."
 
 [[native]]
 crate = "web-sys"
-under = ["shade-ui", "shade-ui-kit"]
-reason = "Web API bindings for wasm32, which Shade does not target; Rust only."
+under = ["anchan-ui", "anchan-ui-kit"]
+reason = "Web API bindings for wasm32, which Anchan does not target; Rust only."
 
 [[native]]
 crate = "wasm-bindgen-shared"
-reason = "Shared wasm-bindgen types (a `links` key only to keep one version); Rust only, used for wasm32, which Shade does not target. Allowed anywhere, like js-sys."
+reason = "Shared wasm-bindgen types (a `links` key only to keep one version); Rust only, used for wasm32, which Anchan does not target. Allowed anywhere, like js-sys."

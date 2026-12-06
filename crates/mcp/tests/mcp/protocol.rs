@@ -1,13 +1,13 @@
 //! The protocol: the legacy handshake, the stateless revision, tools/list and tools/call,
 //! driven by the scripted client.
 
-use serde_json::{Value, json};
-use shade_engine::Session;
-use shade_mcp::server::{
+use anchan_engine::Session;
+use anchan_mcp::server::{
     INVALID_PARAMS, LEGACY_VERSIONS, META_CLIENT_CAPABILITIES, META_SERVER_INFO, META_VERSION,
     METHOD_NOT_FOUND, UNSUPPORTED_VERSION,
 };
-use shade_mcp::testing::{Client, transcript};
+use anchan_mcp::testing::{Client, transcript};
+use serde_json::{Value, json};
 
 use crate::support::{TestResult, ask, assert_response, builtin, error_code, req};
 
@@ -28,7 +28,7 @@ fn initialize_negotiates_the_version() {
         let result = &r["result"];
         assert_eq!(result["protocolVersion"], answered, "{asked}");
         assert_eq!(result["capabilities"]["tools"]["listChanged"], false);
-        assert_eq!(result["serverInfo"]["name"], "shade");
+        assert_eq!(result["serverInfo"]["name"], "anchan");
         assert_eq!(result["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
         assert!(result["instructions"].as_str().unwrap().contains("confirm"));
     }
@@ -51,7 +51,7 @@ fn discover_and_stateless_requests() {
     assert_eq!(result["supportedVersions"], json!(["2026-07-28"]));
     assert_eq!(result["resultType"], "complete");
     assert_eq!(result["capabilities"]["tools"]["listChanged"], false);
-    assert_eq!(result["_meta"][META_SERVER_INFO]["name"], "shade");
+    assert_eq!(result["_meta"][META_SERVER_INFO]["name"], "anchan");
 
     // Any request carrying the version in `_meta` is served without a handshake.
     let r = ask(

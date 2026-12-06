@@ -1,10 +1,10 @@
 //! The format registry and writing a color in every format, checked both ways.
 
+use anchan_color::format::list;
+use anchan_color::{Format, Oklab, parse};
+use anchan_core::Color;
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
-use shade_color::format::list;
-use shade_color::{Format, Oklab, parse};
-use shade_core::Color;
-use shade_core::testing::proptest_cases;
 
 use crate::support::{color, distance, rgba};
 

@@ -4,7 +4,7 @@ This file is the source of truth for command ids (see architecture.md §3). It i
 the params are sketched, and the final schemas come from the Rust param structs. When you add,
 rename or change a command, update this file in the same change.
 
-Status column: **available** means the command is registered in `shade-engine` and runs
+Status column: **available** means the command is registered in `anchan-engine` and runs
 today; **planned** means it is designed but not built yet. A test in `crates/engine` keeps this
 honest: every registered command must appear here as `available` with a matching label, effect
 and needs, and every `available` row must be registered. When you build a command, flip its
@@ -20,7 +20,7 @@ UI.
 |---|---|---|---|---|---|
 | `app.open` | Open tool | `{ tool: snap \| pick \| ruler, mode?: full \| mini }` | S | Wn | available |
 | `app.mode` | Switch window size | `{ tool: snap \| pick, mode?: full \| mini }` | W | H | available |
-| `app.quit` | Quit Shade | `{}` | S | H | available |
+| `app.quit` | Quit Anchan | `{}` | S | H | available |
 | `app.about` | About | `{}` | Q | H | available |
 | `app.commands` | List commands | `{ filter? }` | Q | H | available |
 | `app.appearance` | Appearance | `{}` returns `{ style, accent }` | Q | H | available |
@@ -67,8 +67,8 @@ setting `previous` again; settings have no undo stack of their own. `settings.re
 key to its default and is not Destructive. An unknown key is `not_found`, a value of the wrong
 type is `bad_params`.
 
-Settings live in the `settings` section of `shade.json` in the config dir, nested by area
-(`{"settings": {"general": {"style": "dark"}}}`; see architecture.md §8). Keys Shade does not
+Settings live in the `settings` section of `anchan.json` in the config dir, nested by area
+(`{"settings": {"general": {"style": "dark"}}}`; see architecture.md §8). Keys Anchan does not
 know and their order are kept when it saves; JSON has no comments. A stored value of the wrong
 type (including a list naming an unknown format id) reads as the default. A file that is not
 valid JSON reads as defaults (`settings.get` reports a `problem`) and is never overwritten, so
@@ -134,11 +134,11 @@ changes fail with `io` until it is fixed.
   dirty, rotation, crop: { shot, image }, frame, annotations, selection }`. `snap.inspect` adds
   `can_undo` and `can_redo`.
 - `snap.capture` waits `delay_ms` (at most 3600000) on the session clock, then captures.
-  With a window, `area` and `screen` use Shade's own selector (Selection, below) and answer
+  With a window, `area` and `screen` use Anchan's own selector (Selection, below) and answer
   `{ selecting: true, mode, width, height, scale, monitors }` at once; the document comes
-  with `snap.select.commit`. `window`, and every mode without a window (`shade run`, MCP),
+  with `snap.select.commit`. `window`, and every mode without a window (`anchan run`, MCP),
   asks the platform: its own area or window picker (GNOME's screenshot UI), or the whole
-  desktop for `screen`, since without a window Shade cannot tell which monitor is current.
+  desktop for `screen`, since without a window Anchan cannot tell which monitor is current.
   A cancelled selection answers `cancelled` and changes nothing. Then, per the
   `snap.after_capture.*` settings, it copies the image (best effort: the result's
   `after.copied`, with `copy_error` on failure) and asks the UI to open the Snap window
@@ -159,8 +159,8 @@ changes fail with `io` until it is fixed.
   Doc undo step, the after-capture actions, the same result plus `selecting: false`) and
   closes the selector. `snap.select.cancel` (Esc) closes it and changes nothing. Both are
   `disabled` while no selection is open; a new `snap.capture` replaces an open one.
-- `snap.open` reads PNG, JPEG, WebP (first frame) and `.shade` through `shade-fs`, by content
-  rather than name, which also picks the cap: image files at 256 MiB, `.shade` files at
+- `snap.open` reads PNG, JPEG, WebP (first frame) and `.anchan` through `anchan-fs`, by content
+  rather than name, which also picks the cap: image files at 256 MiB, `.anchan` files at
   1 GiB, images at 2^28 pixels; over a cap or not one of the formats is `bad_params`, a missing file
   `not_found`. The document starts clean with `path` and `format` set.
 - `snap.paste` takes an image from the clipboard, or the first file in it that opens. It never
@@ -197,19 +197,19 @@ changes fail with `io` until it is fixed.
   that exists needs `confirm` (`needs_confirm`). The document then lives in that file: it is
   clean and `snap.save` writes there. The result is the `snap.inspect` state plus
   `saved: { path, format, scale, bytes }`.
-- `snap.save` writes the document to its own file at 1x in that file's format (a `.shade`
+- `snap.save` writes the document to its own file at 1x in that file's format (an `.anchan`
   file is written as a document), else as a new PNG named `Screenshot YYYY-MM-DD HH-MM-SS.png`
   (UTC, then ` (2)` and on) in the session's save dir, which the surface sets to
-  `~/Pictures/Screenshots` (`shade-fs` `AppDirs::screenshots_dir`). With no save dir that is
+  `~/Pictures/Screenshots` (`anchan-fs` `AppDirs::screenshots_dir`). With no save dir that is
   `unsupported`. It never replaces a file another app changed since Snap opened or last wrote
   it: that is `io` ("changed on disk") and the document stays dirty; Save as still works. It
   returns the state plus `saved: { path, format }`.
 - `snap.copy` puts the 1x render on the clipboard, or with `as_file` writes it as a new PNG in
-  a folder of its own in Shade's temp folder (named after the document) and copies that file. It returns `{ copied: image | file, width,
+  a folder of its own in Anchan's temp folder (named after the document) and copies that file. It returns `{ copied: image | file, width,
   height }`, plus `path` for a file.
 - `snap.upload` writes the 1x render as a PNG, as `snap.copy` with `as_file` does, and runs
   `snap.upload_command` on it through the desktop's launcher (the file is `$1` and
-  `$SHADE_FILE`; at most 60 s and 1 MiB of output). It returns `{ path, output, copied }`:
+  `$ANCHAN_FILE`; at most 60 s and 1 MiB of output). It returns `{ path, output, copied }`:
   the trimmed output (for example a URL) goes on the clipboard as text, best effort
   (`copy_error` on failure), and empty output copies nothing. A failing, killed or timed-out
   command is `io` with its error output. It is disabled with no document or no command.
@@ -244,7 +244,7 @@ changes fail with `io` until it is fixed.
   `update` with `geometry` replaces only the keys given, on one annotation.
 - `style` is partial: its keys are laid over the tool's style (`add`, `snap.tool.style.set`)
   or the annotation's own (`update`), and the result must be a valid style of that kind (see
-  `shade_doc::style`), or the edit is `bad_params`. A color may be given as text
+  `anchan_doc::style`), or the edit is `bad_params`. A color may be given as text
   (`"#3584e4"`, `"rgb(53, 132, 228)"`). An arrow's stroke keys (`color`, `width`, `dash`,
   `outline`, `shadow`) may be given flat; they go into its `line`. An `update` of several
   annotations of different kinds (recolor a selection) needs every key to fit each kind.
@@ -288,13 +288,13 @@ changes fail with `io` until it is fixed.
 - Each `snap.frame.*.set` changes one frame setting of the open document and is one step on
   the Doc undo stack; calls with the same `coalesce` key in a row (a slider drag) are one step,
   and a set that changes nothing records none. Each returns the state `snap.inspect` describes.
-  All are disabled with no document. Values are bounded as in the `.shade` format: `percent`
+  All are disabled with no document. Values are bounded as in the `.anchan` format: `percent`
   0 to 100, `px`, `size` and `width` 0 to 16384, `offset` -16384 to 16384, `opacity` 0 to 1,
   2 to 5 gradient stops in order, an aspect term 1 to 1000.
 - `background.set` takes only the fields its `kind` uses: `color` for `solid`, `gradient` for
   `gradient`, and for `image` either `image` (a base64 PNG) or `path` (a PNG, JPEG or WebP
   file, read as `snap.open` reads it). `shadow.set` and `border.set` keep the fields left out.
-- Looks are saved sets of every frame setting, kept in the `looks` section of `shade.json`
+- Looks are saved sets of every frame setting, kept in the `looks` section of `anchan.json`
   (architecture.md §8), so they last across sessions. Names are unique ignoring case, trimmed,
   1 to 256 characters with no control characters; commands find a Look ignoring case.
 - `snap.look.list` returns `{ looks: [{ name, default, frame }], default_look }`, plus
@@ -308,7 +308,7 @@ changes fail with `io` until it is fixed.
   naming no Look applies nothing.
 - With `snap.default_look` naming a Look, `snap.capture`, `snap.paste` and `snap.open` of a
   PNG, JPEG or WebP start the new document with that Look's frame, in the same undo step. An
-  opened or pasted `.shade` document keeps its own frame.
+  opened or pasted `.anchan` document keeps its own frame.
 
 ## pick
 
@@ -420,7 +420,7 @@ Eyedropper:
 | `palette.export` | Export | `{ name, path, format?: gpl \| ase \| json \| css \| scss \| hex, confirm? }` (default: from the extension) | W (D if overwriting) | H | available |
 | `palette.undo` / `palette.redo` | Undo / Redo | `{}` | W | H | available |
 
-Palettes live in the `palettes` section of `shade.json` (architecture.md §7). Results:
+Palettes live in the `palettes` section of `anchan.json` (architecture.md §7). Results:
 
 - **A palette** (`palette.get`, `palette.create`, `palette.rename`, `palette.activate`,
   `palette.import`) is `{ id, name, active, auto, colors: [{ index, name, color }] }`, where
@@ -457,15 +457,15 @@ Behaviour:
   `picked_at` field, Unix seconds) and at most 64 are kept, oldest dropped first. Picks are not
   undo steps. It cannot be renamed or deleted; its colors can be renamed, removed and moved
   out.
-- `palette.import` reads at most 16 MiB through `shade-fs`. `css` and `scss` are export only
+- `palette.import` reads at most 16 MiB through `anchan-fs`. `css` and `scss` are export only
   (`bad_params`), as is a file that does not parse. A missing file is `not_found`. Without
   `name`, the palette takes the file's palette name, else the file name, with a number added
   when that is taken; an explicit `name` must be free.
-- `palette.export` writes atomically through `shade-fs`, into a folder that must exist. The
+- `palette.export` writes atomically through `anchan-fs`, into a folder that must exist. The
   bytes are the same for the same palette every time. Replacing a file that exists fails with
   `needs_confirm` unless `"confirm": true`. An unknown extension without `format` is
   `bad_params`. An export is not an undo step.
-- The palettes may take at most 6 MiB of `shade.json` (three quarters of the 8 MiB it can hold);
+- The palettes may take at most 6 MiB of `anchan.json` (three quarters of the 8 MiB it can hold);
   an edit or import past that is `bad_params` and changes nothing.
 
 ## ruler
@@ -484,7 +484,7 @@ Behaviour:
 | `ruler.readout.set` | Cursor readout | `{ on? }` | W | H | available |
 | `ruler.blur.set` | Blur background | `{ on? }` | W | H | available |
 
-- The ruler's state is its `ruler.*` settings, so every change is saved to `shade.json` at once
+- The ruler's state is its `ruler.*` settings, so every change is saved to `anchan.json` at once
   and a new session reads the same ruler back. Like `settings.set`, the ruler commands have no
   undo stack. `ruler.show` and the commands that change settings return `{ ruler, previous }`: `ruler` holds every ruler setting by its
   short name (`orientation`, `length`, `thickness`, `preset`, `background`, `foreground`,
@@ -503,10 +503,10 @@ Behaviour:
   change: each is saved, and `previous` is the length from before the drag. Any other ruler
   change ends the drag, and so does a length set some other way (`settings.set`, another
   process) between two steps.
-- `ruler.rotate` and the flips read the current value from `shade.json` in the same save, so
+- `ruler.rotate` and the flips read the current value from `anchan.json` in the same save, so
   they act on what another process saved meanwhile.
 - A command given nothing to change (`ruler.show {}`, `ruler.style.set {}`) saves nothing and
-  returns an empty `previous`, so it works even when `shade.json` cannot be written.
+  returns an empty `previous`, so it works even when `anchan.json` cannot be written.
 - `ruler.style.set` changes only the fields given, all or none: a bad value is `bad_params` and
   changes nothing. It does not change `ruler.preset`.
 - `ruler.preset.apply` sets every style field (background, foreground, opacity, thickness and
@@ -519,7 +519,7 @@ Behaviour:
   blur what is behind its shape (Wayland `ext-background-effect-v1`, GNOME 51 and Plasma 6.7)
   and drops the request when it is turned off. The UI asks through
   `Session::sync_ruler_blur`, window plumbing rather than a command, since it takes the
-  window's native handle. Only a ruler in Shade's root window is blurred (the window the
+  window's native handle. Only a ruler in Anchan's root window is blurred (the window the
   process started with, or the last one left open); a ruler opened beside the main window
   (full or mini) is not, and its switch says so. Where the compositor lacks the protocol (X11,
   older GNOME, Windows and macOS for now) the setting stays on but has no effect, and the
@@ -527,7 +527,7 @@ Behaviour:
 
 ## Keys
 
-The keymap (`shade_engine::Keymap`) maps a key in a context to a command and its params. It
+The keymap (`anchan_engine::Keymap`) maps a key in a context to a command and its params. It
 is built from each command's `keys` plus a small table in `crates/engine/src/keymap.rs` for
 bindings that carry params or belong to another context. A key press looks in its context
 first, then in `global`, so a context binding shadows a global one. Two bindings for one key

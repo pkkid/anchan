@@ -6,17 +6,17 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anchan_engine::{Session, Tool};
+use anchan_ui::mini::{self, MiniState};
+use anchan_ui::{Cx, Dispatcher};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::widgets::ButtonLayout;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{
     Color32, Event, Modifiers, PointerButton, Pos2, ResizeDirection, Vec2, ViewportCommand,
     ViewportId, pos2,
 };
-use shade_engine::{Session, Tool};
-use shade_ui::mini::{self, MiniState};
-use shade_ui::{Cx, Dispatcher};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::widgets::ButtonLayout;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 use tiny_skia::Pixmap;
 
 use crate::support::{NARROW, WIDE, app, harness};
@@ -144,7 +144,7 @@ fn the_window_buttons_stay_out_of_the_resize_band() {
     let app = app(Scheme::Dark, Tool::Pick);
     let ui = harness(&app, Scheme::Dark, WIDE);
     let close = ui.get("Close").unwrap().rect();
-    let band = shade_ui_kit::widgets::window::RESIZE_BAND;
+    let band = anchan_ui_kit::widgets::window::RESIZE_BAND;
     assert!(
         close.max.x <= WIDE.x - band && close.min.y >= band,
         "{close:?}"

@@ -14,12 +14,12 @@
 
 use std::sync::Arc;
 
+use anchan_core::{Color, Error};
 use cosmic_text::fontdb::{Database, Source};
 use cosmic_text::{
     Align as CtAlign, Attrs, Buffer, Family as CtFamily, FontSystem, Metrics, Shaping, Style,
     SwashCache, SwashContent, Weight, Wrap,
 };
-use shade_core::{Color, Error};
 use tiny_skia::{PixmapMut, PremultipliedColorU8};
 
 use crate::fonts;

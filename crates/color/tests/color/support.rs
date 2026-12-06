@@ -1,9 +1,9 @@
 //! Shared strategies and helpers.
 
+use anchan_color::convert::SRGB_KNEE;
+use anchan_color::{Model, ModelColor};
+use anchan_core::Color;
 use proptest::prelude::*;
-use shade_color::convert::SRGB_KNEE;
-use shade_color::{Model, ModelColor};
-use shade_core::Color;
 
 /// Round trips must come back this close.
 pub const ROUND_TRIP: f64 = 1e-9;

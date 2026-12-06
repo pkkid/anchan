@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use anchan_core::{Error, ErrorCode};
+use anchan_platform::{Launcher, MAX_RUN_OUTPUT, RUN_TIMEOUT};
 use ashpd::desktop::open_uri::OpenFileRequest;
-use shade_core::{Error, ErrorCode};
-use shade_platform::{Launcher, MAX_RUN_OUTPUT, RUN_TIMEOUT};
 
 use crate::portal::{Failure, Parent, answer, connection};
 
@@ -131,7 +131,7 @@ impl<O: Opener> Launcher for LinuxLauncher<O> {
 /// Runs `cmdline` with [`SHELL`] on `file` and returns its standard output, read as UTF-8
 /// (invalid bytes become U+FFFD).
 ///
-/// The command gets `file` as `$1` and in `$SHADE_FILE`, standard input from `/dev/null`, and
+/// The command gets `file` as `$1` and in `$ANCHAN_FILE`, standard input from `/dev/null`, and
 /// its own process group. It fails with `io`, carrying up to [`MAX_STDERR`] bytes of its
 /// standard error, when it exits non-zero or by a signal, when it runs past `timeout`, or when
 /// it prints more than `max_output` bytes; the last two kill its whole process group. An empty
@@ -149,9 +149,9 @@ pub fn run(
     let mut child = Command::new(SHELL)
         .arg("-c")
         .arg(cmdline)
-        .arg("shade")
+        .arg("anchan")
         .arg(file)
-        .env("SHADE_FILE", file)
+        .env("ANCHAN_FILE", file)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -312,7 +312,7 @@ fn kill_group(child: &Child) {
     // Best effort: a group that is already gone is fine, and the shell itself is killed
     // directly by `stop` either way.
     let _ = Command::new(SHELL)
-        .args(["-c", "kill -KILL -- \"-$1\"", "shade"])
+        .args(["-c", "kill -KILL -- \"-$1\"", "anchan"])
         .arg(child.id().to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())

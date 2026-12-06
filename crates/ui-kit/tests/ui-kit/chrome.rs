@@ -4,16 +4,16 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use egui::epaint::{RectShape, Shape};
-use egui::{Color32, CornerRadius, Key, Popup, Rect, Vec2};
-use egui_kittest::kittest::{NodeT, Queryable};
-use shade_ui_kit::testing::{TestError, TestUi};
-use shade_ui_kit::widgets::{
+use anchan_ui_kit::testing::{TestError, TestUi};
+use anchan_ui_kit::widgets::{
     AlertDialog, Appearance, Button, ButtonLayout, Card, Dropdown, Entry, HeaderBar, Icon, Row,
     Segmented, Switch, Toast, ToastEvent, Toasts, WindowButton, button, card, dialog, entry,
     headerbar, menu, popover, segmented, switch, toast,
 };
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
+use egui::epaint::{RectShape, Shape};
+use egui::{Color32, CornerRadius, Key, Popup, Rect, Vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
 
 use crate::support::{SCHEMES, advance, focus, key, tokens};
 
@@ -45,14 +45,14 @@ struct Seen {
 fn gallery(tokens: Tokens, seen: Rc<RefCell<Seen>>, open_menu: bool) -> impl FnMut(&mut egui::Ui) {
     let first = Cell::new(open_menu);
     let mut toasts = Toasts::new();
-    toasts.push(Toast::new(1, "Added to Shade Brand").with_undo());
+    toasts.push(Toast::new(1, "Added to Anchan Brand").with_undo());
     move |ui| {
         let t = &tokens;
         let mut s = seen.borrow_mut();
         let s = &mut *s;
         ui.spacing_mut().item_spacing = Vec2::splat(t.spacing.grid * 3.0);
-        let out = HeaderBar::new(t, "Shade Blue")
-            .subtitle("Shade Brand palette")
+        let out = HeaderBar::new(t, "Anchan Blue")
+            .subtitle("Anchan Brand palette")
             .button_layout(ButtonLayout::parse("appmenu:close"))
             .show(
                 ui,
@@ -141,7 +141,7 @@ fn gallery(tokens: Tokens, seen: Rc<RefCell<Seen>>, open_menu: bool) -> impl FnM
                 });
                 Card::new(t).show(ui, |card| {
                     let _ = card.row(Row::new("Copy on pick").switch(&mut s.copy_on_pick));
-                    let _ = card.row(Row::new("Palette").value("Shade Brand"));
+                    let _ = card.row(Row::new("Palette").value("Anchan Brand"));
                     let _ = card.row(
                         Row::new("Color formats")
                             .subtitle("Hex, RGB, HSL")
@@ -452,7 +452,7 @@ fn header_bar_follows_the_button_layout() {
     assert_eq!(ButtonLayout::parse("icon,spacer").end, []);
 
     let (mut ui, seen) = open(Scheme::Dark, false).unwrap();
-    assert!(ui.has("Shade Blue"));
+    assert!(ui.has("Anchan Blue"));
     let close = ui.get("Close").unwrap().rect();
     let menu = ui.get("Main menu").unwrap().rect();
     assert!(
@@ -468,7 +468,7 @@ fn card_rows_report_their_controls() {
     let (mut ui, seen) = open(Scheme::Dark, false).unwrap();
     assert_eq!(
         ui.get("Palette").unwrap().value().as_deref(),
-        Some("Shade Brand")
+        Some("Anchan Brand")
     );
     ui.click("Copy on pick").unwrap();
     assert!(seen.borrow().copy_on_pick);
@@ -483,10 +483,10 @@ fn card_rows_report_their_controls() {
 #[test]
 fn toast_undo_reports_and_dismisses() {
     let (mut ui, seen) = open(Scheme::Dark, false).unwrap();
-    assert!(ui.has("Added to Shade Brand"));
+    assert!(ui.has("Added to Anchan Brand"));
     ui.click("Undo").unwrap();
     assert_eq!(seen.borrow().toast, Some(ToastEvent::Undo(1)));
-    assert!(!ui.has("Added to Shade Brand"));
+    assert!(!ui.has("Added to Anchan Brand"));
 }
 
 #[test]
@@ -784,13 +784,13 @@ fn icons_match_baselines() {
 #[test]
 fn every_font_icon_is_in_the_subset() {
     let ctx = egui::Context::default();
-    shade_ui_kit::apply(&ctx, &tokens(Scheme::Dark));
+    anchan_ui_kit::apply(&ctx, &tokens(Scheme::Dark));
     ctx.run_ui(Default::default(), |_| {})
         .textures_delta
         .clear();
     let font = egui::FontId::new(
         button::ICON_SIZE,
-        egui::FontFamily::Name(shade_ui_kit::fonts::ICONS.into()),
+        egui::FontFamily::Name(anchan_ui_kit::fonts::ICONS.into()),
     );
     let symbols: Vec<char> = Icon::ALL.iter().filter_map(|i| i.symbol()).collect();
     for c in &symbols {
@@ -810,5 +810,5 @@ fn every_font_icon_is_in_the_subset() {
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), symbols.len(), "two icons share a code point");
-    assert!(shade_ui_kit::fonts::MATERIAL_SYMBOLS.len() < 100 * 1024);
+    assert!(anchan_ui_kit::fonts::MATERIAL_SYMBOLS.len() < 100 * 1024);
 }

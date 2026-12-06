@@ -1,14 +1,14 @@
 //! Snap's mini window: the preview and its buttons, the empty state, the close dialog and the
 //! way back to the full editor, on a Fixture session.
 
+use anchan_engine::{ClipboardData, Fixture, Mode, Platform, Session, Tool};
+use anchan_ui::AnchanApp;
+use anchan_ui::snap::close::HEADING;
+use anchan_ui::snap::mini::{EMPTY, NEW, NEW_SHORT, PREVIEW_LABEL, SIZE};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::{Event, PointerButton};
 use serde_json::json;
-use shade_engine::{ClipboardData, Fixture, Mode, Platform, Session, Tool};
-use shade_ui::ShadeApp;
-use shade_ui::snap::close::HEADING;
-use shade_ui::snap::mini::{EMPTY, NEW, NEW_SHORT, PREVIEW_LABEL, SIZE};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::snap_support::{TempPng, run};
 use crate::support::{App, button, frames, harness, sent, toast_title};
@@ -25,7 +25,7 @@ fn mini(open: bool) -> (Fixture, App, TestUi<'static>, TempPng) {
         .execute("app.mode", json!({ "tool": "snap", "mode": "mini" }))
         .unwrap();
     let app: App = std::rc::Rc::new(std::cell::RefCell::new(
-        ShadeApp::new(session, Tool::Snap).unwrap(),
+        AnchanApp::new(session, Tool::Snap).unwrap(),
     ));
     run(
         &app,

@@ -17,11 +17,11 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use anchan_core::ErrorCode;
+use anchan_engine::{CmdError, Effect, Needs, Session};
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::{Icon, Toast, ToastEvent, Toasts};
 use serde_json::{Value, json};
-use shade_core::ErrorCode;
-use shade_engine::{CmdError, Effect, Needs, Session};
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::{Icon, Toast, ToastEvent, Toasts};
 
 /// Commands that take a screenshot: no busy indicator is drawn while they are queued, or the
 /// screenshot would show it.

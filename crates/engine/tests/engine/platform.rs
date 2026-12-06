@@ -1,9 +1,9 @@
 //! The session's platform handle: commands reach the desktop only through it, and a test
 //! scripts and inspects the Fixture behind it.
 
-use shade_core::ErrorCode;
-use shade_engine::Session;
-use shade_platform::{CaptureMode, CaptureRequest, ClipboardData, Fixture, Platform, RgbaImage};
+use anchan_core::ErrorCode;
+use anchan_engine::Session;
+use anchan_platform::{CaptureMode, CaptureRequest, ClipboardData, Fixture, Platform, RgbaImage};
 
 const SCREEN: CaptureRequest = CaptureRequest {
     mode: CaptureMode::Screen,
@@ -42,10 +42,10 @@ fn the_session_uses_the_fixture_screen_and_clipboard() {
 // ---------------------------------------------------------------------------------------------
 // app.open, app.appearance and app.choose_file over the Fixture.
 
+use anchan_core::Color;
+use anchan_engine::{Mode, Tool, WindowRequest};
+use anchan_platform::{ColorScheme, FileFilter, FileRequest, Service};
 use serde_json::json;
-use shade_core::Color;
-use shade_engine::{Mode, Tool, WindowRequest};
-use shade_platform::{ColorScheme, FileFilter, FileRequest, Service};
 
 #[test]
 fn app_open_is_unsupported_headless_and_queues_one_request_with_a_window() {
@@ -175,7 +175,7 @@ fn app_choose_file_runs_the_chooser_and_returns_the_path() {
     let err = s.execute("app.choose_file", params.clone()).unwrap_err();
     assert_eq!(err.code, ErrorCode::Cancelled);
 
-    let chosen = std::env::temp_dir().join("shade-m2.2-Blues.gpl");
+    let chosen = std::env::temp_dir().join("anchan-m2.2-Blues.gpl");
     fx.set_chosen_file(Some(chosen.clone()));
     let v = s.execute("app.choose_file", params.clone()).unwrap();
     assert_eq!(v, json!({"path": chosen.to_str().unwrap()}));

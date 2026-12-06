@@ -1,7 +1,7 @@
-# shade-doc
+# anchan-doc
 
 The Snap document: source image, frame settings, ordered annotations and invertible operations
-(docs/architecture.md §6). It depends on `shade-core` only, does no I/O and draws nothing.
+(docs/architecture.md §6). It depends on `anchan-core` only, does no I/O and draws nothing.
 
 | Module | What it holds |
 |---|---|
@@ -10,7 +10,7 @@ The Snap document: source image, frame settings, ordered annotations and inverti
 | `style` | A typed style per kind (`StrokeStyle`, `LineStyle`, `ArrowStyle`, `ShapeStyle`, `TextStyle`, `NumberStyle`, `HideStyle`) and the bounded numbers they use (`StrokeWidth`, `Px`, `Opacity`, `Percent`, `FontSize`). |
 | `frame` | `FrameSettings`: background (none, solid, gradient, image), padding, radius, shadow, border, aspect (`auto` or `"W:H"`) and balance. |
 | `ops` | `Op` (add, update, move, delete, reorder, arrange, clear, set frame field, crop, rotate, batch) and `Document::apply`, which returns the inverse. |
-| `file` | The `.shade` JSON format (`Document::to_shade`, `Document::from_shade`) and `EmbeddedImage`, a PNG kept as read plus its decoded pixels. |
+| `file` | The `.anchan` JSON format (`Document::to_anchan`, `Document::from_anchan`) and `EmbeddedImage`, a PNG kept as read plus its decoded pixels. |
 
 ## Rules the types enforce
 
@@ -23,10 +23,10 @@ The Snap document: source image, frame settings, ordered annotations and inverti
   so float rounding cannot drift. Batches apply all or nothing and nest at most
   `MAX_BATCH_DEPTH` deep.
 - A number badge's number is its position among the badges, so deleting one renumbers the rest.
-- `.shade` files are compact JSON with `"format":"shade","version":1`. The embedded PNG keeps
-  its original bytes, so a file Shade wrote reads back and writes out byte for byte. Other
-  versions, broken base64 or PNG, and files over `MAX_SHADE_BYTES` fail with `bad_params`.
+- `.anchan` files are compact JSON with `"format":"anchan","version":1`. The embedded PNG keeps
+  its original bytes, so a file Anchan wrote reads back and writes out byte for byte. Other
+  versions, broken base64 or PNG, and files over `MAX_ANCHAN_BYTES` fail with `bad_params`.
 
-Test it alone with `cargo test -p shade-doc`. `tests/doc/ops.rs` holds the property test that
+Test it alone with `cargo test -p anchan-doc`. `tests/doc/ops.rs` holds the property test that
 any op sequence undone in reverse restores the document; `tests/doc/support.rs` holds the
 document strategies and fixtures the test modules share.

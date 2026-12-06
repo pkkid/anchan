@@ -6,15 +6,15 @@
 //! dialog and a capture started here lands in the editor too. The header's expand button and
 //! a double-click on the preview go back to the full window (`app.mode`).
 
+use anchan_doc::Document;
+use anchan_engine::Tool;
+use anchan_ui_kit::tokens::label_style;
+use anchan_ui_kit::widgets::{Button, ButtonLayout, HeaderBar, Icon, headerbar, window};
 use egui::{
     Align, Align2, ColorImage, CornerRadius, Layout, Rect, Sense, TextureHandle, TextureOptions,
     Ui, UiBuilder, Vec2, WidgetInfo, vec2,
 };
 use serde_json::json;
-use shade_doc::Document;
-use shade_engine::Tool;
-use shade_ui_kit::tokens::label_style;
-use shade_ui_kit::widgets::{Button, ButtonLayout, HeaderBar, Icon, headerbar, window};
 
 use super::{SnapScreen, close, export, stage, start};
 use crate::dispatch::Cx;
@@ -73,7 +73,7 @@ pub fn show(
     window::background(ui.painter(), rect, &t, t.colors.window_bg, rounded);
     let header_h = headerbar::metrics(&t).height;
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), header_h));
-    let grab = mode::header_grab(ui, header, "shade-snap-mini-header");
+    let grab = mode::header_grab(ui, header, "anchan-snap-mini-header");
     let mut header_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(header)
@@ -115,7 +115,7 @@ pub fn show(
         snap.thumb.shown = None;
         let empty = ui.interact(
             area,
-            ui.scope_id().with("shade-snap-mini-empty"),
+            ui.scope_id().with("anchan-snap-mini-empty"),
             Sense::hover(),
         );
         empty.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, EMPTY));
@@ -230,7 +230,7 @@ fn refresh(ctx: &egui::Context, cx: &mut Cx, thumb: &mut Thumb, room: Vec2) {
             s.texture.set(image, TextureOptions::LINEAR);
             s.texture
         }
-        None => ctx.load_texture("shade-snap-mini", image, TextureOptions::LINEAR),
+        None => ctx.load_texture("anchan-snap-mini", image, TextureOptions::LINEAR),
     };
     thumb.shown = Some(Shown {
         doc,

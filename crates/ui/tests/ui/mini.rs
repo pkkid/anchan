@@ -4,24 +4,24 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anchan_engine::{Fixture, Mode, Platform, Session, Tool};
+use anchan_ui::mini::{self, MiniState, adjust, menu, palettes};
+use anchan_ui::pick::adjust::ENTRY_NAME as VALUE;
+use anchan_ui::{AnchanApp, Cx, Dispatcher, Run, mode};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::widgets::ButtonLayout;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Event, Modifiers, PointerButton, Pos2, ViewportCommand, pos2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_engine::{Fixture, Mode, Platform, Session, Tool};
-use shade_ui::mini::{self, MiniState, adjust, menu, palettes};
-use shade_ui::pick::adjust::ENTRY_NAME as VALUE;
-use shade_ui::{Cx, Dispatcher, Run, ShadeApp, mode};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::widgets::ButtonLayout;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{App, WIDE, harness, pick_hex, run, sent, settle};
 
 /// The palettes of the mockups.
 const PALETTES: &[(&str, &[&str])] = &[
     (
-        "Shade Brand",
+        "Anchan Brand",
         &[
             "#1E1E2E", "#F6F5F4", "#3584E4", "#E01B24", "#F6D32D", "#33D17A", "#9141AC", "#FF7800",
             "#99C1F1", "#F66151", "#5E5C64",
@@ -74,7 +74,7 @@ fn mini_app() -> (Fixture, App) {
         "app.mode",
         json!({ "tool": "pick", "mode": "mini" }),
     );
-    let mut app = ShadeApp::new(session, Tool::Pick).unwrap();
+    let mut app = AnchanApp::new(session, Tool::Pick).unwrap();
     let style = app.run(
         "settings.set",
         json!({ "key": "general.style", "value": "dark" }),
@@ -248,11 +248,11 @@ fn the_adjust_tab_edits_through_commands() {
     assert_eq!(pick_hex(&app), "#3584E4");
 
     // The strip: a click uses a color, + adds the current one to the active palette.
-    ui.click(&swatch_label(&app, "Shade Brand", 3)).unwrap();
+    ui.click(&swatch_label(&app, "Anchan Brand", 3)).unwrap();
     assert_eq!(pick_hex(&app), "#E01B24");
-    let before = palette(&app, "Shade Brand").len();
+    let before = palette(&app, "Anchan Brand").len();
     ui.click(adjust::ADD_NAME).unwrap();
-    assert_eq!(palette(&app, "Shade Brand").len(), before + 1);
+    assert_eq!(palette(&app, "Anchan Brand").len(), before + 1);
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn the_swatch_menu_uses_moves_and_removes_colors() {
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     // The active palette's first color in the strip, "#1E1E2E".
     let first = ui
-        .get(&swatch_label(&app, "Shade Brand", 0))
+        .get(&swatch_label(&app, "Anchan Brand", 0))
         .unwrap()
         .rect()
         .center();
@@ -293,18 +293,18 @@ fn the_swatch_menu_uses_moves_and_removes_colors() {
     right_click(&mut ui, first);
     ui.click(menu::MOVE_TO).unwrap();
     ui.click("Gruvbox").unwrap();
-    assert_eq!(palette(&app, "Shade Brand").len(), 10);
+    assert_eq!(palette(&app, "Anchan Brand").len(), 10);
     assert_eq!(palette(&app, "Gruvbox").last().unwrap(), "#1E1E2E");
 
     let first = ui
-        .get(&swatch_label(&app, "Shade Brand", 0))
+        .get(&swatch_label(&app, "Anchan Brand", 0))
         .unwrap()
         .rect()
         .center();
     right_click(&mut ui, first);
     ui.click(menu::REMOVE).unwrap();
-    assert_eq!(palette(&app, "Shade Brand").len(), 9);
-    assert_eq!(palette(&app, "Shade Brand")[0], "#3584E4");
+    assert_eq!(palette(&app, "Anchan Brand").len(), 9);
+    assert_eq!(palette(&app, "Anchan Brand")[0], "#3584E4");
 }
 
 #[test]
@@ -313,10 +313,10 @@ fn rename_edits_the_color_name_in_place() {
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     // Collapse the active card and search it away first: Rename brings it back.
     ui.click("Palettes").unwrap();
-    ui.click("Shade Brand (active)").unwrap();
+    ui.click("Anchan Brand (active)").unwrap();
     ui.type_text(palettes::SEARCH_NAME, "gruv").unwrap();
     ui.click("Adjust").unwrap();
-    let label = swatch_label(&app, "Shade Brand", 2);
+    let label = swatch_label(&app, "Anchan Brand", 2);
     let at = ui.get(&label).unwrap().rect().center();
     right_click(&mut ui, at);
     ui.click(menu::RENAME).unwrap();
@@ -331,7 +331,7 @@ fn rename_edits_the_color_name_in_place() {
         .type_text("Brand Blue");
     ui.run().unwrap();
     ui.press_key(Modifiers::NONE, egui::Key::Enter).unwrap();
-    let got = run(&app, "palette.get", json!({ "name": "Shade Brand" }));
+    let got = run(&app, "palette.get", json!({ "name": "Anchan Brand" }));
     assert_eq!(got["colors"][2]["name"], json!("Brand Blue"));
     assert!(!ui.has(palettes::RENAME_NAME));
 }
@@ -341,7 +341,7 @@ fn the_palettes_tab_searches_creates_and_expands() {
     let (_fx, app) = mini_app();
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     ui.click("Palettes").unwrap();
-    assert!(ui.has("Shade Brand (active)"));
+    assert!(ui.has("Anchan Brand (active)"));
     assert!(ui.has("Gruvbox"));
     ui.type_text(palettes::SEARCH_NAME, "gruv").unwrap();
     assert!(ui.has("Gruvbox"));
@@ -369,25 +369,25 @@ fn export_and_import_go_through_the_file_chooser() {
     let (fx, app) = mini_app();
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     ui.click("Palettes").unwrap();
-    let path = std::env::temp_dir().join(format!("shade-M2.17-{}-export.gpl", std::process::id()));
+    let path = std::env::temp_dir().join(format!("anchan-M2.17-{}-export.gpl", std::process::id()));
     let _ = std::fs::remove_file(&path);
     fx.set_chosen_file(Some(path.clone()));
     ui.click(palettes::EXPORT).unwrap();
     settle(&mut ui);
     assert!(sent(&app, "palette.export", None));
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("Shade Brand"), "{text}");
+    assert!(text.contains("Anchan Brand"), "{text}");
 
     // Importing the same file adds a second copy under a free name.
     run(
         &app,
         "palette.delete",
-        json!({ "name": "Shade Brand", "confirm": true }),
+        json!({ "name": "Anchan Brand", "confirm": true }),
     );
     ui.click(palettes::IMPORT).unwrap();
     settle(&mut ui);
     assert!(sent(&app, "palette.import", None));
-    assert_eq!(palette(&app, "Shade Brand").len(), 11);
+    assert_eq!(palette(&app, "Anchan Brand").len(), 11);
     let _ = std::fs::remove_file(&path);
 }
 

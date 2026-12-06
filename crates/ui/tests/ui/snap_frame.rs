@@ -2,14 +2,14 @@
 //! step, the background, gradient and aspect controls, and saving, applying, replacing,
 //! deleting and defaulting Looks.
 
+use anchan_core::Color;
+use anchan_engine::Tool;
+use anchan_ui::snap::frame::GRADIENTS;
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_engine::Tool;
-use shade_ui::snap::frame::GRADIENTS;
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::snap_support::{TempPng, drag, press, rect, run, sent_params, setting, snap_state};
 use crate::support::{App, WIDE, app, harness, sent};

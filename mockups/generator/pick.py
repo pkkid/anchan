@@ -75,7 +75,7 @@ def pick_inspector(ins, model="RGB", tab=0):
     rect(cmpb, 0, 0, 60, 44, fill="#2a6fc9")
     rect(cmpb, 60, 0, INS - 32 - 60, 44, fill=hx(*CUR))
     text(cmpb, 10, 14, "Was", 11, "#ffffffcc", "Bold")
-    text(cmpb, 72, 13, "Shade Blue", 13, FG, "Bold")
+    text(cmpb, 72, 13, "Anchan Blue", 13, FG, "Bold")
     icon(cmpb, "undo", INS - 32 - 28, 14, 16, FG)
     cy += 58
     entry(ins, 16, cy, INS - 32 - 44, 38, "#3584E4", mono=True, size=15)
@@ -89,13 +89,13 @@ def pick_inspector(ins, model="RGB", tab=0):
     field_label(ins, 20, cy, "COPY AS"); cy += 22
     formats_card(ins, 16, cy, INS - 32, n=4)
 
-def stage_hero(stage, rgb=CUR, name="Shade Blue"):
+def stage_hero(stage, rgb=CUR, name="Anchan Blue"):
     sw = STAGE_W; c = hx(*rgb)
     hero = frame(stage, 100, 40, sw - 160, 300, name="Hero swatch", fill=c, r=24, fx=[{"type": "dropShadow", "color": c + "55", "offset": [0, 18], "radius": 40}])
     text(hero, 32, 28, name, 30, FG, "Bold")
     text(hero, 32, 70, "#3584E4  ·  rgb(53, 132, 228)", 15, "#ffffffd9", font=MONO)
     pill = frame(hero, 32, 236, 196, 36, fill="#00000033", r=18)
-    icon(pill, "palette", 12, 10, 16, FG); vtext(pill, 36, 0, 36, "In Shade Brand", 13, FG, "Medium")
+    icon(pill, "palette", 12, 10, 16, FG); vtext(pill, 36, 0, 36, "In Anchan Brand", 13, FG, "Medium")
     pill2 = frame(hero, 238, 236, 186, 36, fill="#00000033", r=18)
     icon(pill2, "contrast", 12, 10, 16, FG); vtext(pill2, 36, 0, 36, "White text 3.8 : 1", 13, FG, "Medium")
     b = button(hero, sw - 160 - 32 - 140, 236, 140, 36, "Add to palette", "plus", style="pill", size=13)
@@ -123,7 +123,7 @@ def stage_hero(stage, rgb=CUR, name="Shade Blue"):
         text(f, 16, 58, hx(*cc).upper(), 13, "#ffffffe6", "Medium", font=MONO)
 
 def pick_editor(px, py, model="RGB", menu=False):
-    win, hd, stage, ins, tray = shell(f"Pick / Editor ({model})" + (" + copy menu" if menu else ""), px, py, "pick", "Shade Blue", "Shade Brand palette")
+    win, hd, stage, ins, tray = shell(f"Pick / Editor ({model})" + (" + copy menu" if menu else ""), px, py, "pick", "Anchan Blue", "Anchan Brand palette")
     button(hd, 290, 7, 130, 34, "Pick color", "eyedropper", style="accent")
     button(hd, W - 156, 7, 34, 34, ic="pin")
     rail(stage, PICK_TOOLS, "sliders")
@@ -199,7 +199,7 @@ def pick_loupe(px, py):
     vtext(pill, 122, 0, 40, "x 1184  y 646", 12, DIM, font=MONO)
     # multi-pick tray top
     mp = frame(d, 720 - 210, 52, 420, 48, name="Multi-pick bar", fill="#1e1e22f2", r=24, fx=SHADOW)
-    icon(mp, "palette", 16, 16, 16, FG); vtext(mp, 42, 0, 48, "Adding to Shade Brand", 13, FG, "Medium")
+    icon(mp, "palette", 16, 16, 16, FG); vtext(mp, 42, 0, 48, "Adding to Anchan Brand", 13, FG, "Medium")
     for i, c in enumerate(["#3584e4", "#f6f5f4", "#c061cb"]):
         swatch(mp, 214 + i * 30, 12, 24, c, r=12, ring=True)
     vtext(mp, 312, 0, 48, "Enter to save", 12, DIM)
@@ -221,7 +221,7 @@ def pick_palettes(px, py):
     # palette list column
     col = frame(stage, 88, 20, 240, H - HDR - TRAY - 40, name="Palette list", fill=CARD, r=16)
     entry(col, 10, 10, 220, 34, "Search colors", placeholder=True, ic="search")
-    pals = [("Shade Brand", PALETTE[:6], 11), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24"], 45), ("Gruvbox", ["#282828", "#cc241d", "#98971a", "#d79921", "#458588"], 16),
+    pals = [("Anchan Brand", PALETTE[:6], 11), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24"], 45), ("Gruvbox", ["#282828", "#cc241d", "#98971a", "#d79921", "#458588"], 16),
             ("Website 2026", ["#0b1d3a", "#ffb703", "#fb8500", "#8ecae6", "#219ebc"], 9), ("Logo ideas", ["#9141ac", "#c061cb", "#dc8add"], 3), ("Picked today", RECENT, 6)]
     for i, (nm, cols, n) in enumerate(pals):
         y = 56 + i * 64
@@ -234,7 +234,7 @@ def pick_palettes(px, py):
     button(col, 122, H - HDR - TRAY - 40 - 48, 108, 36, "Import", "import", style="raised")
     # palette detail
     x0 = 348; wd = STAGE_W - x0 - 24
-    text(stage, x0, 24, "Shade Brand", 24, FG, "Bold")
+    text(stage, x0, 24, "Anchan Brand", 24, FG, "Bold")
     text(stage, x0, 58, "11 colors  ·  edited 10 minutes ago", 13, DIM)
     button(stage, STAGE_W - 24 - 112, 24, 112, 34, "Export", "export", style="raised", drop=False)
     segmented(stage, STAGE_W - 24 - 112 - 92, 24, ["grid", "list"], 0, h=34, w=80, icons=True)
@@ -286,7 +286,7 @@ def pick_contrast(px, py):
     palette_tray(tray, "pick")
     segmented(ins, 16, 14, ["Adjust", "Formats", "Mix"], 0, h=34, w=INS - 32)
     cy = 66
-    for lbl, c, nm in [("TEXT", "#ffffff", "Cloud  #FFFFFF"), ("BACKGROUND", "#3584e4", "Shade Blue  #3584E4")]:
+    for lbl, c, nm in [("TEXT", "#ffffff", "Cloud  #FFFFFF"), ("BACKGROUND", "#3584e4", "Anchan Blue  #3584E4")]:
         field_label(ins, 20, cy, lbl); cy += 22
         r = frame(ins, 16, cy, INS - 32, 52, fill=CARD, r=12, stroke=ACC if lbl == "BACKGROUND" else None, sw=2)
         rect(r, 10, 10, 32, 32, fill=c, r=8, stroke="#ffffff33")
@@ -316,7 +316,7 @@ def pick_mini(px, py):
     win = window(px, py, MW, h, "Pick mini / Adjust tab")
     mini_header(win, 0)
     sw = frame(win, 16, 62, MW - 32, 150, name="Swatch", fill=hx(*CUR), r=16)
-    text(sw, 16, 106, "Shade Blue", 17, FG, "Bold")
+    text(sw, 16, 106, "Anchan Blue", 17, FG, "Bold")
     text(sw, 16, 128, "nearest name", 11, "#ffffffb3")
     b = frame(sw, MW - 32 - 48, 12, 36, 36, name="Eyedropper", fill="#00000040", r=18)
     icon(b, "eyedropper", 10, 10, 16, FG)
@@ -331,7 +331,7 @@ def pick_mini(px, py):
     cy = sliders_block(win, 16, cy, MW - 32, "RGB", alpha=0.9, value_w=56)
     sep(win, 16, cy - 8, MW - 32)
     b = button(win, 10, cy + 2, 140, 28, style="flat")
-    icon(b, "palette", 6, 6, 16, DIM); vtext(b, 30, 0, 28, "Shade Brand", 12, FG, "Medium"); icon(b, "down", 116, 8, 12, DIM)
+    icon(b, "palette", 6, 6, 16, DIM); vtext(b, 30, 0, 28, "Anchan Brand", 12, FG, "Medium"); icon(b, "down", 116, 8, 12, DIM)
     text(win, 0, cy + 9, "11 colors", 11, DIM, w=MW - 16, align="right")
     for i, (nm, c) in enumerate(PALETTE[:9]):
         swatch(win, 16 + i * 32, cy + 40, 26, c, r=8, ring=True, sel=(i == 2))
@@ -346,7 +346,7 @@ def pick_mini(px, py):
                      ("Preferences", "Ctrl+,", None)], w=258, ih=28)
     return win
 
-MINI_PALS = [("Shade Brand", [c for _, c in PALETTE]), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24", "#9141ac", "#986a44", "#deddda", "#5e5c64", "#241f31"]),
+MINI_PALS = [("Anchan Brand", [c for _, c in PALETTE]), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24", "#9141ac", "#986a44", "#deddda", "#5e5c64", "#241f31"]),
              ("Gruvbox", ["#282828", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984"]),
              ("Website 2026", ["#0b1d3a", "#ffb703", "#fb8500", "#8ecae6", "#219ebc"]), ("Picked today", RECENT)]
 

@@ -7,15 +7,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anchan_engine::{Session, Tool};
+use anchan_ui::ruler::{BODY_LABEL, settings};
+use anchan_ui::{Cx, Dispatcher, Run, Window};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_engine::{Session, Tool};
-use shade_ui::ruler::{BODY_LABEL, settings};
-use shade_ui::{Cx, Dispatcher, Run, Window};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{App, app, button, frames, harness, run};
 
@@ -218,7 +218,7 @@ fn an_opacity_drag_previews_live_and_saves_once() {
     let shown = value(&ui, settings::OPACITY).unwrap();
     assert_ne!(shown, "85%", "the slider follows the drag");
     let ctx = ui.harness().ctx.clone();
-    let style = shade_ui::ruler::draw::Style {
+    let style = anchan_ui::ruler::draw::Style {
         horizontal: true,
         background: Color32::WHITE,
         foreground: Color32::BLACK,
@@ -399,11 +399,11 @@ fn the_blur_row_says_when_the_desktop_cannot_blur() {
     assert_eq!(note(&ui), None);
 
     // A compositor without the protocol answered the ruler's first sync.
-    let fx = shade_engine::Fixture::new();
+    let fx = anchan_engine::Fixture::new();
     let mut session = Session::new()
         .unwrap()
-        .with_platform(shade_engine::Platform::fixture(&fx));
-    let shape = shade_engine::ruler::RulerShape {
+        .with_platform(anchan_engine::Platform::fixture(&fx));
+    let shape = anchan_engine::ruler::RulerShape {
         width: 600,
         height: 40,
         radius: 4,
@@ -414,7 +414,7 @@ fn the_blur_row_says_when_the_desktop_cannot_blur() {
     ui.run().unwrap();
     assert_eq!(
         note(&ui).as_deref(),
-        Some(shade_ui::ruler::blur::UNAVAILABLE)
+        Some(anchan_ui::ruler::blur::UNAVAILABLE)
     );
     // The switch still saves the choice.
     ui.click(settings::BLUR).unwrap();
@@ -423,11 +423,11 @@ fn the_blur_row_says_when_the_desktop_cannot_blur() {
 
 #[test]
 fn the_blur_row_says_when_the_ruler_is_not_alone() {
-    let fx = shade_engine::Fixture::new();
+    let fx = anchan_engine::Fixture::new();
     fx.set_blur_supported(true);
     let mut session = Session::new()
         .unwrap()
-        .with_platform(shade_engine::Platform::fixture(&fx));
+        .with_platform(anchan_engine::Platform::fixture(&fx));
     session
         .execute("ruler.blur.set", json!({ "on": true }))
         .unwrap();
@@ -440,30 +440,30 @@ fn the_blur_row_says_when_the_ruler_is_not_alone() {
         .unwrap()
         .accesskit_node()
         .description();
-    assert_eq!(note.as_deref(), Some(shade_ui::ruler::blur::ALONE));
+    assert_eq!(note.as_deref(), Some(anchan_ui::ruler::blur::ALONE));
 }
 
 /// A window with no native handles: the fixture platform never reads them.
 struct NoWindow;
 
-impl shade_engine::raw_window_handle::HasWindowHandle for NoWindow {
+impl anchan_engine::raw_window_handle::HasWindowHandle for NoWindow {
     fn window_handle(
         &self,
     ) -> Result<
-        shade_engine::raw_window_handle::WindowHandle<'_>,
-        shade_engine::raw_window_handle::HandleError,
+        anchan_engine::raw_window_handle::WindowHandle<'_>,
+        anchan_engine::raw_window_handle::HandleError,
     > {
-        Err(shade_engine::raw_window_handle::HandleError::Unavailable)
+        Err(anchan_engine::raw_window_handle::HandleError::Unavailable)
     }
 }
 
-impl shade_engine::raw_window_handle::HasDisplayHandle for NoWindow {
+impl anchan_engine::raw_window_handle::HasDisplayHandle for NoWindow {
     fn display_handle(
         &self,
     ) -> Result<
-        shade_engine::raw_window_handle::DisplayHandle<'_>,
-        shade_engine::raw_window_handle::HandleError,
+        anchan_engine::raw_window_handle::DisplayHandle<'_>,
+        anchan_engine::raw_window_handle::HandleError,
     > {
-        Err(shade_engine::raw_window_handle::HandleError::Unavailable)
+        Err(anchan_engine::raw_window_handle::HandleError::Unavailable)
     }
 }

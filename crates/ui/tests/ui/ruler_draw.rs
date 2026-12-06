@@ -7,14 +7,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use anchan_engine::Session;
+use anchan_ui::ruler::{self, BODY_LABEL, END_LABEL, START_LABEL, draw};
+use anchan_ui::{Cx, Dispatcher, Run};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportCommand};
 use serde_json::{Value, json};
-use shade_engine::Session;
-use shade_ui::ruler::{self, BODY_LABEL, END_LABEL, START_LABEL, draw};
-use shade_ui::{Cx, Dispatcher, Run};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{App, button, center, drag_by, frames, ruler_app, sent};
 

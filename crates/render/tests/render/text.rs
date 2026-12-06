@@ -1,7 +1,7 @@
 //! Text layout and raster: measurements, errors, and fingerprints for each face and alignment.
 
-use shade_core::Color;
-use shade_render::text::{Align, Family, TextEngine, TextStyle};
+use anchan_core::Color;
+use anchan_render::text::{Align, Family, TextEngine, TextStyle};
 use tiny_skia::Pixmap;
 
 use crate::support::assert_fingerprint;
@@ -42,23 +42,23 @@ fn single_line_faces_match_their_fingerprint() {
     let mut engine = TextEngine::new();
     let mut p = canvas(360, 170);
     let rows: [(&str, TextStyle); 5] = [
-        ("Regular: Shade 0123", style()),
+        ("Regular: Anchan 0123", style()),
         (
-            "Bold: Shade 0123",
+            "Bold: Anchan 0123",
             TextStyle {
                 bold: true,
                 ..style()
             },
         ),
         (
-            "Italic: Shade 0123",
+            "Italic: Anchan 0123",
             TextStyle {
                 italic: true,
                 ..style()
             },
         ),
         (
-            "Bold italic: Shade",
+            "Bold italic: Anchan",
             TextStyle {
                 bold: true,
                 italic: true,
@@ -118,12 +118,12 @@ fn multi_line_alignments_match_their_fingerprint() {
 fn layout_measures_lines_and_widths() {
     let mut engine = TextEngine::new();
     let s = style();
-    let one = engine.layout("Shade", &s, None).unwrap();
+    let one = engine.layout("Anchan", &s, None).unwrap();
     assert_eq!(one.lines(), 1);
     assert_eq!(one.height(), 25.0, "one line at 1.25 x 20 px");
     assert!(one.width() > 40.0 && one.width() < 80.0, "{}", one.width());
 
-    let two = engine.layout("Shade\nShade", &s, None).unwrap();
+    let two = engine.layout("Anchan\nAnchan", &s, None).unwrap();
     assert_eq!(
         (two.lines(), two.height(), two.width()),
         (2, 50.0, one.width())
@@ -134,7 +134,7 @@ fn layout_measures_lines_and_widths() {
     assert_eq!(wrapped.width(), 60.0);
 
     let bold = engine
-        .layout("Shade", &TextStyle { bold: true, ..s }, None)
+        .layout("Anchan", &TextStyle { bold: true, ..s }, None)
         .unwrap();
     assert!(bold.width() > one.width(), "bold is wider");
     let mono = engine
@@ -168,7 +168,7 @@ fn italic_and_bold_change_the_pixels() {
     let mut engine = TextEngine::new();
     let render = |engine: &mut TextEngine, s: TextStyle| {
         let mut p = canvas(120, 40);
-        draw(engine, &mut p, "Shade", &s, None, 4.0, 4.0);
+        draw(engine, &mut p, "Anchan", &s, None, 4.0, 4.0);
         p
     };
     let regular = render(&mut engine, style());
@@ -226,7 +226,7 @@ fn bad_sizes_and_widths_are_rejected() {
         let err = engine
             .layout("x", &TextStyle { size, ..style() }, None)
             .unwrap_err();
-        assert_eq!(err.code, shade_core::ErrorCode::BadParams, "size {size}");
+        assert_eq!(err.code, anchan_core::ErrorCode::BadParams, "size {size}");
     }
     for line_height in [0.5, f32::NAN, 9.0] {
         assert!(

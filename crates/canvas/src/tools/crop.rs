@@ -24,10 +24,10 @@
 //! box in canvas coordinates, at one unit per export pixel. Without it the image target does
 //! nothing.
 
+use anchan_core::{PixelRect, Point, Rect};
+use anchan_doc::{Aspect, CropTarget};
 use serde::Deserialize;
 use serde_json::json;
-use shade_core::{PixelRect, Point, Rect};
-use shade_doc::{Aspect, CropTarget};
 
 use crate::display::{DisplayItem, DisplayList, Guide, GuideKind};
 use crate::handles;

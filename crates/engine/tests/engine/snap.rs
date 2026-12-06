@@ -5,14 +5,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use anchan_core::{Clock, Color, ErrorCode, ManualClock};
+use anchan_doc::Document;
+use anchan_engine::history;
+use anchan_engine::snap::SnapState;
+use anchan_engine::{History, Session};
+use anchan_fs::testing::TempDir;
+use anchan_platform::{ClipboardData, Fixture, Platform, RgbaImage, Service};
 use serde_json::{Value, json};
-use shade_core::{Clock, Color, ErrorCode, ManualClock};
-use shade_doc::Document;
-use shade_engine::history;
-use shade_engine::snap::SnapState;
-use shade_engine::{History, Session};
-use shade_fs::testing::TempDir;
-use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage, Service};
 
 use crate::support::{fails, one_exact_step, rect, run, steps};
 
@@ -121,8 +121,8 @@ fn capture_follows_the_after_capture_settings() {
     assert_eq!(fixture.clipboard(), None);
     assert_eq!(
         s.take_window_requests(),
-        [shade_engine::WindowRequest::OpenTool {
-            tool: shade_engine::Tool::Snap
+        [anchan_engine::WindowRequest::OpenTool {
+            tool: anchan_engine::Tool::Snap
         }]
     );
 }
@@ -206,16 +206,16 @@ fn files(dir: &TempDir) -> Vec<(std::path::PathBuf, &'static str)> {
         .encode(screen().pixels(), 6, 4, image_webp::ColorType::Rgba8)
         .unwrap();
     std::fs::write(&webp, bytes).unwrap();
-    let shade = dir.path().join("doc.shade");
+    let anchan = dir.path().join("doc.anchan");
     let mut doc = Document::new(screen()).unwrap();
-    doc.apply(shade_doc::Op::Rotate { quarter_turns: 3 })
+    doc.apply(anchan_doc::Op::Rotate { quarter_turns: 3 })
         .unwrap();
-    std::fs::write(&shade, doc.to_shade().unwrap()).unwrap();
+    std::fs::write(&anchan, doc.to_anchan().unwrap()).unwrap();
     vec![
         (png, "png"),
         (jpg, "jpeg"),
         (webp, "webp"),
-        (shade, "shade"),
+        (anchan, "anchan"),
     ]
 }
 
@@ -241,7 +241,7 @@ fn open_reads_each_format_as_one_exact_undo_step() {
             }
             _ => assert_eq!(img, &screen(), "{format}"),
         }
-        if format == "shade" {
+        if format == "anchan" {
             assert_eq!(out["rotation"], 3);
         }
     }
@@ -255,11 +255,11 @@ fn open_refuses_what_it_cannot_read() {
     std::fs::write(&text, "not an image").unwrap();
     let cut = dir.path().join("cut.jpg");
     std::fs::write(&cut, &JPEG[..JPEG.len() / 2]).unwrap();
-    let bad_shade = dir.path().join("bad.shade");
-    std::fs::write(&bad_shade, r#"{"format":"shade","version":99}"#).unwrap();
+    let bad_anchan = dir.path().join("bad.anchan");
+    std::fs::write(&bad_anchan, r#"{"format":"anchan","version":99}"#).unwrap();
     for (path, code) in [
         (text, ErrorCode::BadParams),
-        (bad_shade, ErrorCode::BadParams),
+        (bad_anchan, ErrorCode::BadParams),
         (dir.path().join("missing.png"), ErrorCode::NotFound),
     ] {
         let got = fails(&mut s, "snap.open", json!({"path": path.to_string_lossy()}));
@@ -339,7 +339,10 @@ fn crop_and_rotate_are_exact_undo_steps() {
         Some(rect(0, 0, 500, 300))
     );
     let (_, after) = one_exact_step(&mut s, "snap.crop.reset", json!({}));
-    assert_eq!(after.document().unwrap().crop(), shade_doc::Crop::default());
+    assert_eq!(
+        after.document().unwrap().crop(),
+        anchan_doc::Crop::default()
+    );
     for turns in [1, -1, 2, 7] {
         one_exact_step(&mut s, "snap.rotate", json!({"quarter_turns": turns}));
     }

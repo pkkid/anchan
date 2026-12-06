@@ -4,15 +4,15 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use anchan_core::Color;
+use anchan_ui_kit::testing::{TestError, TestUi};
+use anchan_ui_kit::widgets::color_button::{self, HEX_ENTRY, parse_hex};
+use anchan_ui_kit::widgets::prefs;
+use anchan_ui_kit::widgets::swatch::SwatchItem;
+use anchan_ui_kit::widgets::{Button, Group, Number, PrefRow, PrefsDialog};
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Key, Modifiers, Popup, Vec2};
 use egui_kittest::kittest::NodeT;
-use shade_core::Color;
-use shade_ui_kit::testing::{TestError, TestUi};
-use shade_ui_kit::widgets::color_button::{self, HEX_ENTRY, parse_hex};
-use shade_ui_kit::widgets::prefs;
-use shade_ui_kit::widgets::swatch::SwatchItem;
-use shade_ui_kit::widgets::{Button, Group, Number, PrefRow, PrefsDialog};
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{SCHEMES, focus, key, press, tokens};
 

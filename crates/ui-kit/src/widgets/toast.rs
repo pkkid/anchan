@@ -128,7 +128,7 @@ impl Toasts {
         let c = &tokens.colors;
         let g = tokens.spacing.grid;
         let screen = ctx.content_rect();
-        let area = Area::new(Id::unique(("shade-toast", toast.id)))
+        let area = Area::new(Id::unique(("anchan-toast", toast.id)))
             .order(Order::Foreground)
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(egui::pos2(screen.center().x, screen.max.y - 3.0 * g))

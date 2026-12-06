@@ -9,8 +9,8 @@
 
 use std::collections::HashMap;
 
-use shade_core::Error;
-use shade_engine::{CommandSpec, Registry};
+use anchan_core::Error;
+use anchan_engine::{CommandSpec, Registry};
 
 /// The longest tool name the server hands out. Several clients cap names at 64.
 pub const MAX_NAME_LEN: usize = 64;

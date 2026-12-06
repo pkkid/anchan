@@ -1,11 +1,11 @@
 //! Palette file formats: golden output, round trips, hand-built inputs, errors and fuzzing.
 
+use anchan_color::palette::{self, MAX_BYTES, MAX_COLORS, MAX_NAME_CHARS};
+use anchan_color::{Palette, PaletteEntry, PaletteError, PaletteFormat};
+use anchan_core::Color;
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
 use serde_json::json;
-use shade_color::palette::{self, MAX_BYTES, MAX_COLORS, MAX_NAME_CHARS};
-use shade_color::{Palette, PaletteEntry, PaletteError, PaletteFormat};
-use shade_core::Color;
-use shade_core::testing::proptest_cases;
 
 use crate::support::rgba;
 
@@ -104,8 +104,8 @@ fn css_and_scss_are_write_only() {
     for f in [PaletteFormat::Css, PaletteFormat::Scss] {
         assert_eq!(palette::read(f, b"x"), Err(PaletteError::WriteOnly(f)));
     }
-    let err: shade_core::Error = PaletteError::WriteOnly(PaletteFormat::Css).into();
-    assert_eq!(err.code, shade_core::ErrorCode::BadParams);
+    let err: anchan_core::Error = PaletteError::WriteOnly(PaletteFormat::Css).into();
+    assert_eq!(err.code, anchan_core::ErrorCode::BadParams);
 }
 
 // GIMP .gpl -------------------------------------------------------------------------------
@@ -343,7 +343,7 @@ fn ase_names_are_cut_without_splitting_a_pair() {
     assert_eq!(back.colors[0].name, "\u{1F3A8}".repeat(MAX_NAME_CHARS));
 }
 
-// Shade JSON ------------------------------------------------------------------------------
+// Anchan JSON ------------------------------------------------------------------------------
 
 #[test]
 fn json_round_trips_losslessly() {
@@ -440,7 +440,7 @@ fn the_model_embeds_in_a_larger_document() {
     assert_eq!(palettes[0].extra.get("future"), Some(&json!({"x": 1})));
     assert_eq!(palettes[0].colors[0].extra.get("pin"), Some(&json!(true)));
     assert_eq!(serde_json::to_value(&palettes).unwrap(), doc["palettes"]);
-    // Shade JSON is the same value plus a version.
+    // Anchan JSON is the same value plus a version.
     let file: serde_json::Value =
         serde_json::from_slice(&out!(PaletteFormat::Json, &palettes[0])).unwrap();
     let mut want = doc["palettes"][0].clone();

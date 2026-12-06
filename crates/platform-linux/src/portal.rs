@@ -4,10 +4,10 @@
 //! - [`block_on`], which runs one portal call to its end on the calling thread. zbus runs on
 //!   its own `async-io` executor thread, so there is no tokio and no runtime to set up.
 //! - [`Parent`], the window handle a portal dialog is placed over.
-//! - [`Failure`], what can go wrong, and its mapping to Shade's error codes: a dismissed
+//! - [`Failure`], what can go wrong, and its mapping to Anchan's error codes: a dismissed
 //!   dialog is `cancelled`, a refusal is `permission_denied`, no bus or no portal is
 //!   `unsupported`, and anything else is `io`.
-//! - [`PortalBackend`], the seam between Shade's services and the bus. [`DesktopPortal`] is
+//! - [`PortalBackend`], the seam between Anchan's services and the bus. [`DesktopPortal`] is
 //!   the real one; tests use a fake, so request building and response handling run with no
 //!   bus.
 
@@ -15,11 +15,11 @@ use std::fmt;
 use std::future::Future;
 use std::sync::OnceLock;
 
+use anchan_core::{Error, ErrorCode};
 use ashpd::WindowIdentifier;
 use ashpd::desktop::Color as PortalColor;
 use ashpd::desktop::ResponseError;
 use ashpd::desktop::screenshot::Screenshot as PortalScreenshot;
-use shade_core::{Error, ErrorCode};
 
 /// The window a portal dialog belongs to, in the portal's "parent window" string form.
 ///
@@ -110,7 +110,7 @@ impl From<Failure> for Error {
     }
 }
 
-/// One Screenshot portal call, as Shade builds it.
+/// One Screenshot portal call, as Anchan builds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScreenshotCall {
     /// Let the user choose what to capture in the desktop's own UI. Off captures the whole
@@ -132,7 +132,7 @@ pub struct PickColorCall {
     pub parent: Option<Parent>,
 }
 
-/// The seam between Shade's portal services and D-Bus. Each call blocks until the portal
+/// The seam between Anchan's portal services and D-Bus. Each call blocks until the portal
 /// answers (for interactive calls, until the user is done).
 pub trait PortalBackend: Send {
     /// Takes a screenshot and returns the URI of the file the portal saved.

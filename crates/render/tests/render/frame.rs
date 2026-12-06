@@ -1,10 +1,10 @@
 //! The pipeline and the frame: exact 1x copies, crop and rotation, scales, limits, and
 //! fingerprints for each background kind, radius, balance, shadow, border and aspect ratio.
 
-use shade_core::geometry::PixelRect;
-use shade_core::{Color, ErrorCode, RgbaImage};
-use shade_render::frame::{Background, Border, Frame, Gradient, GradientKind, Shadow, Stop};
-use shade_render::{Renderer, Scene};
+use anchan_core::geometry::PixelRect;
+use anchan_core::{Color, ErrorCode, RgbaImage};
+use anchan_render::frame::{Background, Border, Frame, Gradient, GradientKind, Shadow, Stop};
+use anchan_render::{Renderer, Scene};
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 use crate::support::{assert_fingerprint, scene};

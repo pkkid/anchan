@@ -1,7 +1,7 @@
-# shade-color
+# anchan-color
 
 Color conversions, parsing, formatting, names, contrast and palette file formats. Colors are
-stored as `shade_core::Color` (f64 sRGB plus straight alpha) and converted on demand.
+stored as `anchan_core::Color` (f64 sRGB plus straight alpha) and converted on demand.
 
 | Module | What it holds |
 |---|---|
@@ -111,15 +111,15 @@ Scales:
 
 Text over `MAX_INPUT` (4096) bytes fails with `TooLong`, blank text with `Empty`, and
 anything else without a color with `NotAColor`. `ParseError` converts to a `bad_params`
-`shade_core::Error`. The parser never panics; the property tests feed it arbitrary,
+`anchan_core::Error`. The parser never panics; the property tests feed it arbitrary,
 non-ASCII and oversized strings.
 
 ## Palettes
 
 `Palette` is pure data: a `name`, an ordered `colors` list of `PaletteEntry` (`name` and
-`color`), and on both an `extra` map of JSON fields Shade does not know, kept through a load
+`color`), and on both an `extra` map of JSON fields Anchan does not know, kept through a load
 and save. Its own serde form is a plain JSON value that embeds in a larger document (the
-config store keeps palettes that way), unknown fields included; Shade JSON is that value plus
+config store keeps palettes that way), unknown fields included; Anchan JSON is that value plus
 a `version`. The engine owns the store, palette ids and the
 active palette; this crate never touches files (`color` sits below `fs`), so the store reads
 the bytes and hands them to `palette::read`, and writes what `palette::write` returns.
@@ -153,7 +153,7 @@ list), for an import without `format`.
   CMYK (naive), Gray (0 black, 1 white) and Lab (D50, Bradford adapted to sRGB; L as 0-1, or
   0-100 when above 1). Each block body is read on its own, so a bad length inside one cannot
   run into the next.
-- **Shade JSON** is `{"version": 1, "name", "colors": [{"name", "color": {r, g, b, a}}]}`,
+- **Anchan JSON** is `{"version": 1, "name", "colors": [{"name", "color": {r, g, b, a}}]}`,
   pretty-printed with known fields first, unknown ones after in sorted order, and a final
   newline. f64 colors round-trip exactly (`serde_json`'s `float_roundtrip`). A missing
   `version` reads as 1; a newer one fails rather than guess.
@@ -173,5 +173,5 @@ where (a line, byte offset or JSON position) and converts to a `bad_params` erro
 and `.gpl` readers are fuzzed with random bytes and with valid files mutated a few bytes at a
 time; every reader takes random text.
 
-Test it alone with `cargo test -p shade-color`. `SHADE_FULL_TESTS=1` runs the property tests
-with 256 cases, and `SHADE_DEEP_TESTS=1` with 1024.
+Test it alone with `cargo test -p anchan-color`. `ANCHAN_FULL_TESTS=1` runs the property tests
+with 256 cases, and `ANCHAN_DEEP_TESTS=1` with 1024.

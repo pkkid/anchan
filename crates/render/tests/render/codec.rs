@@ -2,10 +2,10 @@
 
 use std::io::Cursor;
 
-use shade_core::{Color, ErrorCode, RgbaImage};
-use shade_render::Renderer;
-use shade_render::codec::{self, Format, MAX_WEBP_SIDE};
-use shade_render::frame::{Background, Frame};
+use anchan_core::{Color, ErrorCode, RgbaImage};
+use anchan_render::Renderer;
+use anchan_render::codec::{self, Format, MAX_WEBP_SIDE};
+use anchan_render::frame::{Background, Frame};
 
 use crate::support::scene;
 

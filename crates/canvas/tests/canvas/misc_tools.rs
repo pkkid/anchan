@@ -2,12 +2,12 @@
 //! built with `tools::factory`.
 #![cfg(test)]
 
+use anchan_canvas::tools::{self, wheel_size};
+use anchan_canvas::{Key, ToolId};
+use anchan_core::{AnnotationId, Color, RgbaImage};
+use anchan_doc::Shape;
+use anchan_doc::style::{HideMode, ShapeStyle, StrokeStyle};
 use serde_json::{Value, json};
-use shade_canvas::tools::{self, wheel_size};
-use shade_canvas::{Key, ToolId};
-use shade_core::{AnnotationId, Color, RgbaImage};
-use shade_doc::Shape;
-use shade_doc::style::{HideMode, ShapeStyle, StrokeStyle};
 
 use crate::support::{ALT, CTRL, NONE, Rig, SHIFT, cmd, p, pt, r, rect};
 
@@ -199,7 +199,7 @@ fn the_eyedropper_recolors_the_selection_as_one_step() {
     let mut rig = Rig::with_image(ToolId::Eyedropper, two_tone());
     let hl = StrokeStyle::highlighter();
     let a = rig.add_shape(Shape::Highlighter {
-        points: shade_doc::Points::new(vec![pt(1.0, 1.0)]).unwrap(),
+        points: anchan_doc::Points::new(vec![pt(1.0, 1.0)]).unwrap(),
         style: hl,
     });
     let b = rig.add_shape(Shape::Rect {

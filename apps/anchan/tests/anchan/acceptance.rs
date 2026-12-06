@@ -1,18 +1,18 @@
 //! The M1 exit check (docs/plan.md): an agent creates a palette, adds and adjusts colors and
-//! exports a `.gpl` purely through MCP, driving the real `shade mcp` binary.
+//! exports a `.gpl` purely through MCP, driving the real `anchan mcp` binary.
 //!
 //! The export is compared byte for byte with `golden/acceptance.gpl`. After an intended change
 //! to the palette or the `.gpl` writer, regenerate it with
-//! `SHADE_BLESS=1 cargo test -p shade --test shade acceptance`, then review the diff. Without
-//! `SHADE_BLESS` the test only compares and never writes the golden file.
+//! `ANCHAN_BLESS=1 cargo test -p anchan --test anchan acceptance`, then review the diff. Without
+//! `ANCHAN_BLESS` the test only compares and never writes the golden file.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use anchan_fs::testing::TempDir;
+use anchan_fs::{CONFIG_DIR_ENV, CONFIG_FILE, DATA_DIR_ENV};
+use anchan_mcp::testing::{Client, Spawned, spawn};
 use serde_json::{Value, json};
-use shade_fs::testing::TempDir;
-use shade_fs::{CONFIG_DIR_ENV, CONFIG_FILE, DATA_DIR_ENV};
-use shade_mcp::testing::{Client, Spawned, spawn};
 
 use crate::support::TestResult;
 
@@ -22,7 +22,7 @@ type McpResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn golden_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
-        .join("shade")
+        .join("anchan")
         .join("golden")
         .join("acceptance.gpl")
 }
@@ -69,10 +69,10 @@ fn path_text(path: &Path) -> McpResult<&str> {
         .ok_or_else(|| format!("temp path is not UTF-8: {}", path.display()).into())
 }
 
-/// Starts `shade mcp` with its data dir in `dirs` and its config dir at `config_dir`.
+/// Starts `anchan mcp` with its data dir in `dirs` and its config dir at `config_dir`.
 fn start(dirs: &TempDir, config_dir: &Path) -> McpResult<Spawned> {
     Ok(spawn(
-        Command::new(env!("CARGO_BIN_EXE_shade"))
+        Command::new(env!("CARGO_BIN_EXE_anchan"))
             .arg("mcp")
             .env(DATA_DIR_ENV, dirs.path().join("data"))
             .env(CONFIG_DIR_ENV, config_dir),
@@ -169,12 +169,12 @@ fn palette_workflow_over_mcp() -> TestResult {
     let bytes = std::fs::read(&export_path)?;
     assert_eq!(exported["result"]["bytes"], bytes.len());
     let golden = golden_path();
-    if std::env::var_os("SHADE_BLESS").is_some_and(|v| v == "1") {
+    if std::env::var_os("ANCHAN_BLESS").is_some_and(|v| v == "1") {
         std::fs::write(&golden, &bytes)?;
     }
     let want_bytes = std::fs::read(&golden).map_err(|e| {
         format!(
-            "{}: {e} (run with SHADE_BLESS=1 to create it)",
+            "{}: {e} (run with ANCHAN_BLESS=1 to create it)",
             golden.display()
         )
     })?;
@@ -202,11 +202,11 @@ fn palette_workflow_over_mcp() -> TestResult {
     assert_eq!(done.status.code(), Some(0), "{}", done.stderr);
     assert_eq!(done.rest, "", "stdout holds only answered responses");
 
-    // shade.json on disk holds both palettes, with the names given over MCP.
+    // anchan.json on disk holds both palettes, with the names given over MCP.
     let config: Value = serde_json::from_slice(&std::fs::read(config_dir.join(CONFIG_FILE))?)?;
     let items = config["palettes"]["items"]
         .as_array()
-        .ok_or_else(|| format!("no palettes in shade.json: {config}"))?;
+        .ok_or_else(|| format!("no palettes in anchan.json: {config}"))?;
     let names: Vec<&str> = items.iter().filter_map(|p| p["name"].as_str()).collect();
     assert_eq!(names, ["Brand", "Brand again"]);
     for item in items {

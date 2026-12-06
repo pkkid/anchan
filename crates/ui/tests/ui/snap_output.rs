@@ -6,16 +6,16 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use anchan_engine::{ClipboardData, Fixture, Platform, Session, Tool};
+use anchan_ui::snap::close::HEADING;
+use anchan_ui::snap::export::ARROW_LABEL;
+use anchan_ui::{AnchanApp, Window};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::widgets::Icon;
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::{Key, Modifiers, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
-use shade_engine::{ClipboardData, Fixture, Platform, Session, Tool};
-use shade_ui::snap::close::HEADING;
-use shade_ui::snap::export::ARROW_LABEL;
-use shade_ui::{ShadeApp, Window};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::widgets::Icon;
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::snap_support::{TempPng, click_frames, root_commands, run, setting};
 use crate::support::{App, WIDE, harness, sent};
@@ -41,7 +41,7 @@ impl Snap {
         let session = Session::new()
             .unwrap()
             .with_platform(Platform::fixture(&fx));
-        let app: App = Rc::new(RefCell::new(ShadeApp::new(session, Tool::Snap).unwrap()));
+        let app: App = Rc::new(RefCell::new(AnchanApp::new(session, Tool::Snap).unwrap()));
         run(
             &app,
             "settings.set",

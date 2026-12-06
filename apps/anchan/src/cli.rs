@@ -7,11 +7,11 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
+use anchan_core::{Error, app};
+use anchan_engine::{Config, Envelope, Mode, Session, Tool};
+use anchan_fs::AppDirs;
+use anchan_platform::{Fixture, Platform};
 use serde_json::{Map, Value, json};
-use shade_core::{Error, app};
-use shade_engine::{Config, Envelope, Mode, Session, Tool};
-use shade_fs::AppDirs;
-use shade_platform::{Fixture, Platform};
 
 use crate::launch::{self, Launch};
 
@@ -24,24 +24,24 @@ pub const EXIT_USAGE: u8 = 2;
 
 /// The help text, also printed after a usage error.
 pub const USAGE: &str = "\
-Usage: shade [--version | --help]
-       shade commands [--filter <text>]
-       shade run <id> [--params <json>] [--confirm] [--screen <png>]
-       shade run <script.jsonl | -> [--keep-going] [--screen <png>]
-       shade mcp [--screen <png>]
-       shade pick [--window | --mini] [--screen <png>]
-       shade snap [--area | --window | --screen] [--delay <seconds>] [--pointer]
-       shade snap --open <file>
-       shade ruler [--horizontal | --vertical]
-       shade serve [--screen <png>]
+Usage: anchan [--version | --help]
+       anchan commands [--filter <text>]
+       anchan run <id> [--params <json>] [--confirm] [--screen <png>]
+       anchan run <script.jsonl | -> [--keep-going] [--screen <png>]
+       anchan mcp [--screen <png>]
+       anchan pick [--window | --mini] [--screen <png>]
+       anchan snap [--area | --window | --screen] [--delay <seconds>] [--pointer]
+       anchan snap --open <file>
+       anchan ruler [--horizontal | --vertical]
+       anchan serve [--screen <png>]
 
-`shade pick` opens the loupe (--window the Pick editor, --mini the mini picker) and
-`shade snap` takes a screenshot (--open opens a file; no option opens the Snap window), and
-`shade ruler` shows the ruler (in its saved orientation unless one is given), in the running
-Shade, or starts one. `shade serve` is a headless primary for tests.
+`anchan pick` opens the loupe (--window the Pick editor, --mini the mini picker) and
+`anchan snap` takes a screenshot (--open opens a file; no option opens the Snap window), and
+`anchan ruler` shows the ruler (in its saved orientation unless one is given), in the running
+Anchan, or starts one. `anchan serve` is a headless primary for tests.
 Every command prints one JSON envelope per line: {\"ok\": true, \"result\": ...} or
 {\"ok\": false, \"error\": {\"code\", \"message\", \"suggestions\"?}}.
-`shade mcp` serves the commands as MCP tools over stdin and stdout until stdin closes.
+`anchan mcp` serves the commands as MCP tools over stdin and stdout until stdin closes.
 Exit codes: 0 when every step succeeds, 1 when a command fails, 2 for usage errors.";
 
 /// What the command line asked for.
@@ -63,7 +63,7 @@ pub enum Action {
         /// A PNG to use as the fixture screen.
         screen: Option<PathBuf>,
     },
-    /// A shortcut line (`pick ...`, `snap ...`, `ruler ...`): forwarded to the running Shade, or run by a new one.
+    /// A shortcut line (`pick ...`, `snap ...`, `ruler ...`): forwarded to the running Anchan, or run by a new one.
     Launch {
         /// The command and the window a new primary starts with.
         launch: Launch,
@@ -77,7 +77,7 @@ pub enum Action {
     },
 }
 
-/// The arguments of `shade run`.
+/// The arguments of `anchan run`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunArgs {
     /// One command or a script.
@@ -86,7 +86,7 @@ pub struct RunArgs {
     pub screen: Option<PathBuf>,
 }
 
-/// What `shade run` runs.
+/// What `anchan run` runs.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
     /// `run <id> [--params <json>] [--confirm]`.
@@ -282,14 +282,14 @@ fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
     Ok(Action::Launch { launch, screen })
 }
 
-/// The longest `shade snap --delay`, in seconds: `snap.capture`'s one hour.
+/// The longest `anchan snap --delay`, in seconds: `snap.capture`'s one hour.
 const MAX_DELAY_SECONDS: f64 = 3600.0;
 
 /// `snap --area | --window | --screen` is `snap.capture` in that mode, with `--delay`
 /// (seconds, may be fractional) as `delay_ms` and `--pointer`. `snap --open FILE` is
-/// `snap.open` with the file made absolute, since the running Shade has its own working dir.
+/// `snap.open` with the file made absolute, since the running Anchan has its own working dir.
 /// `snap` alone opens the Snap window (`app.open`). `--screen` here is the capture mode, so
-/// a headless Snap runs on `shade serve --screen <png>`.
+/// a headless Snap runs on `anchan serve --screen <png>`.
 fn parse_snap(rest: Vec<OsString>) -> Result<Action, Usage> {
     let mut mode: Option<&str> = None;
     let mut delay: Option<f64> = None;
@@ -494,13 +494,13 @@ pub fn main_with<I: IntoIterator<Item = OsString>>(args: I, io: Io<'_>) -> u8 {
         Ok(code) => code,
         Err(Usage(message)) => {
             // Nothing more to do if stderr itself is closed.
-            let _ = writeln!(io.stderr, "shade: {message}\n{USAGE}");
+            let _ = writeln!(io.stderr, "anchan: {message}\n{USAGE}");
             EXIT_USAGE
         }
     }
 }
 
-/// The version line, from the app identity in `shade_core::app`.
+/// The version line, from the app identity in `anchan_core::app`.
 pub fn version_line() -> String {
     format!("{} {} ({})", app::BIN_NAME, app::VERSION, app::APP_ID)
 }
@@ -526,12 +526,12 @@ fn dispatch(
         }
         Action::Mcp { screen } => {
             let session = new_session(screen)?;
-            let mut server = shade_mcp::Server::new(session).map_err(cannot_start)?;
+            let mut server = anchan_mcp::Server::new(session).map_err(cannot_start)?;
             // stdout carries only protocol messages; everything else goes to stderr.
             match server.serve(stdin, out, err) {
                 Ok(()) => Ok(EXIT_OK),
                 Err(e) => {
-                    let _ = writeln!(err, "shade mcp: {e}");
+                    let _ = writeln!(err, "anchan mcp: {e}");
                     Ok(EXIT_FAILED)
                 }
             }
@@ -545,7 +545,7 @@ fn dispatch(
                 Target::Script { path, keep_going } => match path {
                     None => run_script(&mut session, stdin, keep_going, out),
                     Some(path) => {
-                        let contents = shade_fs::read(&path)
+                        let contents = anchan_fs::read(&path)
                             .or_else(|e| usage(format!("cannot read script: {}", e.message)))?;
                         let mut reader = io::Cursor::new(contents.bytes);
                         run_script(&mut session, &mut reader, keep_going, out)
@@ -556,7 +556,7 @@ fn dispatch(
     }
 }
 
-/// A headless session on the user's config (`shade.json` in the config dir, so settings and
+/// A headless session on the user's config (`anchan.json` in the config dir, so settings and
 /// palettes persist), on a fixture whose screen is `screen` when given.
 fn new_session(screen: Option<PathBuf>) -> Result<Session, Usage> {
     let config = AppDirs::from_env()
@@ -815,7 +815,7 @@ mod tests {
         let path = PathBuf::from(open.params["path"].as_str().unwrap());
         assert!(path.is_absolute(), "{path:?}");
         assert!(path.ends_with("shot.png"));
-        let absolute = std::env::temp_dir().join("M3.21 a b.shade");
+        let absolute = std::env::temp_dir().join("M3.21 a b.anchan");
         let given = absolute.to_str().unwrap();
         assert_eq!(
             snap(&["snap", &format!("--open={given}")]).params,
@@ -864,8 +864,8 @@ mod tests {
             assert!(err(list).contains(message), "{list:?}: {}", err(list));
         }
         // The usage line names both forms.
-        assert!(USAGE.contains("shade snap [--area | --window | --screen]"));
-        assert!(USAGE.contains("shade snap --open <file>"));
+        assert!(USAGE.contains("anchan snap [--area | --window | --screen]"));
+        assert!(USAGE.contains("anchan snap --open <file>"));
     }
 
     #[test]
@@ -906,7 +906,7 @@ mod tests {
         ] {
             assert!(err(list).contains(message), "{list:?}: {}", err(list));
         }
-        assert!(USAGE.contains("shade ruler [--horizontal | --vertical]"));
+        assert!(USAGE.contains("anchan ruler [--horizontal | --vertical]"));
     }
 
     #[test]

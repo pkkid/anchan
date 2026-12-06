@@ -5,11 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use anchan_core::{Color, RgbaImage};
+use anchan_ui::Run;
+use anchan_ui_kit::testing::TestUi;
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, ViewportCommand, ViewportId};
 use serde_json::Value;
-use shade_core::{Color, RgbaImage};
-use shade_ui::Run;
-use shade_ui_kit::testing::TestUi;
 
 use crate::support::App;
 
@@ -22,7 +22,7 @@ impl TempPng {
     pub fn new(name: &str, image: &RgbaImage) -> TempPng {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("shade-ui-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anchan-ui-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
         std::fs::write(&path, image.to_png().unwrap()).unwrap();

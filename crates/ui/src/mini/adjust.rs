@@ -13,16 +13,16 @@
 //!   click on a color runs `pick.set`, right-click opens the swatch menu, and "+" adds the
 //!   current color (`palette.color.add`).
 
+use anchan_ui_kit::fonts;
+use anchan_ui_kit::widgets::checker::color32;
+use anchan_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
+use anchan_ui_kit::widgets::swatch::{RING_OUTSET, Swatch};
+use anchan_ui_kit::widgets::{Button, Dropdown, Entry, Icon, menu as kit_menu};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Pos2, Rect, Role, Sense, Stroke,
     StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_ui_kit::fonts;
-use shade_ui_kit::widgets::checker::color32;
-use shade_ui_kit::widgets::slider::{ColorSlider, SliderChannel, SliderEvent};
-use shade_ui_kit::widgets::swatch::{RING_OUTSET, Swatch};
-use shade_ui_kit::widgets::{Button, Dropdown, Entry, Icon, menu as kit_menu};
 
 use super::{MiniState, SwatchTarget, menu, paint_palette};
 use crate::dispatch::Cx;
@@ -87,9 +87,9 @@ fn swatch(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
     let radius = CornerRadius::same(SWATCH_RADIUS);
     let painter = ui.painter();
     if color.a() < 1.0 {
-        shade_ui_kit::widgets::checker::paint_checker(
+        anchan_ui_kit::widgets::checker::paint_checker(
             painter,
-            ui.scope_id().with("shade-mini-swatch"),
+            ui.scope_id().with("anchan-mini-swatch"),
             rect,
             radius,
             &t,
@@ -128,7 +128,7 @@ fn swatch(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
     let dropper = Rect::from_center_size(center, Vec2::splat(DROPPER));
     let response = ui.interact(
         dropper,
-        ui.scope_id().with("shade-mini-dropper"),
+        ui.scope_id().with("anchan-mini-dropper"),
         Sense::click(),
     );
     let fill = if response.hovered() { 70 } else { 45 };
@@ -163,7 +163,7 @@ fn was(ui: &mut Ui, cx: &mut Cx, pick: &Value, swatch: Rect, pad: f32, ink: Colo
     let rect = Rect::from_min_size(swatch.max - Vec2::new(pad / 2.0, pad / 2.0) - size, size);
     let response = ui.interact(
         rect,
-        ui.scope_id().with("shade-mini-was"),
+        ui.scope_id().with("anchan-mini-was"),
         if on { Sense::click() } else { Sense::hover() },
     );
     let radius = CornerRadius::same((size.y / 2.0) as u8);
@@ -256,7 +256,7 @@ fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut MiniState) -> u
             let width = ui.available_width();
             let mut text = state.draft.clone().unwrap_or_else(|| shown.clone());
             let response = ui
-                .push_id("shade-mini-value", |ui| {
+                .push_id("anchan-mini-value", |ui| {
                     ui.add(
                         Entry::new(&t, &mut text, ENTRY_NAME)
                             .monospace()
@@ -296,7 +296,7 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, index: usize, state: &mut MiniState) {
             continue;
         }
         let out = ColorSlider::new(&t, color, channel)
-            .id_salt(("shade-mini-slider", model_id))
+            .id_salt(("anchan-mini-slider", model_id))
             .show(ui);
         ui.add_space(cx.tokens.spacing.grid * 1.5);
         for event in out.events {
@@ -370,7 +370,7 @@ fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) 
         for (index, PaletteColor { color, hex, name }) in colors.iter().take(room).enumerate() {
             let color = *color;
             let out = ui
-                .push_id(("shade-mini-strip", index), |ui| {
+                .push_id(("anchan-mini-strip", index), |ui| {
                     Swatch::new(&t, color)
                         .name(Some(name))
                         .size(STRIP_SWATCH)

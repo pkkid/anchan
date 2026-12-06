@@ -4,9 +4,9 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use anchan_core::{Color, ValueError};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
-use shade_core::{Color, ValueError};
 
 use crate::file::EmbeddedImage;
 use crate::style::{Opacity, Percent, Px, bounded};

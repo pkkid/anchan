@@ -6,15 +6,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use serde_json::json;
-use shade_engine::raw_window_handle::{
+use anchan_engine::raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
-use shade_engine::{Fixture, Platform, Session, Tool};
-use shade_ui::ruler::blur;
-use shade_ui::{Run, ShadeApp, Window};
-use shade_ui_kit::Scheme;
-use shade_ui_kit::testing::TestUi;
+use anchan_engine::{Fixture, Platform, Session, Tool};
+use anchan_ui::ruler::blur;
+use anchan_ui::{AnchanApp, Run, Window};
+use anchan_ui_kit::Scheme;
+use anchan_ui_kit::testing::TestUi;
+use serde_json::json;
 
 use crate::support::{App, harness};
 
@@ -36,7 +36,7 @@ impl HasDisplayHandle for Root {
 /// An app on `fx` that starts with the ruler, with `ruler.blur` on, in the harness.
 fn ruler_app(fx: &Fixture) -> (App, TestUi<'static>) {
     let session = Session::new().unwrap().with_platform(Platform::fixture(fx));
-    let mut app = ShadeApp::new(session, Tool::Ruler).unwrap();
+    let mut app = AnchanApp::new(session, Tool::Ruler).unwrap();
     let on = app.run("ruler.blur.set", json!({ "on": true }));
     assert!(matches!(on, Run::Done(_)), "{on:?}");
     let app = Rc::new(RefCell::new(app));
@@ -128,7 +128,7 @@ fn an_app_without_the_ruler_asks_nothing() {
     let session = Session::new()
         .unwrap()
         .with_platform(Platform::fixture(&fx));
-    let app = Rc::new(RefCell::new(ShadeApp::new(session, Tool::Pick).unwrap()));
+    let app = Rc::new(RefCell::new(AnchanApp::new(session, Tool::Pick).unwrap()));
     let mut ui = harness(&app, Scheme::Light, crate::support::WIDE);
     frame(&app, &mut ui);
     assert!(fx.blur_requests().is_empty());
@@ -143,7 +143,11 @@ fn the_blur_is_held_off_while_the_ruler_moves() {
     assert!(fx.blur_requests().last().cloned().unwrap().is_some());
 
     // A drag on the body hands the window to the compositor to move.
-    let at = ui.get(shade_ui::ruler::BODY_LABEL).unwrap().rect().center();
+    let at = ui
+        .get(anchan_ui::ruler::BODY_LABEL)
+        .unwrap()
+        .rect()
+        .center();
     let press = |pressed| egui::Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Primary,
@@ -159,7 +163,7 @@ fn the_blur_is_held_off_while_the_ruler_moves() {
         ui.step();
     }
     let ctx = ui.harness().ctx.clone();
-    assert!(shade_ui::ruler::moving(&ctx));
+    assert!(anchan_ui::ruler::moving(&ctx));
     app.borrow_mut().sync_blur(&ctx, &Root);
     assert_eq!(fx.blur_requests().last().cloned(), Some(None), "held off");
     assert_eq!(note(&app), None, "no note: the ruler still shows here");
@@ -168,7 +172,7 @@ fn the_blur_is_held_off_while_the_ruler_moves() {
     ui.harness().input_mut().events.push(press(false));
     ui.step();
     ui.step();
-    assert!(!shade_ui::ruler::moving(&ctx));
+    assert!(!anchan_ui::ruler::moving(&ctx));
     app.borrow_mut().sync_blur(&ctx, &Root);
     assert!(fx.blur_requests().last().cloned().unwrap().is_some());
 }

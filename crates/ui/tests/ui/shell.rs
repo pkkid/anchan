@@ -4,12 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
+use anchan_engine::{Mode, Tool};
+use anchan_ui::Window;
+use anchan_ui::shell::{INSPECTOR_WIDTH, NARROW_BELOW, TRAY_HEIGHT};
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::{Key, Modifiers};
 use serde_json::json;
-use shade_engine::{Mode, Tool};
-use shade_ui::Window;
-use shade_ui::shell::{INSPECTOR_WIDTH, NARROW_BELOW, TRAY_HEIGHT};
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::support::{NARROW, WIDE, app, harness, mini_app, pick_hex, sent};
 
@@ -231,10 +231,10 @@ fn window_requests_toast_and_close_tools() {
 /// What `crates/ui/src` may never name: the platform, file access and color math go through
 /// commands (docs/architecture.md §3, AGENTS.md rule 2).
 const FORBIDDEN: &[&str] = &[
-    "shade_platform",
-    "shade_fs",
-    "shade_color",
-    "shade_render",
+    "anchan_platform",
+    "anchan_fs",
+    "anchan_color",
+    "anchan_render",
     "std::fs",
     "std::process",
     "File::",
@@ -272,7 +272,12 @@ fn the_ui_never_calls_the_platform_files_or_color_math() {
         }
     }
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-    for dep in ["shade-platform", "shade-fs", "shade-color", "shade-render"] {
+    for dep in [
+        "anchan-platform",
+        "anchan-fs",
+        "anchan-color",
+        "anchan-render",
+    ] {
         if manifest.contains(dep) {
             problems.push(format!("Cargo.toml depends on {dep}"));
         }

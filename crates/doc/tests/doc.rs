@@ -1,4 +1,4 @@
-//! Integration tests for shade-doc. Each area is a module in `tests/doc/`.
+//! Integration tests for anchan-doc. Each area is a module in `tests/doc/`.
 
 #[path = "doc/support.rs"]
 mod support;

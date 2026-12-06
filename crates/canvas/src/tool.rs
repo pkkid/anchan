@@ -7,10 +7,10 @@
 //! [`ToolCx::emit_coalesced`] stamps each command with the drag's coalesce key, so the whole
 //! drag is one undo step (docs/architecture.md §3, History).
 
+use anchan_core::{AnnotationId, Point, Rect};
+use anchan_doc::Document;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use shade_core::{AnnotationId, Point, Rect};
-use shade_doc::Document;
 
 use crate::display::{DisplayList, HandleItem};
 use crate::handles;

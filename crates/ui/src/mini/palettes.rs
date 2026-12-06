@@ -11,14 +11,14 @@
 //!   `palette.export` (of the active palette) with the chosen path. The chooser asks before
 //!   replacing a file, so the export is sent confirmed.
 
+use anchan_ui_kit::fonts;
+use anchan_ui_kit::widgets::swatch::{RING_OUTSET, Swatch};
+use anchan_ui_kit::widgets::{Button, Entry, Icon, menu as kit_menu};
 use egui::{
     Align, Align2, CornerRadius, FontId, Key, Layout, Pos2, Rect, Role, ScrollArea, Sense, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_ui_kit::fonts;
-use shade_ui_kit::widgets::swatch::{RING_OUTSET, Swatch};
-use shade_ui_kit::widgets::{Button, Entry, Icon, menu as kit_menu};
 
 use super::{MiniState, Rename, SwatchTarget, menu, paint_search};
 use crate::dispatch::{Cx, Run};
@@ -56,7 +56,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
     let footer = t.spacing.control + t.spacing.panel + 1.0;
     let height = (ui.available_height() - footer).max(0.0);
     ScrollArea::vertical()
-        .id_salt("shade-mini-palettes")
+        .id_salt("anchan-mini-palettes")
         .max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, false])
@@ -95,7 +95,7 @@ fn search_row(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
             }
             let width = ui.available_width();
             let response = ui
-                .push_id("shade-mini-search", |ui| {
+                .push_id("anchan-mini-search", |ui| {
                     ui.add(
                         Entry::new(&t, &mut state.search, SEARCH_NAME)
                             .hint(format!("      {SEARCH_NAME}"))
@@ -155,7 +155,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, p: &Summary) {
         .rect_filled(card, CornerRadius::same(t.radii.card), t.colors.card_bg);
     let response = ui.interact(
         header,
-        ui.scope_id().with(("shade-mini-card", &p.name)),
+        ui.scope_id().with(("anchan-mini-card", &p.name)),
         Sense::click(),
     );
     if response.hovered() {
@@ -327,7 +327,7 @@ fn grid(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, name: &str) {
                 }) = colors.get(index)
                 {
                     let out = ui
-                        .push_id(("shade-mini-grid", name, index), |ui| {
+                        .push_id(("anchan-mini-grid", name, index), |ui| {
                             Swatch::new(&t, *color)
                                 .name(Some(cname))
                                 .size(GRID_SWATCH)
@@ -400,7 +400,7 @@ fn rename_row(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
         return;
     };
     let response = ui
-        .push_id("shade-mini-rename", |ui| {
+        .push_id("anchan-mini-rename", |ui| {
             ui.add(Entry::new(&t, &mut text, RENAME_NAME).width(ui.available_width()))
         })
         .inner;

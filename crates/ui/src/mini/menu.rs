@@ -11,8 +11,8 @@
 //!   `palette.color.rename`), Move to Palette (`palette.color.move`), Set as Active Palette
 //!   (`palette.activate`, on a palette that is not active) and Remove (`palette.color.remove`).
 
+use anchan_ui_kit::widgets::Menu;
 use serde_json::json;
-use shade_ui_kit::widgets::Menu;
 
 use super::{MiniState, Rename, SwatchTarget, set_on_top};
 use crate::dispatch::Cx;

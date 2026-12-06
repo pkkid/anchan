@@ -2,7 +2,7 @@
 //! the pointer and key input that becomes `canvas` gestures and commands.
 //!
 //! It works in the stage area with the [`StageView`] that [`super::stage::show`] fills. Each
-//! egui event becomes one `shade_canvas` [`Input`] in document coordinates (through
+//! egui event becomes one `anchan_canvas` [`Input`] in document coordinates (through
 //! [`StageView::map`]); the controller sees a [`Context`] built fresh from the session for that
 //! event, and its commands run through [`Cx::run`] before the next event, so a drag sees its
 //! own edits. Then the controller's display list is drawn on top.
@@ -26,21 +26,21 @@
 //! document; the overlay lays it out again with egui's fonts (the same Adwaita faces and line
 //! height) only to place its selection and caret.
 
+use anchan_canvas::display::{DisplayList, GuideKind, OutlinePath, OutlineRole, TextEdit};
+use anchan_canvas::{
+    Button, Context, Controller, DisplayItem, Input, Key, Modifiers, Output, ToolId, View, tools,
+};
+use anchan_core::Color;
+use anchan_doc::style::TextAlign;
+use anchan_doc::{Aspect, CropTarget, Shape as DocShape};
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::on_fill;
 use egui::text::{CCursor, LayoutJob};
 use egui::{
     Align, Color32, Event, FontFamily, FontId, ImeEvent, Key as EKey, MouseWheelUnit,
     PointerButton, Pos2, Rect, Shape, Stroke, TextFormat, Ui, Vec2, pos2,
 };
 use serde_json::{Value, json};
-use shade_canvas::display::{DisplayList, GuideKind, OutlinePath, OutlineRole, TextEdit};
-use shade_canvas::{
-    Button, Context, Controller, DisplayItem, Input, Key, Modifiers, Output, ToolId, View, tools,
-};
-use shade_core::Color;
-use shade_doc::style::TextAlign;
-use shade_doc::{Aspect, CropTarget, Shape as DocShape};
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::on_fill;
 
 use super::stage::{DocMap, StageView};
 use crate::dispatch::Cx;
@@ -53,12 +53,12 @@ const HANDLE_RADIUS: f32 = 5.0;
 const POINTS_PER_STEP: f32 = 50.0;
 /// The text caret's width, in points.
 const CARET_WIDTH: f32 = 1.5;
-/// The renderer's line height, as a multiple of the font size (`shade_render::text`).
+/// The renderer's line height, as a multiple of the font size (`anchan_render::text`).
 const LINE_HEIGHT: f32 = 1.25;
 /// How strongly the accent tints selected text.
 const SELECTION_TINT: f32 = 0.4;
 
-/// The crop tool's options (`shade_canvas::tools::CropOptions`), kept by the stage.
+/// The crop tool's options (`anchan_canvas::tools::CropOptions`), kept by the stage.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CropSetup {
     /// What to crop: the screenshot (`None` or `shot`) or the whole export (`image`).
@@ -67,9 +67,9 @@ pub struct CropSetup {
     pub aspect: Option<Aspect>,
     /// The export's box in document coordinates, for the image target
     /// ([`super::stage::export_area`]).
-    pub area: Option<shade_core::Rect>,
+    pub area: Option<anchan_core::Rect>,
     /// Window bounds in document coordinates to snap to.
-    pub windows: Vec<shade_core::Rect>,
+    pub windows: Vec<anchan_core::Rect>,
 }
 
 impl CropSetup {
@@ -544,7 +544,7 @@ pub fn text_layout(edit: &TextEdit, zoom: f32) -> LayoutJob {
     let family = if name == "mono" || name == "monospace" || name == "adwaita mono" {
         FontFamily::Monospace
     } else if style.bold {
-        shade_ui_kit::fonts::bold()
+        anchan_ui_kit::fonts::bold()
     } else {
         FontFamily::Proportional
     };
@@ -605,8 +605,8 @@ fn crop_dim(
     painter: &egui::Painter,
     t: &Tokens,
     map: &DocMap,
-    bounds: shade_core::Rect,
-    keep: shade_core::Rect,
+    bounds: anchan_core::Rect,
+    keep: anchan_core::Rect,
 ) {
     let outer = map.rect(bounds);
     let inner = map.rect(keep).intersect(outer);
@@ -638,7 +638,7 @@ fn crop_dim(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_core::Point;
+    use anchan_core::Point;
 
     #[test]
     fn letters_and_editing_keys_map_onto_canvas_keys() {
@@ -666,8 +666,8 @@ mod tests {
                 width: 16,
                 height: 9,
             }),
-            area: shade_core::Rect::new(-10.0, -5.0, 340.0, 210.0).ok(),
-            windows: vec![shade_core::Rect::new(1.0, 2.0, 3.0, 4.0).unwrap()],
+            area: anchan_core::Rect::new(-10.0, -5.0, 340.0, 210.0).ok(),
+            windows: vec![anchan_core::Rect::new(1.0, 2.0, 3.0, 4.0).unwrap()],
         };
         let back: tools::CropOptions = serde_json::from_value(setup.to_json()).unwrap();
         assert_eq!(back.target, setup.target);

@@ -22,16 +22,16 @@
 //! of an unfilled box let clicks through). A selection box ([`in_area`]) meets a hide only
 //! where it meets that outline, and every other kind by its bounds.
 //!
-//! Arrow paths (straight, curved and elbow) come from `shade_core::arrow`, so the editor
+//! Arrow paths (straight, curved and elbow) come from `anchan_core::arrow`, so the editor
 //! hit-tests the same polyline the renderer strokes: see [`arrow_path`].
 
-use shade_core::arrow::{self, Route};
-use shade_core::geometry::{HIDE_CORNER_RADIUS, MAX_COORD};
-use shade_core::{AnnotationId, Point, Rect};
-use shade_doc::style::{ArrowHeads, ArrowPath, HideShape, TextStyle};
-use shade_doc::{Annotation, Document, Shape, Text};
+use anchan_core::arrow::{self, Route};
+use anchan_core::geometry::{HIDE_CORNER_RADIUS, MAX_COORD};
+use anchan_core::{AnnotationId, Point, Rect};
+use anchan_doc::style::{ArrowHeads, ArrowPath, HideShape, TextStyle};
+use anchan_doc::{Annotation, Document, Shape, Text};
 
-use shade_core::arrow::HEAD_WIDTHS;
+use anchan_core::arrow::HEAD_WIDTHS;
 
 use crate::snapping::clamped;
 
@@ -278,13 +278,13 @@ fn route(path: ArrowPath) -> Route {
 }
 
 /// The point a curved or elbow arrow bends through: its control point, or the default bend.
-/// See [`shade_core::arrow::control`].
+/// See [`anchan_core::arrow::control`].
 pub fn arrow_control(start: Point, end: Point, control: Option<Point>, path: ArrowPath) -> Point {
     arrow::control(start, end, control, route(path))
 }
 
 /// The polyline an arrow follows, start to end; the renderer strokes the same one. See
-/// [`shade_core::arrow::path`].
+/// [`anchan_core::arrow::path`].
 pub fn arrow_path(start: Point, end: Point, control: Option<Point>, path: ArrowPath) -> Vec<Point> {
     arrow::path(start, end, control, route(path))
 }

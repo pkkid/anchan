@@ -2,20 +2,20 @@
 //! (docs/commands.md, snap).
 //!
 //! The document lives in [`crate::snap::SnapState`] on the session. Capture, open, paste and
-//! new replace the whole state; crop and rotate apply one `shade_doc::Op`. Each records one
+//! new replace the whole state; crop and rotate apply one `anchan_doc::Op`. Each records one
 //! [`crate::snap::DocChange`] on the Doc undo stack and returns the state as `snap.inspect`
 //! does. Export, save, copy and render are in `cmd/snap_output.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use anchan_core::geometry::PixelRect;
+use anchan_core::{Error, RgbaImage, ScaleFactor};
+use anchan_doc::{Aspect, CropTarget, Document, Op};
+use anchan_platform::{CaptureMode, CaptureRequest, ClipboardData};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_core::geometry::PixelRect;
-use shade_core::{Error, RgbaImage, ScaleFactor};
-use shade_doc::{Aspect, CropTarget, Document, Op};
-use shade_platform::{CaptureMode, CaptureRequest, ClipboardData};
 
 use crate::history;
 use crate::select::{SelectMode, Selection};
@@ -99,7 +99,7 @@ struct CaptureParams {
     pointer: Option<bool>,
 }
 
-/// `snap.open`: a PNG, JPEG, WebP or `.shade` file.
+/// `snap.open`: a PNG, JPEG, WebP or `.anchan` file.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct OpenParams {
@@ -131,9 +131,9 @@ struct RotateParams {
 }
 
 /// Waits `delay_ms`, then captures. With a window, `area` and `screen` freeze the whole
-/// desktop for Shade's own selector ([`crate::select`]) and answer `{ selecting: true, mode,
+/// desktop for Anchan's own selector ([`crate::select`]) and answer `{ selecting: true, mode,
 /// width, height, scale, monitors }`; the document comes with `snap.select.commit`. Without
-/// one (the CLI's `shade run`, MCP), every mode asks the platform: its own area or window
+/// one (the CLI's `anchan run`, MCP), every mode asks the platform: its own area or window
 /// picker, or the whole desktop for `screen`.
 fn capture(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: CaptureParams = parse(params)?;
@@ -227,13 +227,13 @@ pub(crate) fn finish_capture(
 }
 
 /// `doc` with the frame of the `snap.default_look` Look, if one is set and readable. A
-/// `.shade` document (`format`) keeps its own frame.
+/// `.anchan` document (`format`) keeps its own frame.
 fn framed(
     session: &Session,
     mut doc: Document,
     format: Option<snap::SourceFormat>,
 ) -> Result<Document, Error> {
-    if format == Some(snap::SourceFormat::Shade) {
+    if format == Some(snap::SourceFormat::Anchan) {
         return Ok(doc);
     }
     if let Some(frame) = crate::looks::default_frame(session) {

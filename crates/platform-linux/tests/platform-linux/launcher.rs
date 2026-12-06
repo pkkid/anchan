@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use shade_core::{Error, ErrorCode};
-use shade_fs::testing::TempDir;
-use shade_platform::{Launcher, MAX_RUN_OUTPUT, RUN_TIMEOUT};
-use shade_platform_linux::launcher::{MAX_STDERR, run};
-use shade_platform_linux::{Failure, LinuxLauncher, OpenFileCall, Opener, Parent};
+use anchan_core::{Error, ErrorCode};
+use anchan_fs::testing::TempDir;
+use anchan_platform::{Launcher, MAX_RUN_OUTPUT, RUN_TIMEOUT};
+use anchan_platform_linux::launcher::{MAX_STDERR, run};
+use anchan_platform_linux::{Failure, LinuxLauncher, OpenFileCall, Opener, Parent};
 
 use super::common::failures;
 
@@ -80,7 +80,10 @@ fn the_command_gets_the_file_and_its_output_comes_back() {
     let file = shot(&dir).unwrap();
     let mut l = launcher();
     let out = l
-        .run_command(r#"printf '%s|%s|' "$1" "$SHADE_FILE"; wc -c < "$1""#, &file)
+        .run_command(
+            r#"printf '%s|%s|' "$1" "$ANCHAN_FILE"; wc -c < "$1""#,
+            &file,
+        )
         .unwrap();
     let f = file.display();
     assert_eq!(out.trim(), format!("{f}|{f}|3"));

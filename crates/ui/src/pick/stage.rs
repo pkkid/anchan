@@ -6,16 +6,16 @@
 //! tint or a harmony runs `pick.set`; "Add to palette" runs `palette.color.add`. The harmony
 //! kind is view state, kept in egui memory.
 
+use anchan_core::Color;
+use anchan_ui_kit::fonts;
+use anchan_ui_kit::widgets::checker::{color32, paint_checker};
+use anchan_ui_kit::widgets::{Button, Icon, Model, ModelColor, Segmented, on_fill};
 use egui::epaint::Shadow;
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Rect, Response, Role, ScrollArea,
     Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_ui_kit::fonts;
-use shade_ui_kit::widgets::checker::{color32, paint_checker};
-use shade_ui_kit::widgets::{Button, Icon, Model, ModelColor, Segmented, on_fill};
 
 use crate::dispatch::Cx;
 use crate::palette_tray;
@@ -50,7 +50,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         return;
     };
     ScrollArea::vertical()
-        .id_salt("shade-pick-stage")
+        .id_salt("anchan-pick-stage")
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let inner = ui.available_rect_before_wrap();
@@ -144,7 +144,7 @@ fn hero(ui: &mut Ui, cx: &mut Cx, state: &Value) {
     };
     painter.add(shadow.as_shape(rect, radius));
     if color.a() < 1.0 {
-        paint_checker(painter, Id::unique("shade-pick-hero"), rect, radius, &t);
+        paint_checker(painter, Id::unique("anchan-pick-hero"), rect, radius, &t);
     }
     painter.rect_filled(rect, radius, fill);
 
@@ -236,7 +236,7 @@ fn color_cell(
     let hex = text_of(color, "hex").unwrap_or_default().to_string();
     let id = ui
         .scope_id()
-        .with(("shade-pick-cell", rect.min.x as i32, rect.min.y as i32));
+        .with(("anchan-pick-cell", rect.min.x as i32, rect.min.y as i32));
     let response = ui.interact(rect, id, Sense::click());
     if c.a() < 1.0 {
         paint_checker(ui.painter(), id, rect, radius, &cx.tokens);
@@ -309,7 +309,7 @@ fn tints(ui: &mut Ui, cx: &mut Cx) {
 /// The harmonies: a kind switcher and one card per color.
 fn harmonies(ui: &mut Ui, cx: &mut Cx) {
     let t = cx.tokens;
-    let kind_id = Id::unique("shade-pick-harmony-kind");
+    let kind_id = Id::unique("anchan-pick-harmony-kind");
     let mut kind = ui
         .data(|d| d.get_temp::<usize>(kind_id))
         .unwrap_or(DEFAULT_HARMONY)
@@ -325,7 +325,7 @@ fn harmonies(ui: &mut Ui, cx: &mut Cx) {
             if ui
                 .add(Segmented::new(
                     &t,
-                    "shade-pick-harmonies",
+                    "anchan-pick-harmonies",
                     &mut kind,
                     &labels,
                 ))

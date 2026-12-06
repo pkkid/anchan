@@ -1,7 +1,7 @@
 //! Palettes as pure data, and reading and writing them in the palette file formats.
 //!
 //! A [`Palette`] is a name and an ordered list of [`PaletteEntry`] values, each a name and a
-//! [`Color`]. Both keep any JSON fields Shade does not know in `extra`, so a Shade JSON file
+//! [`Color`]. Both keep any JSON fields Anchan does not know in `extra`, so an Anchan JSON file
 //! written by a newer version survives a load and save. The store, palette ids and the active
 //! palette live in the engine; this module only turns bytes into a palette and back, and never
 //! touches the file system.
@@ -10,18 +10,18 @@
 //! over [`MAX_BYTES`] or with more than [`MAX_COLORS`] colors fails with a clear
 //! [`PaletteError`], names are cut to [`MAX_NAME_CHARS`] characters, and no input panics.
 
+mod anchan_json;
 mod ase;
 mod css;
 mod gpl;
 mod hex_list;
-mod shade_json;
 
 use std::fmt;
 
+use anchan_core::{Color, Error};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use shade_core::{Color, Error};
 
 use crate::parse::hex_digits;
 
@@ -37,7 +37,7 @@ pub const MAX_NAME_CHARS: usize = 256;
 /// A named, ordered list of colors.
 ///
 /// Serializes as `{"name": "Brand", "colors": [{"name": "Blue", "color": {...}}]}` plus any
-/// fields in `extra`, which is the Shade JSON body without its `version`.
+/// fields in `extra`, which is the Anchan JSON body without its `version`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Palette {
     /// The palette's name. Formats without one (hex lists, `.ase` without a single group)
@@ -47,7 +47,7 @@ pub struct Palette {
     /// The colors, in order.
     #[serde(default)]
     pub colors: Vec<PaletteEntry>,
-    /// Fields Shade does not know, kept as they were read.
+    /// Fields Anchan does not know, kept as they were read.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -60,7 +60,7 @@ pub struct PaletteEntry {
     pub name: String,
     /// The color.
     pub color: Color,
-    /// Fields Shade does not know, kept as they were read.
+    /// Fields Anchan does not know, kept as they were read.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -96,7 +96,7 @@ pub enum PaletteFormat {
     Gpl,
     /// Adobe Swatch Exchange, `.ase`. Read and write.
     Ase,
-    /// Shade JSON, `.json`. Read and write, lossless.
+    /// Anchan JSON, `.json`. Read and write, lossless.
     Json,
     /// CSS custom properties in `:root`, `.css`. Write only.
     Css,
@@ -134,7 +134,7 @@ impl PaletteFormat {
         match self {
             PaletteFormat::Gpl => "GIMP palette",
             PaletteFormat::Ase => "Adobe Swatch Exchange",
-            PaletteFormat::Json => "Shade JSON",
+            PaletteFormat::Json => "Anchan JSON",
             PaletteFormat::Css => "CSS variables",
             PaletteFormat::Scss => "SCSS variables",
             PaletteFormat::Hex => "Hex list",
@@ -270,7 +270,7 @@ pub fn read(format: PaletteFormat, bytes: &[u8]) -> Result<Palette, PaletteError
     let mut palette = match format {
         PaletteFormat::Gpl => gpl::read(bytes)?,
         PaletteFormat::Ase => ase::read(bytes)?,
-        PaletteFormat::Json => shade_json::read(bytes)?,
+        PaletteFormat::Json => anchan_json::read(bytes)?,
         PaletteFormat::Hex => hex_list::read(bytes)?,
         PaletteFormat::Css | PaletteFormat::Scss => return Err(PaletteError::WriteOnly(format)),
     };
@@ -293,7 +293,7 @@ pub fn write(format: PaletteFormat, palette: &Palette) -> Result<Vec<u8>, Palett
     Ok(match format {
         PaletteFormat::Gpl => gpl::write(palette).into_bytes(),
         PaletteFormat::Ase => ase::write(palette),
-        PaletteFormat::Json => shade_json::write(palette),
+        PaletteFormat::Json => anchan_json::write(palette),
         PaletteFormat::Css => css::write(palette, css::Flavor::Css).into_bytes(),
         PaletteFormat::Scss => css::write(palette, css::Flavor::Scss).into_bytes(),
         PaletteFormat::Hex => hex_list::write(palette).into_bytes(),

@@ -137,6 +137,206 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "anchan"
+version = "0.1.0"
+dependencies = [
+ "anchan-control",
+ "anchan-core",
+ "anchan-engine",
+ "anchan-fs",
+ "anchan-mcp",
+ "anchan-platform",
+ "anchan-platform-linux",
+ "anchan-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "anchan-canvas"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "anchan-doc",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "anchan-color"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "anchan-control"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "anchan-engine",
+ "anchan-fs",
+ "anchan-platform",
+ "getrandom",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "anchan-core"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "anchan-doc"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "base64",
+ "png",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "anchan-engine"
+version = "0.1.0"
+dependencies = [
+ "anchan-color",
+ "anchan-core",
+ "anchan-doc",
+ "anchan-fs",
+ "anchan-platform",
+ "anchan-render",
+ "base64",
+ "image-webp",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "anchan-fs"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "sha2",
+]
+
+[[package]]
+name = "anchan-mcp"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "anchan-engine",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "anchan-measure"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "proptest",
+]
+
+[[package]]
+name = "anchan-platform"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "raw-window-handle",
+]
+
+[[package]]
+name = "anchan-platform-linux"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "anchan-fs",
+ "anchan-platform",
+ "ashpd",
+ "async-io",
+ "blocking",
+ "futures-lite",
+ "serde_json",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "x11rb-protocol",
+ "zbus",
+]
+
+[[package]]
+name = "anchan-platform-macos"
+version = "0.1.0"
+
+[[package]]
+name = "anchan-platform-windows"
+version = "0.1.0"
+
+[[package]]
+name = "anchan-render"
+version = "0.1.0"
+dependencies = [
+ "anchan-core",
+ "cosmic-text",
+ "image-webp",
+ "jpeg-encoder",
+ "tiny-skia",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "anchan-ui"
+version = "0.1.0"
+dependencies = [
+ "anchan-canvas",
+ "anchan-core",
+ "anchan-doc",
+ "anchan-engine",
+ "anchan-measure",
+ "anchan-ui-kit",
+ "base64",
+ "eframe",
+ "egui",
+ "egui_kittest",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
+name = "anchan-ui-kit"
+version = "0.1.0"
+dependencies = [
+ "anchan-color",
+ "anchan-core",
+ "anchan-fs",
+ "anchan-render",
+ "egui",
+ "egui_kittest",
+ "tiny-skia",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2907,206 +3107,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest",
-]
-
-[[package]]
-name = "shade"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "shade-control",
- "shade-core",
- "shade-engine",
- "shade-fs",
- "shade-mcp",
- "shade-platform",
- "shade-platform-linux",
- "shade-ui",
-]
-
-[[package]]
-name = "shade-canvas"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "serde",
- "serde_json",
- "shade-core",
- "shade-doc",
-]
-
-[[package]]
-name = "shade-color"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "schemars",
- "serde",
- "serde_json",
- "shade-core",
-]
-
-[[package]]
-name = "shade-control"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "serde",
- "serde_json",
- "shade-core",
- "shade-engine",
- "shade-fs",
- "shade-platform",
-]
-
-[[package]]
-name = "shade-core"
-version = "0.1.0"
-dependencies = [
- "png",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "shade-doc"
-version = "0.1.0"
-dependencies = [
- "base64",
- "png",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
- "shade-core",
-]
-
-[[package]]
-name = "shade-engine"
-version = "0.1.0"
-dependencies = [
- "base64",
- "image-webp",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
- "shade-color",
- "shade-core",
- "shade-doc",
- "shade-fs",
- "shade-platform",
- "shade-render",
- "zune-core",
- "zune-jpeg",
-]
-
-[[package]]
-name = "shade-fs"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "shade-core",
-]
-
-[[package]]
-name = "shade-mcp"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "schemars",
- "serde",
- "serde_json",
- "shade-core",
- "shade-engine",
-]
-
-[[package]]
-name = "shade-measure"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "shade-core",
-]
-
-[[package]]
-name = "shade-platform"
-version = "0.1.0"
-dependencies = [
- "raw-window-handle",
- "shade-core",
-]
-
-[[package]]
-name = "shade-platform-linux"
-version = "0.1.0"
-dependencies = [
- "ashpd",
- "async-io",
- "blocking",
- "futures-lite",
- "serde_json",
- "shade-core",
- "shade-fs",
- "shade-platform",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "x11rb-protocol",
- "zbus",
-]
-
-[[package]]
-name = "shade-platform-macos"
-version = "0.1.0"
-
-[[package]]
-name = "shade-platform-windows"
-version = "0.1.0"
-
-[[package]]
-name = "shade-render"
-version = "0.1.0"
-dependencies = [
- "cosmic-text",
- "image-webp",
- "jpeg-encoder",
- "shade-core",
- "tiny-skia",
- "zune-core",
- "zune-jpeg",
-]
-
-[[package]]
-name = "shade-ui"
-version = "0.1.0"
-dependencies = [
- "base64",
- "eframe",
- "egui",
- "egui_kittest",
- "serde_json",
- "shade-canvas",
- "shade-core",
- "shade-doc",
- "shade-engine",
- "shade-measure",
- "shade-ui-kit",
- "tiny-skia",
-]
-
-[[package]]
-name = "shade-ui-kit"
-version = "0.1.0"
-dependencies = [
- "egui",
- "egui_kittest",
- "shade-color",
- "shade-core",
- "shade-fs",
- "shade-render",
- "tiny-skia",
 ]
 
 [[package]]

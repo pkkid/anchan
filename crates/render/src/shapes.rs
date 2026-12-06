@@ -9,7 +9,7 @@
 //! | pen | one stroke along the points, round caps and joins; a single point is a dot |
 //! | highlighter | the same, in its (translucent) color as one path, so overlaps do not darken |
 //! | line | a stroke from start to end in a [`LineStyle`] |
-//! | arrow | the polyline from [`shade_core::arrow::path`] in a [`LineStyle`], with filled heads |
+//! | arrow | the polyline from [`anchan_core::arrow::path`] in a [`LineStyle`], with filled heads |
 //! | rectangle | an optional fill, then the outline, corners rounded by its radius |
 //! | oval | an optional fill, then the outline of the ellipse inside its rect |
 //!
@@ -21,11 +21,11 @@
 //! in black or white, whichever stands out from the stroke color.
 //!
 //! An arrowhead is a triangle [`HEAD_LENGTH`] widths long and [`HEAD_HALF_WIDTH`] widths to
-//! each side, so it stays within the [`HEAD_WIDTHS`](shade_core::arrow::HEAD_WIDTHS) reach the
+//! each side, so it stays within the [`HEAD_WIDTHS`](anchan_core::arrow::HEAD_WIDTHS) reach the
 //! editor hit-tests. The shaft stops short of the tip so its cap stays under the head.
 
-use shade_core::arrow::{self, Route};
-use shade_core::{Color, Error, Point, Rect};
+use anchan_core::arrow::{self, Route};
+use anchan_core::{Color, Error, Point, Rect};
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Path, PathBuilder, Pixmap, PixmapMut, PixmapPaint,
     PremultipliedColorU8, Stroke, StrokeDash, Transform,
@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn head_stays_within_the_hit_reach() {
         let reach = (HEAD_LENGTH.powi(2) + HEAD_HALF_WIDTH.powi(2)).sqrt();
-        assert!(reach <= shade_core::arrow::HEAD_WIDTHS);
+        assert!(reach <= anchan_core::arrow::HEAD_WIDTHS);
     }
 
     #[test]

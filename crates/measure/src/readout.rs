@@ -9,7 +9,7 @@
 //! either it goes on the roomier side and hangs past that end, never over the line. Across the
 //! thickness it is centered.
 
-use shade_core::{PixelRect, Rect, ValueError};
+use anchan_core::{PixelRect, Rect, ValueError};
 
 use crate::ticks::text_box;
 use crate::{MAX_FONT_SIZE, MIN_FONT_SIZE, Ruler, bounded, to_u32};

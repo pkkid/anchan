@@ -4,11 +4,11 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use anchan_control::{ControlInstance, TokenFile, token};
+use anchan_fs::Version;
+use anchan_fs::testing::TempDir;
+use anchan_platform::{Instance, InstanceRequest, Role};
 use serde_json::json;
-use shade_control::{ControlInstance, TokenFile, token};
-use shade_fs::Version;
-use shade_fs::testing::TempDir;
-use shade_platform::{Instance, InstanceRequest, Role};
 
 use super::{Primary, local, parse};
 
@@ -120,7 +120,7 @@ fn a_stale_token_file_from_a_dead_process_does_not_block_a_new_primary() {
     assert_ne!(now, stale);
     assert_eq!(Some(now.port), first.port());
 
-    // And the new primary is the one a later Shade finds.
+    // And the new primary is the one a later Anchan finds.
     let mut second = ControlInstance::new(dir.path());
     assert_eq!(second.acquire().unwrap(), Role::Secondary);
 }
@@ -159,7 +159,7 @@ fn a_port_reused_by_something_else_is_stale() {
 #[test]
 fn a_garbled_token_file_is_replaced() {
     let dir = TempDir::new("control-garbled").unwrap();
-    shade_fs::write(&token::path(dir.path()), b"not json", &Version::Absent).unwrap();
+    anchan_fs::write(&token::path(dir.path()), b"not json", &Version::Absent).unwrap();
     let mut first = ControlInstance::new(dir.path());
     assert_eq!(first.acquire().unwrap(), Role::Primary);
     assert!(token::read(dir.path()).unwrap().0.is_some());
@@ -175,7 +175,7 @@ fn the_data_dir_is_created_when_missing() {
 }
 
 /// Launches at the same moment: the token file always ends up naming one of the primaries,
-/// so every later Shade finds a live one. Exactly one primary is not promised yet: the
+/// so every later Anchan finds a live one. Exactly one primary is not promised yet: the
 /// token file write is compare-then-rename, not a lock (see the crate README).
 #[test]
 fn racing_instances_leave_a_file_that_names_a_primary() {

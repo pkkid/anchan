@@ -3,7 +3,7 @@
 //! A write goes: create a temp file next to the target, write and fsync it, check the target
 //! still holds the version the caller read, rename the temp file over the target, then fsync
 //! the directory so the rename itself is durable. A crash at any point leaves either the old
-//! file or the new one, never a mix. A stray temp file (`.<name>.<pid>.<n>.shade-tmp`) is the
+//! file or the new one, never a mix. A stray temp file (`.<name>.<pid>.<n>.anchan-tmp`) is the
 //! worst that can be left behind.
 
 use std::fs::{self, File, OpenOptions};
@@ -11,7 +11,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use shade_core::{Error, ErrorCode, Result};
+use anchan_core::{Error, ErrorCode, Result};
 
 use crate::hash::{ContentHash, Version};
 use crate::io_error;
@@ -169,7 +169,7 @@ impl TempFile {
             let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
             let mut temp_name = std::ffi::OsString::from(".");
             temp_name.push(name);
-            temp_name.push(format!(".{pid}.{n}.shade-tmp"));
+            temp_name.push(format!(".{pid}.{n}.anchan-tmp"));
             let path = dir.join(temp_name);
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
@@ -398,7 +398,7 @@ mod tests {
             // Only stray temp files can be left behind, never a half-written target.
             for name in entries(tmp.path()) {
                 assert!(
-                    name == "palette.json" || name.ends_with(".shade-tmp"),
+                    name == "palette.json" || name.ends_with(".anchan-tmp"),
                     "{name}"
                 );
             }
@@ -414,7 +414,7 @@ mod tests {
         assert!(!path.exists());
         let names = entries(tmp.path());
         assert_eq!(names.len(), 1);
-        assert!(names[0].starts_with(".a.txt.") && names[0].ends_with(".shade-tmp"));
+        assert!(names[0].starts_with(".a.txt.") && names[0].ends_with(".anchan-tmp"));
     }
 
     #[cfg(unix)]

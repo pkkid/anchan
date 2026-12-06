@@ -6,10 +6,10 @@
 
 use std::borrow::Cow;
 
+use anchan_core::geometry::PixelRect;
+use anchan_core::{AnnotationId, Error, RgbaImage, ValueError};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
-use shade_core::geometry::PixelRect;
-use shade_core::{AnnotationId, Error, RgbaImage, ValueError};
 
 use crate::annotation::{Annotation, Shape};
 use crate::file::EmbeddedImage;
@@ -264,7 +264,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_core::Color;
+    use anchan_core::Color;
 
     fn doc() -> Document {
         Document::new(RgbaImage::filled(4, 3, Color::WHITE).unwrap()).unwrap()

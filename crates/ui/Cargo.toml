@@ -1,5 +1,5 @@
 [package]
-name = "shade-ui"
+name = "anchan-ui"
 description = "The egui/eframe frontend for every platform."
 version.workspace = true
 edition.workspace = true
@@ -16,12 +16,12 @@ base64.workspace = true
 eframe.workspace = true
 egui.workspace = true
 serde_json.workspace = true
-shade-canvas.workspace = true
-shade-core.workspace = true
-shade-doc.workspace = true
-shade-engine.workspace = true
-shade-measure.workspace = true
-shade-ui-kit.workspace = true
+anchan-canvas.workspace = true
+anchan-core.workspace = true
+anchan-doc.workspace = true
+anchan-engine.workspace = true
+anchan-measure.workspace = true
+anchan-ui-kit.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

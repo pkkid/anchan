@@ -1,4 +1,4 @@
-# Color names Shade never shows.
+# Color names Anchan never shows.
 #
 # One exact name from color-names.csv per line; lines starting with # are comments. The names
 # module drops these when it builds the table, so `nearest` returns the next closest name.

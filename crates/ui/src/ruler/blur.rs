@@ -1,23 +1,23 @@
 //! The ruler's background blur (`ruler.blur`, docs/product.md §4).
 //!
-//! The app asks for it each frame from the root window ([`crate::ShadeApp::sync_blur`]):
+//! The app asks for it each frame from the root window ([`crate::AnchanApp::sync_blur`]):
 //! eframe hands out the root's native handle, and the root hosts the ruler whenever the ruler
-//! is Shade's first or last open window. The engine sends the platform a request only when the
-//! region changes ([`shade_engine::Session::sync_ruler_blur`]). A ruler beside another Shade
+//! is Anchan's first or last open window. The engine sends the platform a request only when the
+//! region changes ([`anchan_engine::Session::sync_ruler_blur`]). A ruler beside another Anchan
 //! window has its own child viewport, which eframe gives no handle for, so it is not blurred;
 //! the switch says so ([`note`]), as it does when the desktop cannot blur. No error is ever
 //! shown as a toast.
 
+use anchan_engine::Session;
+use anchan_engine::ruler::RulerShape;
 use egui::{Context, Rect};
-use shade_engine::Session;
-use shade_engine::ruler::RulerShape;
 
 use super::draw::RADIUS;
 
 /// The note on the blur switch when the desktop cannot blur.
 pub const UNAVAILABLE: &str = "Not available on this desktop";
-/// The note on the blur switch while the ruler shares Shade with another window.
-pub const ALONE: &str = "Shows when the ruler is Shade's only window";
+/// The note on the blur switch while the ruler shares Anchan with another window.
+pub const ALONE: &str = "Shows when the ruler is Anchan's only window";
 
 /// The ruler's shape in logical pixels for a ruler drawn over `rect` in `ctx`.
 pub fn shape(ctx: &Context, rect: Rect) -> RulerShape {

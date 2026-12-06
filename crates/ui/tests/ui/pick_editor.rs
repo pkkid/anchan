@@ -1,11 +1,11 @@
 //! The Pick editor: the stage (hero, tints, harmonies) and the Adjust tab (Was, the value
 //! entry, the model dropdown and the sliders), driven through the harness on a Fixture session.
 
+use anchan_engine::{History, Tool};
+use anchan_ui::kit::testing::TestUi;
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use serde_json::json;
-use shade_engine::{History, Tool};
-use shade_ui::kit::testing::TestUi;
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::support::{App, WIDE, app, harness, pick_hex, sent};
 

@@ -2,13 +2,13 @@
 //! step, coalesced drags, Looks across sessions, and the default Look on new documents.
 #![cfg(test)]
 
+use anchan_core::{Color, ErrorCode};
+use anchan_doc::Document;
+use anchan_engine::{Config, Session};
+use anchan_fs::AppDirs;
+use anchan_fs::testing::TempDir;
+use anchan_platform::{ClipboardData, Fixture, Platform, RgbaImage};
 use serde_json::{Value, json};
-use shade_core::{Color, ErrorCode};
-use shade_doc::Document;
-use shade_engine::{Config, Session};
-use shade_fs::AppDirs;
-use shade_fs::testing::TempDir;
-use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage};
 
 use crate::support::{fails, one_exact_step, run, steps};
 
@@ -236,11 +236,11 @@ fn an_image_background_comes_from_base64_or_a_file() {
         json!({"kind": "image", "image": embedded}),
     );
 
-    let shade = dir.path().join("doc.shade");
+    let anchan = dir.path().join("doc.anchan");
     let doc = Document::new(screen()).unwrap();
-    std::fs::write(&shade, doc.to_shade().unwrap()).unwrap();
+    std::fs::write(&anchan, doc.to_anchan().unwrap()).unwrap();
     for params in [
-        json!({"kind": "image", "path": shade.to_string_lossy()}),
+        json!({"kind": "image", "path": anchan.to_string_lossy()}),
         json!({"kind": "image", "path": dir.path().join("missing.png").to_string_lossy()}),
         json!({"kind": "image", "image": embedded, "path": path.to_string_lossy()}),
     ] {
@@ -378,7 +378,7 @@ fn a_capture_with_a_default_look_comes_out_framed() {
     // The clipboard copy after capture is the raw shot; framing is applied on export.
     assert_eq!(fixture.clipboard(), Some(ClipboardData::Image(screen())));
 
-    // Paste and open of a plain image take the Look; a .shade keeps its own frame.
+    // Paste and open of a plain image take the Look; an .anchan keeps its own frame.
     fixture.set_clipboard(Some(ClipboardData::Image(screen())));
     assert_eq!(run(&mut s, "snap.paste", json!({}))["frame"], framed);
     let png = dir.path().join("shot.png");
@@ -387,17 +387,21 @@ fn a_capture_with_a_default_look_comes_out_framed() {
         run(&mut s, "snap.open", json!({"path": png.to_string_lossy()}))["frame"],
         framed
     );
-    let shade = dir.path().join("doc.shade");
-    std::fs::write(&shade, Document::new(screen()).unwrap().to_shade().unwrap()).unwrap();
+    let anchan = dir.path().join("doc.anchan");
+    std::fs::write(
+        &anchan,
+        Document::new(screen()).unwrap().to_anchan().unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         run(
             &mut s,
             "snap.open",
-            json!({"path": shade.to_string_lossy()})
+            json!({"path": anchan.to_string_lossy()})
         )["frame"],
         unframed
     );
-    fixture.set_clipboard(Some(ClipboardData::Files(vec![shade.clone()])));
+    fixture.set_clipboard(Some(ClipboardData::Files(vec![anchan.clone()])));
     assert_eq!(run(&mut s, "snap.paste", json!({}))["frame"], unframed);
     fixture.set_clipboard(Some(ClipboardData::Files(vec![png.clone()])));
     assert_eq!(run(&mut s, "snap.paste", json!({}))["frame"], framed);

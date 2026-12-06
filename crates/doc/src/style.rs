@@ -6,9 +6,9 @@
 
 use std::borrow::Cow;
 
+use anchan_core::{Color, ValueError};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
-use shade_core::{Color, ValueError};
 
 /// The longest font family name, in bytes.
 pub const MAX_FONT_FAMILY_LEN: usize = 256;

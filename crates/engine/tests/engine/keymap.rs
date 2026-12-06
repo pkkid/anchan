@@ -3,8 +3,8 @@
 
 #![cfg(test)]
 
+use anchan_engine::{Context, Keymap, Session};
 use serde_json::Value;
-use shade_engine::{Context, Keymap, Session};
 
 const DOC: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

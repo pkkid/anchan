@@ -1,4 +1,4 @@
-//! MCP server over the command registry: `shade mcp`.
+//! MCP server over the command registry: `anchan mcp`.
 //!
 //! A stdio JSON-RPC server, written here on `serde_json` (no MCP crate). It speaks MCP
 //! revision 2026-07-28 (stateless: `server/discover`, version and capabilities in each

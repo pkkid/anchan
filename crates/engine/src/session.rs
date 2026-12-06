@@ -4,9 +4,9 @@ use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
+use anchan_core::{Clock, Error, ErrorCode, ManualClock};
+use anchan_platform::{NativeWindow, Platform};
 use serde_json::{Map, Value};
-use shade_core::{Clock, Error, ErrorCode, ManualClock};
-use shade_platform::{NativeWindow, Platform};
 
 use crate::config::Config;
 use crate::envelope::Envelope;
@@ -22,7 +22,7 @@ use crate::snap::SnapState;
 use crate::spec::{CmdError, Effect, Needs};
 use crate::view::{Mode, Outbox, Tool, WindowRequest};
 
-/// One running Shade: the registry plus all state commands read and change.
+/// One running Anchan: the registry plus all state commands read and change.
 ///
 /// Each piece of state is a private field with an accessor. Commands reach it through
 /// `&Session` / `&mut Session`, never through globals.
@@ -354,7 +354,7 @@ impl Session {
         if spec.needs == Needs::Window && !self.has_window {
             return Err(Error::new(
                 ErrorCode::Unsupported,
-                format!("`{id}` needs the Shade window, and this session has none"),
+                format!("`{id}` needs the Anchan window, and this session has none"),
             ));
         }
 

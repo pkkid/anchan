@@ -3,10 +3,10 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use shade_core::{Color, ErrorCode};
-use shade_platform::{Appearance, ColorScheme};
-use shade_platform_linux::settings::{Change, ChangeSink, accent_of, scheme_of};
-use shade_platform_linux::{Failure, PortalAppearance, SettingsBackend};
+use anchan_core::{Color, ErrorCode};
+use anchan_platform::{Appearance, ColorScheme};
+use anchan_platform_linux::settings::{Change, ChangeSink, accent_of, scheme_of};
+use anchan_platform_linux::{Failure, PortalAppearance, SettingsBackend};
 
 use super::common::{failures, in_child_without_bus, ran, without_bus};
 
@@ -206,7 +206,7 @@ fn portal_appearance_without_a_bus() {
     if !without_bus() {
         return;
     }
-    let mut platform = shade_platform_linux::platform();
+    let mut platform = anchan_platform_linux::platform();
     // A fixture would answer no preference; the portal service has no bus to ask.
     assert_eq!(
         platform.appearance().color_scheme().unwrap_err().code,

@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use shade_core::{Color, Error, ErrorCode};
-use shade_platform::image::MAX_PIXELS;
-use shade_platform::{Clipboard, ClipboardData, RgbaImage};
-use shade_platform_linux::clipboard::{
+use anchan_core::{Color, Error, ErrorCode};
+use anchan_platform::image::MAX_PIXELS;
+use anchan_platform::{Clipboard, ClipboardData, RgbaImage};
+use anchan_platform_linux::clipboard::{
     MAX_BYTES, choose, decode, encode, file_uri, files_of, format,
 };
-use shade_platform_linux::{LinuxClipboard, Offer, Selection};
+use anchan_platform_linux::{LinuxClipboard, Offer, Selection};
 
 /// An in-memory selection. Clones share state, like two apps on one desktop.
 #[derive(Debug, Clone, Default)]
@@ -207,7 +207,7 @@ fn a_file_manager_copy_reads_as_files() {
 fn files_round_trip_through_the_selection() {
     let fake = Fake::default();
     let files = ClipboardData::Files(vec![
-        PathBuf::from("/tmp/shade M3.3/shot #1.png"),
+        PathBuf::from("/tmp/anchan M3.3/shot #1.png"),
         PathBuf::from("/home/u/caf\u{e9}%.png"),
     ]);
     clipboard(&fake).write(files.clone()).unwrap();
@@ -224,15 +224,15 @@ fn files_round_trip_through_the_selection() {
     );
     assert_eq!(
         offers[format::GNOME_FILES],
-        b"copy\nfile:///tmp/shade%20M3.3/shot%20%231.png\nfile:///home/u/caf%C3%A9%25.png"
+        b"copy\nfile:///tmp/anchan%20M3.3/shot%20%231.png\nfile:///home/u/caf%C3%A9%25.png"
     );
     assert_eq!(
         offers[format::URI_LIST],
-        b"file:///tmp/shade%20M3.3/shot%20%231.png\r\nfile:///home/u/caf%C3%A9%25.png\r\n"
+        b"file:///tmp/anchan%20M3.3/shot%20%231.png\r\nfile:///home/u/caf%C3%A9%25.png\r\n"
     );
     assert_eq!(
         offers[format::UTF8_STRING],
-        "/tmp/shade M3.3/shot #1.png\n/home/u/caf\u{e9}%.png".as_bytes()
+        "/tmp/anchan M3.3/shot #1.png\n/home/u/caf\u{e9}%.png".as_bytes()
     );
     // A second app reads the same files back.
     assert_eq!(clipboard(&fake.clone()).read().unwrap(), Some(files));
@@ -455,7 +455,7 @@ fn a_filled_image_survives_the_trip() {
 #[cfg(unix)]
 #[test]
 fn an_overlong_format_name_is_io_not_a_panic() {
-    use shade_platform_linux::X11Selection;
+    use anchan_platform_linux::X11Selection;
     // Checked before connecting, so the display named here is never reached.
     let name = "x".repeat(usize::from(u16::MAX) + 1);
     let mut sel = X11Selection::with_display(":9999");
@@ -467,7 +467,7 @@ fn an_overlong_format_name_is_io_not_a_panic() {
 #[cfg(unix)]
 #[test]
 fn no_x11_display_is_unsupported() {
-    use shade_platform_linux::X11Selection;
+    use anchan_platform_linux::X11Selection;
     for name in [":9999", "not a display name"] {
         let mut cb = LinuxClipboard::with_selection(X11Selection::with_display(name));
         assert_eq!(

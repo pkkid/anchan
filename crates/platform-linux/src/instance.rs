@@ -1,5 +1,5 @@
-//! `platform::Instance` over D-Bus: owning `io.github.pkkid.Shade` on the session bus makes
-//! Shade single-instance.
+//! `platform::Instance` over D-Bus: owning `io.github.pkkid.Anchan` on the session bus makes
+//! Anchan single-instance.
 //!
 //! [`Instance::acquire`] opens its own session bus connection with the [`OBJECT_PATH`] object
 //! already served on it (see `serve` for why not the shared portal connection), then asks for
@@ -25,21 +25,21 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
+use anchan_core::{Error, ErrorCode, Result};
+use anchan_platform::{Incoming, Instance, InstanceRequest, Role};
 use serde_json::{Value, json};
-use shade_core::{Error, ErrorCode, Result};
-use shade_platform::{Incoming, Instance, InstanceRequest, Role};
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 
 use crate::portal::{Failure, block_on};
 
 /// The well-known name the primary owns on the session bus.
-pub const BUS_NAME: &str = "io.github.pkkid.Shade";
+pub const BUS_NAME: &str = "io.github.pkkid.Anchan";
 
 /// Where the primary exports its object.
-pub const OBJECT_PATH: &str = "/io/github/pkkid/Shade";
+pub const OBJECT_PATH: &str = "/io/github/pkkid/Anchan";
 
 /// The interface that carries `Run`.
-pub const INTERFACE: &str = "io.github.pkkid.Shade";
+pub const INTERFACE: &str = "io.github.pkkid.Anchan";
 
 /// The longest params text the primary accepts: 16 MiB, the control channel's line limit.
 pub const MAX_PARAMS_BYTES: usize = 16 * 1024 * 1024;
@@ -97,7 +97,7 @@ impl DbusInstance {
 
     /// The primary end of a peer-to-peer link: builds `builder` (a `p2p` server or client
     /// over one socket) with the object served on it, with no bus and no name. Blocks until
-    /// the peer has connected. For tests and tools; a desktop Shade uses [`session`].
+    /// the peer has connected. For tests and tools; a desktop Anchan uses [`session`].
     ///
     /// [`session`]: DbusInstance::session
     pub fn peer_primary(builder: zbus::connection::Builder<'static>) -> Result<DbusInstance> {
@@ -232,7 +232,7 @@ impl Instance for DbusInstance {
                 Error::new(
                     ErrorCode::Io,
                     format!(
-                        "the running Shade did not answer within {}s",
+                        "the running Anchan did not answer within {}s",
                         FORWARD_TIMEOUT.as_secs()
                     ),
                 )
@@ -240,13 +240,13 @@ impl Instance for DbusInstance {
             .map_err(|e| {
                 Error::new(
                     ErrorCode::Io,
-                    format!("cannot reach the running Shade: {e}"),
+                    format!("cannot reach the running Anchan: {e}"),
                 )
             })?;
         reply.body().deserialize::<String>().map_err(|e| {
             Error::new(
                 ErrorCode::Io,
-                format!("the running Shade answered something other than an envelope: {e}"),
+                format!("the running Anchan answered something other than an envelope: {e}"),
             )
         })
     }
@@ -382,9 +382,9 @@ impl Drop for Slot {
     }
 }
 
-#[zbus::interface(name = "io.github.pkkid.Shade")]
+#[zbus::interface(name = "io.github.pkkid.Anchan")]
 impl Service {
-    /// Runs one command in this Shade and answers its envelope as JSON text.
+    /// Runs one command in this Anchan and answers its envelope as JSON text.
     async fn run(&self, id: String, params_json: String) -> String {
         let request = match checked(InstanceRequest {
             id,
@@ -411,11 +411,11 @@ impl Service {
             Err(TrySendError::Full(_)) => {
                 return error_envelope(Error::new(
                     ErrorCode::Io,
-                    "this Shade is not taking forwarded commands; try again",
+                    "this Anchan is not taking forwarded commands; try again",
                 ));
             }
             Err(TrySendError::Disconnected(_)) => {
-                return error_envelope(Error::new(ErrorCode::Io, "this Shade is shutting down"));
+                return error_envelope(Error::new(ErrorCode::Io, "this Anchan is shutting down"));
             }
         }
         // Wait off the bus executor, so other calls (and portal replies) keep flowing.
@@ -426,7 +426,7 @@ impl Service {
             Ok(envelope) => envelope,
             Err(e) => error_envelope(Error::new(
                 ErrorCode::Io,
-                format!("the running Shade did not answer: {e}"),
+                format!("the running Anchan did not answer: {e}"),
             )),
         }
     }

@@ -1,22 +1,22 @@
-//! The names every platform integration uses for Shade.
+//! The names every platform integration uses for Anchan.
 //!
 //! These are fixed by docs/product.md §5. Changing one breaks portal permissions, desktop
 //! entries and single-instance hand-off for existing installs, so treat them as stable.
 
 /// Reverse-DNS application id. Desktop entry, AppStream id, Flatpak id and icon name.
-pub const APP_ID: &str = "io.github.pkkid.Shade";
+pub const APP_ID: &str = "io.github.pkkid.Anchan";
 
 /// Well-known D-Bus name owned by the running instance (single instance on Linux).
 pub const DBUS_NAME: &str = APP_ID;
 
 /// D-Bus object path that matches [`DBUS_NAME`].
-pub const DBUS_PATH: &str = "/io/github/pkkid/Shade";
+pub const DBUS_PATH: &str = "/io/github/pkkid/Anchan";
 
 /// Human-readable product name.
-pub const APP_NAME: &str = "Shade";
+pub const APP_NAME: &str = "Anchan";
 
 /// Name of the executable, as used in CLI lines and desktop entries.
-pub const BIN_NAME: &str = "shade";
+pub const BIN_NAME: &str = "anchan";
 
 /// Product version (the workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

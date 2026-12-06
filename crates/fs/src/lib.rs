@@ -1,6 +1,6 @@
 //! The only crate that writes files: atomic writes, data and config dirs, trash.
 //!
-//! Every write Shade makes goes through this crate, so data safety lives in one place
+//! Every write Anchan makes goes through this crate, so data safety lives in one place
 //! (docs/architecture.md §9):
 //!
 //! - [`write`] is atomic (temp file, fsync, rename, fsync the directory) and refuses to
@@ -10,7 +10,7 @@
 //! - [`Trash`] moves files to the OS trash instead of deleting them.
 //! - [`Backups`] keeps the newest N copies of a file, for palettes.
 //!
-//! Failures come back as the shared [`shade_core::Error`].
+//! Failures come back as the shared [`anchan_core::Error`].
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
@@ -36,7 +36,7 @@ pub use trash::Trash;
 use std::io;
 use std::path::Path;
 
-use shade_core::{Error, ErrorCode};
+use anchan_core::{Error, ErrorCode};
 
 /// Turn an I/O error about `path` into the shared error, keeping the useful codes.
 pub(crate) fn io_error(what: &str, path: &Path, err: &io::Error) -> Error {

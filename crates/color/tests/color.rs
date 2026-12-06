@@ -1,4 +1,4 @@
-//! Integration tests for shade-color. Each area is a module in `tests/color/`.
+//! Integration tests for anchan-color. Each area is a module in `tests/color/`.
 
 #[path = "color/support.rs"]
 mod support;

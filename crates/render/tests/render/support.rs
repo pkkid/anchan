@@ -8,8 +8,8 @@
 //!   step between platforms); sizes must match exactly.
 //!
 //! On a mismatch the actual image and a diff (changed pixels in red over a faded baseline) are
-//! saved under `<temp dir>/shade-fingerprints/` and the failure names them. A missing baseline
-//! fails. Run with `SHADE_UPDATE_FINGERPRINTS=1` to write the baselines instead, look at them,
+//! saved under `<temp dir>/anchan-fingerprints/` and the failure names them. A missing baseline
+//! fails. Run with `ANCHAN_UPDATE_FINGERPRINTS=1` to write the baselines instead, look at them,
 //! and commit them so the change is reviewed as a PNG diff.
 //!
 //! `render` and `fs` share a layer, so render cannot depend on fs; this test-only helper writes
@@ -17,9 +17,9 @@
 
 use std::path::{Path, PathBuf};
 
-use shade_core::{Color, ErrorCode, Point, RgbaImage};
-use shade_render::frame::Frame;
-use shade_render::{Item, Renderer, Scene};
+use anchan_core::{Color, ErrorCode, Point, RgbaImage};
+use anchan_render::frame::Frame;
+use anchan_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
 
 pub fn pt(x: f64, y: f64) -> Point {
@@ -71,7 +71,7 @@ pub fn render_error(source: &RgbaImage, items: &[Item]) -> ErrorCode {
 }
 
 /// Set to `1` to rewrite fingerprints instead of comparing against them.
-pub const UPDATE_ENV: &str = "SHADE_UPDATE_FINGERPRINTS";
+pub const UPDATE_ENV: &str = "ANCHAN_UPDATE_FINGERPRINTS";
 /// A channel may move by this much before its pixel counts as changed.
 pub const CHANNEL_TOLERANCE: u8 = 4;
 /// At most this fraction of pixels may change.
@@ -166,7 +166,7 @@ pub fn check(dir: &Path, name: &str, image: &Pixmap, update: bool) -> Result<(),
     })?;
     let baseline = Pixmap::decode_png(&bytes).map_err(|e| e.to_string())?;
     compare(&baseline, image).map_err(|mismatch| {
-        let out = std::env::temp_dir().join("shade-fingerprints");
+        let out = std::env::temp_dir().join("anchan-fingerprints");
         let actual = out.join(format!("{name}.png"));
         let diff = out.join(format!("{name}.diff.png"));
         let saved = image
@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn needs_a_baseline_and_updates_it() {
-        let dir = std::env::temp_dir().join(format!("shade-m3.2-fp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anchan-m3.2-fp-{}", std::process::id()));
         let a = solid(10);
         let missing = check(&dir, "sheet", &a, false).unwrap_err();
         assert!(missing.contains(UPDATE_ENV), "{missing}");

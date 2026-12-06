@@ -3,9 +3,9 @@
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 
-use shade_core::ManualClock;
-use shade_fs::testing::TempDir;
-use shade_fs::{Backups, Version, read, write};
+use anchan_core::ManualClock;
+use anchan_fs::testing::TempDir;
+use anchan_fs::{Backups, Version, read, write};
 
 #[test]
 fn backups_rotate_keeping_the_newest() {

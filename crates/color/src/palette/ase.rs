@@ -10,7 +10,7 @@
 //!
 //! A name is a `u16` count of UTF-16 code units, the last of which is a terminating zero.
 //!
-//! Shade palettes are flat. The reader takes every color in file order, groups or not, and
+//! Anchan palettes are flat. The reader takes every color in file order, groups or not, and
 //! names the palette after the group when the file has exactly one. The writer wraps the
 //! colors in one group named after the palette (none when the name is empty) and writes each
 //! as an RGB normal color. ASE has no alpha, so it is dropped.
@@ -21,7 +21,7 @@
 
 use super::{MAX_COLORS, MAX_NAME_CHARS, Palette, PaletteEntry, PaletteError, PaletteFormat};
 use crate::convert::{Cmyk, LinearRgb};
-use shade_core::Color;
+use anchan_core::Color;
 
 /// The first four bytes of every `.ase` file.
 pub(super) const SIGNATURE: &[u8] = b"ASEF";

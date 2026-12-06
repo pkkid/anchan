@@ -1,20 +1,20 @@
 //! Shared fixtures: proptest strategies for every document part, and small helpers.
 #![cfg(test)]
 
-use proptest::prelude::*;
-use proptest::sample::select;
-use shade_core::geometry::PixelRect;
-use shade_core::{AnnotationId, Color, Point, Rect, RgbaImage};
-use shade_doc::frame::{Angle, Offset, StopOffset};
-use shade_doc::style::{
+use anchan_core::geometry::PixelRect;
+use anchan_core::{AnnotationId, Color, Point, Rect, RgbaImage};
+use anchan_doc::frame::{Angle, Offset, StopOffset};
+use anchan_doc::style::{
     ArrowHeads, ArrowPath, ArrowStyle, Dash, FontFamily, FontSize, HideMode, HideShape, HideStyle,
     LineStyle, NumberStyle, Opacity, Percent, Px, ShapeStyle, StrokeStyle, StrokeWidth, TextAlign,
     TextBackground, TextStyle,
 };
-use shade_doc::{
+use anchan_doc::{
     Annotation, Aspect, Background, Border, CropTarget, Document, EmbeddedImage, FrameField,
     FrameSettings, Gradient, GradientKind, Op, Points, Shadow, Shape, Stop, Stops, Text,
 };
+use proptest::prelude::*;
+use proptest::sample::select;
 
 /// Id `v`, which must be a valid annotation id.
 pub fn id(v: u64) -> AnnotationId {

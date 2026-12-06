@@ -10,12 +10,12 @@
 //! [`recolor`] is the entry point for the palette tray: a swatch click recolors the selection
 //! or sets the tool color.
 
+use anchan_core::Color;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::swatch::{Swatch, SwatchShape};
+use anchan_ui_kit::widgets::{Button, Card, Entry, Icon, Row, Segmented};
 use egui::{Align, Layout, RichText, Role, Sense, Ui, WidgetInfo};
 use serde_json::{Map, Value, json};
-use shade_core::Color;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::swatch::{Swatch, SwatchShape};
-use shade_ui_kit::widgets::{Button, Card, Entry, Icon, Row, Segmented};
 
 use super::controls::{ColorRow, PRESETS, Slider, caption, format_value, note, same_rgb};
 use crate::dispatch::{Cx, Run};
@@ -226,7 +226,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let t = cx.tokens;
     let region = ui.interact(
         ui.max_rect(),
-        ui.scope_id().with("shade-style-tab"),
+        ui.scope_id().with("anchan-style-tab"),
         Sense::hover(),
     );
     region.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Style tab"));
@@ -484,7 +484,7 @@ fn choice(
     let before = choices.iter().position(|(_, v)| *v == current).unwrap_or(0);
     let mut index = before;
     let changed = ui
-        .add(Segmented::new(&t, ("shade-style", key), &mut index, &labels).expand())
+        .add(Segmented::new(&t, ("anchan-style", key), &mut index, &labels).expand())
         .changed();
     if changed
         && index != before
@@ -512,7 +512,7 @@ fn color_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, label: &str, key: &str
     let current = color_of(subject.style(), key);
     let mut typed = None;
     let picked = ColorRow {
-        id: ui.scope_id().with(("shade-style-custom", key)),
+        id: ui.scope_id().with(("anchan-style-custom", key)),
         label,
         current,
         alpha: current.map_or(1.0, |c| c.a()),
@@ -571,7 +571,7 @@ fn fill_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, fill: Option<&Value>) {
 fn font_entry(ui: &mut Ui, cx: &mut Cx, subject: &Subject, current: &str) {
     let t = cx.tokens;
     caption(ui, &t, "Font");
-    let id = ui.scope_id().with("shade-style-font");
+    let id = ui.scope_id().with("anchan-style-font");
     let mut text = ui
         .data(|d| d.get_temp::<String>(id))
         .unwrap_or_else(|| current.to_owned());
@@ -677,7 +677,7 @@ impl Spec {
 fn slider(ui: &mut Ui, cx: &mut Cx, subject: &Subject, spec: Spec, current: f64) {
     let t = cx.tokens;
     let (send, _) = Slider {
-        id: ui.scope_id().with(("shade-style-slider", spec.key)),
+        id: ui.scope_id().with(("anchan-style-slider", spec.key)),
         name: spec.name,
         min: spec.min,
         max: spec.max,

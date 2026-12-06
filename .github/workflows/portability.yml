@@ -37,13 +37,13 @@ env:
   # No debug info: smaller, faster builds and caches. CI only needs pass or fail.
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  # Headless core crates tested on both platforms: every crate except shade-ui, shade-ui-kit,
-  # the shade app (it pulls in egui and wgpu; it is only type-checked), xtask (local-only
+  # Headless core crates tested on both platforms: every crate except anchan-ui, anchan-ui-kit,
+  # the anchan app (it pulls in egui and wgpu; it is only type-checked), xtask (local-only
   # tooling) and the platform backends. Add new crates here unless they are UI, the app or a
   # backend; the runner's own backend is added by the job.
   CORE_CRATES: >-
-    shade-core shade-color shade-doc shade-canvas shade-measure shade-render shade-engine
-    shade-fs shade-control shade-mcp shade-platform
+    anchan-core anchan-color anchan-doc anchan-canvas anchan-measure anchan-render anchan-engine
+    anchan-fs anchan-control anchan-mcp anchan-platform
 
 jobs:
   check:
@@ -71,11 +71,11 @@ jobs:
       - name: Test headless core crates
         run: |
           case "$RUNNER_OS" in
-            Windows) platform=shade-platform-windows ;;
-            macOS) platform=shade-platform-macos ;;
+            Windows) platform=anchan-platform-windows ;;
+            macOS) platform=anchan-platform-macos ;;
           esac
           args=()
           for c in $CORE_CRATES $platform; do args+=(-p "$c"); done
           cargo test --locked "${args[@]}"
       - name: Type-check the app and UI
-        run: cargo check --locked -p shade -p shade-ui -p shade-ui-kit
+        run: cargo check --locked -p anchan -p anchan-ui -p anchan-ui-kit

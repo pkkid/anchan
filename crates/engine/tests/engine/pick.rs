@@ -1,11 +1,11 @@
 //! The headless `pick.*` commands through `Session::execute`.
 #![cfg(test)]
 
+use anchan_core::{Color, ErrorCode};
+use anchan_engine::Session;
+use anchan_fs::testing::TempDir;
+use anchan_platform::RgbaImage;
 use serde_json::{Value, json};
-use shade_core::{Color, ErrorCode};
-use shade_engine::Session;
-use shade_fs::testing::TempDir;
-use shade_platform::RgbaImage;
 
 fn session() -> Session {
     Session::new().unwrap()
@@ -32,7 +32,7 @@ fn set_parses_any_format_and_records_one_step() {
     );
     assert_eq!(v["hex"], "#FF0000");
     assert_eq!(v["was"]["hex"], "#3584E4");
-    assert_eq!(s.undo().undo_len(shade_engine::History::Pick), 1);
+    assert_eq!(s.undo().undo_len(anchan_engine::History::Pick), 1);
     run(&mut s, "pick.undo", json!({}));
     assert_eq!(hex(&s), "#3584E4");
     run(&mut s, "pick.redo", json!({}));
@@ -56,14 +56,14 @@ fn set_errors() {
         );
     }
     assert_eq!(hex(&s), "#3584E4", "a failed set changes nothing");
-    assert!(!s.undo().can_undo(shade_engine::History::Pick));
+    assert!(!s.undo().can_undo(anchan_engine::History::Pick));
 }
 
 #[test]
 fn setting_the_same_color_records_nothing() {
     let mut s = session();
     run(&mut s, "pick.set", json!({ "value": "#3584E4" }));
-    assert!(!s.undo().can_undo(shade_engine::History::Pick));
+    assert!(!s.undo().can_undo(anchan_engine::History::Pick));
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn adjust_drag_coalesces_into_one_undo_step() {
         // "Was" stays the color the drag started from.
         assert_eq!(s.pick().to_json()["was"]["hex"], "#3584E4");
     }
-    assert_eq!(s.undo().undo_len(shade_engine::History::Pick), 1);
+    assert_eq!(s.undo().undo_len(anchan_engine::History::Pick), 1);
     run(&mut s, "pick.undo", json!({}));
     assert_eq!(hex(&s), "#3584E4");
     assert_eq!(
@@ -137,7 +137,7 @@ fn adjust_drag_coalesces_into_one_undo_step() {
         "pick.adjust",
         json!({ "model": "hsv", "channel": "v", "value": 0.2, "coalesce": "drag-1" }),
     );
-    assert_eq!(s.undo().undo_len(shade_engine::History::Pick), 1);
+    assert_eq!(s.undo().undo_len(anchan_engine::History::Pick), 1);
     assert_eq!(s.pick().to_json()["was"]["hex"], "#3584E4");
 }
 
@@ -163,7 +163,7 @@ fn a_drag_after_clearing_the_pick_stack_sets_a_fresh_was() {
     drag_v(&mut s, 0.3, "drag-1");
     assert_eq!(was(&s), "#3584E4");
     let dragged = hex(&s);
-    s.undo_mut().clear(shade_engine::History::Pick);
+    s.undo_mut().clear(anchan_engine::History::Pick);
     drag_v(&mut s, 0.1, "drag-1");
     assert_eq!(
         was(&s),
@@ -172,7 +172,7 @@ fn a_drag_after_clearing_the_pick_stack_sets_a_fresh_was() {
     );
     drag_v(&mut s, 0.2, "drag-1");
     assert_eq!(was(&s), dragged, "and that drag keeps its own start");
-    assert_eq!(s.undo().undo_len(shade_engine::History::Pick), 1);
+    assert_eq!(s.undo().undo_len(anchan_engine::History::Pick), 1);
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn alpha_set_clamps_coalesces_and_shows_in_hex() {
         json!({ "value": -3.0, "coalesce": "a" }),
     );
     assert_eq!(v["a"], 0.0);
-    assert_eq!(s.undo().undo_len(shade_engine::History::Pick), 1);
+    assert_eq!(s.undo().undo_len(anchan_engine::History::Pick), 1);
     assert_eq!(
         fails(&mut s, "pick.alpha.set", json!({})),
         ErrorCode::BadParams
@@ -431,7 +431,7 @@ fn write_test_png(dir: &TempDir) -> String {
     }
     let png = RgbaImage::new(w, h, pixels).unwrap().to_png().unwrap();
     let path = dir.path().join("m1-11-sample.png");
-    shade_fs::write(&path, &png, &shade_fs::Version::Absent).unwrap();
+    anchan_fs::write(&path, &png, &anchan_fs::Version::Absent).unwrap();
     path.to_str().unwrap().to_owned()
 }
 
@@ -526,7 +526,7 @@ fn sample_image_errors() {
     assert_eq!(code, ErrorCode::NotFound);
 
     let junk = dir.path().join("junk.png");
-    shade_fs::write(&junk, b"not a png", &shade_fs::Version::Absent).unwrap();
+    anchan_fs::write(&junk, b"not a png", &anchan_fs::Version::Absent).unwrap();
     let code = fails(
         &mut s,
         "pick.sample_image",
@@ -538,7 +538,7 @@ fn sample_image_errors() {
 // ---------------------------------------------------------------------------------------------
 // pick.copy and pick.paste through the Fixture clipboard.
 
-use shade_platform::{ClipboardData, Fixture, Platform, Service};
+use anchan_platform::{ClipboardData, Fixture, Platform, Service};
 
 use crate::support::{fails, hex, run};
 
@@ -592,17 +592,17 @@ fn copy_uses_a_format_a_starred_slot_or_the_first_starred() {
         );
     }
     assert!(
-        !s.undo().can_undo(shade_engine::History::Pick),
+        !s.undo().can_undo(anchan_engine::History::Pick),
         "copy is no edit"
     );
 }
 
 #[test]
 fn ctrl_digits_copy_the_starred_formats() {
-    let keymap = shade_engine::Keymap::builtin().unwrap();
+    let keymap = anchan_engine::Keymap::builtin().unwrap();
     for n in 1..=3 {
         let b = keymap
-            .resolve(shade_engine::Context::Pick, &format!("Ctrl+{n}"))
+            .resolve(anchan_engine::Context::Pick, &format!("Ctrl+{n}"))
             .unwrap();
         assert_eq!(b.id, "pick.copy");
         assert_eq!(b.params, json!({ "starred": n }));

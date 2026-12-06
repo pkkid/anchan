@@ -552,7 +552,7 @@ mod tests {
     type FakePkg<'a> = (&'a str, &'a str, Option<&'a str>, &'a [(&'a str, &'a str)]);
 
     /// A tiny `cargo metadata` document. Each package is
-    /// (name, licence, links, [(dep name, kind)]); names starting `shade` are workspace crates.
+    /// (name, licence, links, [(dep name, kind)]); names starting `anchan` are workspace crates.
     fn meta(pkgs: &[FakePkg]) -> Value {
         let id = |n: &str| format!("{n} 1.0.0");
         let packages: Vec<Value> = pkgs
@@ -576,7 +576,7 @@ mod tests {
             .collect();
         let members: Vec<String> = pkgs
             .iter()
-            .filter(|p| p.0.starts_with("shade"))
+            .filter(|p| p.0.starts_with("anchan"))
             .map(|p| id(p.0))
             .collect();
         json!({"packages": packages, "workspace_members": members, "resolve": {"nodes": nodes}})
@@ -591,7 +591,7 @@ mod tests {
     #[test]
     fn clean_tree_passes() {
         let m = meta(&[
-            ("shade-core", MIT, None, &[("serde", "")]),
+            ("anchan-core", MIT, None, &[("serde", "")]),
             ("serde", MIT, None, &[]),
         ]);
         assert_eq!(problems(m), Vec::<String>::new());
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn sys_crate_is_rejected() {
         let m = meta(&[
-            ("shade-ui", MIT, None, &[("libfoo-sys", "")]),
+            ("anchan-ui", MIT, None, &[("libfoo-sys", "")]),
             ("libfoo-sys", MIT, None, &[]),
         ]);
         let p = problems(m);
@@ -614,7 +614,7 @@ mod tests {
     #[test]
     fn links_key_is_rejected() {
         let m = meta(&[
-            ("shade-ui", MIT, None, &[("zlib", "")]),
+            ("anchan-ui", MIT, None, &[("zlib", "")]),
             ("zlib", MIT, Some("z"), &[]),
         ]);
         let p = problems(m);
@@ -625,7 +625,7 @@ mod tests {
     #[test]
     fn cc_build_dependency_is_rejected() {
         let m = meta(&[
-            ("shade-render", MIT, None, &[("fastblur", "")]),
+            ("anchan-render", MIT, None, &[("fastblur", "")]),
             ("fastblur", MIT, None, &[("cc", "build")]),
             ("cc", MIT, None, &[]),
         ]);
@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn cc_as_a_normal_dependency_is_fine() {
         let m = meta(&[
-            ("shade-core", MIT, None, &[("cc", "")]),
+            ("anchan-core", MIT, None, &[("cc", "")]),
             ("cc", MIT, None, &[]),
         ]);
         assert_eq!(problems(m), Vec::<String>::new());
@@ -655,7 +655,7 @@ mod tests {
             "MIT AND LGPL-3.0-only",
         ] {
             let m = meta(&[
-                ("shade-core", MIT, None, &[("libthing", "")]),
+                ("anchan-core", MIT, None, &[("libthing", "")]),
                 ("libthing", lic, None, &[]),
             ]);
             let p = problems(m);
@@ -668,11 +668,11 @@ mod tests {
     fn unknown_or_missing_licence_is_rejected() {
         let m = json!({
             "packages": [
-                {"id": "shade-core 1.0.0", "name": "shade-core", "version": "1.0.0", "license": MIT},
+                {"id": "anchan-core 1.0.0", "name": "anchan-core", "version": "1.0.0", "license": MIT},
                 {"id": "a 1.0.0", "name": "a", "version": "1.0.0", "license": "WTFPL"},
                 {"id": "b 1.0.0", "name": "b", "version": "1.0.0", "license": null},
             ],
-            "workspace_members": ["shade-core 1.0.0"],
+            "workspace_members": ["anchan-core 1.0.0"],
             "resolve": {"nodes": []},
         });
         assert_eq!(problems(m).len(), 2);
@@ -680,14 +680,14 @@ mod tests {
 
     #[test]
     fn workspace_crates_licence_is_not_checked() {
-        let m = meta(&[("shade-core", "LicenseRef-ours", None, &[])]);
+        let m = meta(&[("anchan-core", "LicenseRef-ours", None, &[])]);
         assert_eq!(problems(m), Vec::<String>::new());
     }
 
     #[test]
     fn empty_allow_list_still_rejects_native_and_licences() {
         let m = meta(&[
-            ("shade-core", MIT, None, &[("x-sys", "")]),
+            ("anchan-core", MIT, None, &[("x-sys", "")]),
             ("x-sys", MIT, None, &[]),
         ]);
         let found = check(&Tree::from_metadata(&m).unwrap(), &Allow::default()).problems;
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn or_choice_lets_a_dual_licence_through() {
         let m = meta(&[
-            ("shade-core", MIT, None, &[("r-efi", "")]),
+            ("anchan-core", MIT, None, &[("r-efi", "")]),
             ("r-efi", "MIT OR Apache-2.0 OR LGPL-2.1-or-later", None, &[]),
         ]);
         assert_eq!(problems(m), Vec::<String>::new());
@@ -707,7 +707,7 @@ mod tests {
     fn mpl_needs_a_crate_entry() {
         let mut allow = real_allow();
         let m = meta(&[
-            ("shade-core", MIT, None, &[("mozthing", "")]),
+            ("anchan-core", MIT, None, &[("mozthing", "")]),
             ("mozthing", "MPL-2.0", None, &[]),
         ]);
         let tree = Tree::from_metadata(&m).unwrap();
@@ -740,27 +740,27 @@ mod tests {
 
     #[test]
     fn windows_sys_is_allowed_only_under_platform_and_ui_crates() {
-        for ok in ["shade-platform-windows", "shade-ui", "shade-ui-kit"] {
+        for ok in ["anchan-platform-windows", "anchan-ui", "anchan-ui-kit"] {
             assert_eq!(
                 problems(through_dep(ok, "windows-sys")),
                 Vec::<String>::new(),
                 "{ok}"
             );
         }
-        let p = problems(through_dep("shade-engine", "windows-sys"));
+        let p = problems(through_dep("anchan-engine", "windows-sys"));
         assert_eq!(p.len(), 1, "{p:?}");
-        assert!(p[0].contains("pulled in by shade-engine"), "{p:?}");
+        assert!(p[0].contains("pulled in by anchan-engine"), "{p:?}");
     }
 
     #[test]
     fn objc2_crates_without_links_are_still_scoped() {
-        let p = problems(through_dep("shade-engine", "objc2-foundation"));
+        let p = problems(through_dep("anchan-engine", "objc2-foundation"));
         assert_eq!(p.len(), 1, "{p:?}");
         assert!(
-            p[0].contains("objc2-foundation") && p[0].contains("shade-engine"),
+            p[0].contains("objc2-foundation") && p[0].contains("anchan-engine"),
             "{p:?}"
         );
-        for ok in ["shade-platform-macos", "shade-ui", "shade-ui-kit"] {
+        for ok in ["anchan-platform-macos", "anchan-ui", "anchan-ui-kit"] {
             let m = through_dep(ok, "objc2-foundation");
             assert_eq!(problems(m), Vec::<String>::new(), "{ok}");
         }
@@ -785,14 +785,17 @@ mod tests {
         ];
         for (krate, feature) in crates {
             let features: Vec<&str> = feature.into_iter().collect();
-            for ok in ["shade-ui", "shade-ui-kit"] {
+            for ok in ["anchan-ui", "anchan-ui-kit"] {
                 let m = with_features(through_dep(ok, krate), krate, &features);
                 assert_eq!(problems(m), Vec::<String>::new(), "{krate} under {ok}");
             }
-            let m = with_features(through_dep("shade-engine", krate), krate, &features);
+            let m = with_features(through_dep("anchan-engine", krate), krate, &features);
             let p = problems(m);
             assert_eq!(p.len(), 1, "{krate}: {p:?}");
-            assert!(p[0].contains("pulled in by shade-engine"), "{krate}: {p:?}");
+            assert!(
+                p[0].contains("pulled in by anchan-engine"),
+                "{krate}: {p:?}"
+            );
         }
     }
 
@@ -800,7 +803,7 @@ mod tests {
     fn unlisted_native_crate_under_ui_still_fails() {
         for (krate, links) in [("xkbcommon-sys", None), ("freetype", Some("freetype"))] {
             let m = meta(&[
-                ("shade-ui", MIT, None, &[("eframe", "")]),
+                ("anchan-ui", MIT, None, &[("eframe", "")]),
                 ("eframe", MIT, None, &[(krate, "")]),
                 (krate, MIT, links, &[]),
             ]);
@@ -815,14 +818,14 @@ mod tests {
 
     #[test]
     fn native_feature_pins_hold() {
-        let sys = through_dep("shade-ui", "wayland-sys");
+        let sys = through_dep("anchan-ui", "wayland-sys");
         let p = problems(sys.clone());
         assert_eq!(p.len(), 1, "{p:?}");
         assert!(p[0].contains("needs feature `dlopen`"), "{p:?}");
         let ok = with_features(sys, "wayland-sys", &["client", "dlopen"]);
         assert_eq!(problems(ok), Vec::<String>::new());
 
-        let backend = through_dep("shade-ui", "wayland-backend");
+        let backend = through_dep("anchan-ui", "wayland-backend");
         let m = with_features(
             backend.clone(),
             "wayland-backend",
@@ -914,7 +917,7 @@ mod tests {
         write_crate(
             &scratch,
             "",
-            "shade-fixture",
+            "anchan-fixture",
             "license = \"MIT\"\n[dependencies]\nfoo-sys = { path = \"vendor/foo-sys\" }\n\
              blur = { path = \"vendor/blur\" }\nlgpl = { path = \"vendor/lgpl\" }\n\
              [workspace]\nexclude = [\"vendor\"]\n",

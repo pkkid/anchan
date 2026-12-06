@@ -20,7 +20,7 @@ pub mod ticks;
 pub use readout::{Readout, Side, readout};
 pub use ticks::{Edge, Label, Tick, TickKind, TickLayout, layout};
 
-use shade_core::{PixelRect, ScaleFactor, ValueError};
+use anchan_core::{PixelRect, ScaleFactor, ValueError};
 
 /// Shortest ruler accepted, in logical pixels.
 pub const MIN_LENGTH: f64 = 20.0;

@@ -6,9 +6,9 @@
 //! and a new session reads the same ruler back. The `ruler.*` commands change these settings;
 //! like `settings.set`, they have no undo stack and return the values they replaced.
 
+use anchan_core::{ErrorCode, Result};
+use anchan_platform::RegionRect;
 use serde_json::{Map, Value, json};
-use shade_core::{ErrorCode, Result};
-use shade_platform::RegionRect;
 
 use crate::settings::Settings;
 
@@ -248,7 +248,7 @@ impl RulerBlur {
     }
 
     /// Whether the ruler showed in the window the last sync went to. A ruler in a window of
-    /// its own next to another Shade window gets no blur (`docs/product.md` §4).
+    /// its own next to another Anchan window gets no blur (`docs/product.md` §4).
     pub fn hosted(&self) -> bool {
         self.hosted
     }
@@ -459,14 +459,14 @@ mod tests {
         let req = b.next(true, shape(10, 10)).unwrap();
         b.answered(
             req.clone(),
-            &Err(shade_core::Error::new(ErrorCode::Io, "broken")),
+            &Err(anchan_core::Error::new(ErrorCode::Io, "broken")),
         );
         assert!(!b.unavailable());
         assert_eq!(b.next(true, shape(10, 10)), None);
         let req = b.next(true, shape(50, 10)).unwrap();
         b.answered(
             req,
-            &Err(shade_core::Error::new(ErrorCode::Unsupported, "no")),
+            &Err(anchan_core::Error::new(ErrorCode::Unsupported, "no")),
         );
         assert!(b.unavailable());
         assert_eq!(b.next(false, shape(10, 10)), None);

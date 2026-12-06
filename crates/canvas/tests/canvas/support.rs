@@ -3,15 +3,15 @@
 
 use std::sync::LazyLock;
 
-use serde_json::{Value, json};
-use shade_canvas::display::{DisplayItem, Outline, OutlineRole};
-use shade_canvas::tools;
-use shade_canvas::{
+use anchan_canvas::display::{DisplayItem, Outline, OutlineRole};
+use anchan_canvas::tools;
+use anchan_canvas::{
     Button, Command, Context, Controller, DisplayList, Input, Key, Modifiers, Pos, ToolId, View,
 };
-use shade_core::{AnnotationId, Color, PixelRect, Point, Rect, RgbaImage};
-use shade_doc::style::{HideStyle, NumberStyle, ShapeStyle, TextStyle};
-use shade_doc::{Annotation, CropTarget, Document, Op, Shape, Text};
+use anchan_core::{AnnotationId, Color, PixelRect, Point, Rect, RgbaImage};
+use anchan_doc::style::{HideStyle, NumberStyle, ShapeStyle, TextStyle};
+use anchan_doc::{Annotation, CropTarget, Document, Op, Shape, Text};
+use serde_json::{Value, json};
 
 pub(crate) fn pt(x: f64, y: f64) -> Point {
     Point::new(x, y).unwrap()

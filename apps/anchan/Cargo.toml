@@ -1,0 +1,27 @@
+[package]
+name = "anchan"
+description = "Anchan desktop app and CLI: Snap, Pick and Ruler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "anchan"
+path = "src/main.rs"
+
+[dependencies]
+anchan-control.workspace = true
+anchan-core.workspace = true
+anchan-engine.workspace = true
+anchan-fs.workspace = true
+anchan-mcp.workspace = true
+anchan-platform.workspace = true
+anchan-platform-linux.workspace = true
+anchan-ui.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
