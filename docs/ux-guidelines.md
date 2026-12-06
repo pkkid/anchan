@@ -17,7 +17,7 @@ This file holds the rules behind them.
    something an agent cannot.
 5. **Nothing is lost.** Every edit is undoable. Closing never discards work without asking
    (unless the user chose that). A pick is never lost, because it is on the clipboard and in
-   "Picked today".
+   "Recent colors".
 6. **Live, not modal.** Changes preview as you drag. Popovers beat dialogs. Dialogs are only for
    decisions (closing unsaved work, deleting a palette).
 
@@ -32,7 +32,7 @@ This file holds the rules behind them.
 |      |                                                        |  sections   |
 |      |                [floating OSD pill]                     |  340 px     |
 +------+--------------------------------------------------------+             |
-| Palette tray: [palette ▾] swatches ...  | Recent ...      [action] |       |  64
+| Palette tray (Pick): [palette ▾] swatches ... | Recent ... [action] |      |  64
 +-------------------------------------------------------------------+-------------+
 ```
 
@@ -58,12 +58,13 @@ This file holds the rules behind them.
     subtitle, trailing control).
   - Style follows the active tool, or the selection when there is one, and its title says which
     ("Arrow · 1 selected").
-- **Palette tray:**
-  - A 64 px strip under the stage, identical in Snap and Pick. It holds the active palette
-    dropdown, its swatches and the recent colors.
-  - In Snap, clicking a swatch recolors the selection or sets the tool color, and the
-    eyedropper at the right picks from the image.
-  - In Pick, clicking loads the color and "+" adds the current color.
+- **Palette tray** (Pick only):
+  - A 64 px strip under the stage. It holds the active palette dropdown, its swatches and the
+    recent colors. Clicking loads the color and "+" adds the current color.
+  - Snap has no tray, so its stage runs to the bottom of the window. Its colors live only in
+    the inspector: a dropdown above the first color row (Basic, Recent colors, then every
+    palette, remembered in `snap.colors`) chooses what every color row and the fill row
+    offer. A swatch recolors the selection or sets the tool color.
 - **Narrow windows** (under 900 px): the inspector becomes an overlay sidebar toggled by an
   "Inspector" button in the header, and the tray collapses to the active palette only.
 - **Switching tools:** Snap and Pick share the main window, so the switcher swaps the screen in
@@ -76,7 +77,7 @@ This file holds the rules behind them.
   draws the window's shape and edges, as libadwaita does:
   - The window is transparent and painted as a rounded rectangle (the `toplevel` radius, 12)
     with a thin `border` outline. Whatever paints into a corner rounds it too: the header bar
-    its top corners, the tray and the inspector the bottom ones.
+    its top corners, the tray (or Snap's stage) and the inspector the bottom ones.
   - Maximized or full screen, the corners are square and the outline goes. Tiled windows keep
     their rounded corners, since the windowing layer does not report tiling.
   - An invisible 6 px band inside every edge resizes the window, with the matching resize
@@ -109,22 +110,38 @@ mini window has no tool switcher; its header bar is the window's drag handle.
   - **Header:** expand, a two-tab segmented control with icons (Adjust, Palettes; their names
     are tooltips), the title, a menu and close.
   - **Adjust tab:**
-    - the swatch on top (150 px tall), with the color name, a round eyedropper button and a
+    - the swatch on top (100 px tall), with the color name (on the line of the "Was" chip),
+      round copy and eyedropper buttons (copy writes the color in the entry's format), and a
       "Was" chip;
-    - the value row (entry, a plain copy button, model dropdown);
+    - the value row (entry with a format dropdown at its right end, model dropdown);
     - the slider block;
-    - the active palette strip.
-  - **Palettes tab:** search and new; the active palette expanded as a grid; the other palettes
-    as cards with a color strip; Import and Export at the bottom.
+    - the palette strip: the active palette, or "Recent colors" when chosen in its dropdown
+      (shown only, never active). In a palette, drag a color to reorder it and Delete removes
+      the selected one; Recent colors is read only here.
+  - **Palettes tab:** search and new; "Recent colors" first (no add cell, no header menu; elsewhere the add cell is a
+    faint tile shaped like a swatch with a "+", as a thin dashed outline does not draw cleanly
+    that small),
+    then the library in its own order. Recent colors and the active palette start expanded as
+    grids, the others as cards with a color strip. A collapsed card is one target and its
+    hover covers the whole card; an expanded card's header hovers alone, rounded at the top.
+    Double-click a palette's name, or right-click its header, to rename it in place (Rename…,
+    Set as Active Palette, Delete Palette with Undo in the toast). Drag a header to reorder:
+    an accent line shows where it lands, never above Recent colors. A click on a color selects
+    it (its ring) and Delete removes it. Drag a color to move it: an accent bar shows the gap
+    it lands in (in front of the color under the pointer, or last on the add cell), and a
+    collapsed card outlines to take it at its end; the color rides along under the pointer.
+    Out of Recent colors it is copied, and Recent colors takes no drop. Import and Export at the bottom, with the same
+    padding under them as above the list.
   - Right-click anywhere, or the header's menu button, opens the context menu (Always on Top,
-    Show Opacity, Color Format, Full Window, Open Snap, Open Ruler, Preferences). Right-click on
+    Show Opacity, Show Magnifier, Full Window, Open Snap, Open Ruler,
+    Preferences). Right-click on
     a palette color opens the swatch menu (Use Color, Rename…, Move to Palette, Set as Active
     Palette, Remove).
   - Always on Top asks the compositor for the window level. GNOME on Wayland ignores that, so
     the menu leaves it out there.
-  - Color Format is a section of radio items, not a submenu (the window is too narrow for a
-    submenu beside the menu). It picks the format the value entry writes the color in; each
-    item shows the current color in that format.
+  - The value entry's chevron opens the format popover: radio items with no heading, each the
+    current color in that format; the choice is the format the entry writes the color in. The entry
+    keeps room for the chevron, so typing, selecting and copying in it work as in any entry.
 - **Ruler:** an undecorated window. Its only chrome is its right-click menu and the settings
   dialog.
 

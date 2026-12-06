@@ -1,5 +1,5 @@
 //! The palette store (docs/architecture.md §7): the palette library, the active palette and
-//! the automatic "Picked today" palette, kept in the `palettes` section of the config file.
+//! the automatic "Recent colors" palette, kept in the `palettes` section of the config file.
 //!
 //! ```json
 //! "palettes": {
@@ -7,7 +7,7 @@
 //!   "next_id": 3,
 //!   "items": [
 //!     { "id": 1, "name": "Brand", "colors": [{ "name": "Blue", "color": { "r": 0.2, ... } }] },
-//!     { "id": 2, "name": "Picked today", "auto": "picked_today", "colors": [...] }
+//!     { "id": 2, "name": "Recent colors", "auto": "recent", "colors": [...] }
 //!   ]
 //! }
 //! ```
@@ -20,7 +20,7 @@
 //! - The `palette.*` commands in `cmd/palette.rs` are the only writers. Each edit is a list of
 //!   [`Op`]s applied in one config write and recorded as one [`PaletteChange`] on the Palette
 //!   undo stack. Ops find palettes by id and colors by index and value, so undo still works
-//!   after "Picked today" gains a color.
+//!   after "Recent colors" gains a color.
 //! - A palette item Anchan cannot read is reported as a `problem` and skipped by reads; while
 //!   one is there, edits fail with `io` and the section is never overwritten.
 
@@ -42,23 +42,22 @@ use crate::spec::CmdError;
 pub const SECTION: &str = "palettes";
 
 /// The name of the automatic palette of recent picks. User palettes cannot take it.
-pub const PICKED_TODAY: &str = "Picked today";
+pub const RECENT: &str = "Recent colors";
 
-/// The most colors "Picked today" keeps; the oldest go first.
-pub const PICKED_TODAY_MAX: usize = 64;
+/// The most colors "Recent colors" keeps; the oldest go first.
+pub const RECENT_MAX: usize = 100;
 
-/// How long a pick stays in "Picked today": 24 hours.
-pub const PICKED_TODAY_SECS: u64 = 24 * 60 * 60;
-
-/// The color field that stamps a pick in "Picked today", in Unix seconds.
+/// The color field that stamps a pick in "Recent colors", in Unix seconds.
 pub const PICKED_AT: &str = "picked_at";
 
 /// What fills an automatic palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Auto {
-    /// "Picked today": the eyedropper's recent picks.
-    PickedToday,
+    /// "Recent colors": the eyedropper's recent picks.
+    /// Stored as `recent`; config files written before it was renamed say `picked_today`.
+    #[serde(alias = "picked_today")]
+    Recent,
 }
 
 /// One palette in the store: its id, whether it fills itself, and the palette data.
@@ -213,8 +212,20 @@ impl Store {
         Ok(())
     }
 
-    /// Keeps `next_id` above every id, and `active` pointing at a palette.
+    /// Keeps `next_id` above every id, `active` pointing at a palette that is not automatic,
+    /// and "Recent colors" first, under its own name.
     fn settle(&mut self) {
+        if let Some(at) = self.items.iter().position(|p| p.auto == Some(Auto::Recent)) {
+            let recent = self.items.remove(at);
+            self.items.insert(0, recent);
+            self.items[0].palette.name = RECENT.to_owned();
+        }
+        if self
+            .active
+            .is_some_and(|id| self.get(id).is_some_and(|p| p.auto.is_some()))
+        {
+            self.active = self.items.iter().find(|p| p.auto.is_none()).map(|p| p.id);
+        }
         if let Some(max) = self.items.iter().map(|p| p.id).max()
             && let Some(next) = max.next()
             && next > self.next_id
@@ -277,11 +288,9 @@ impl Store {
         }
     }
 
-    /// The automatic "Picked today" palette, once a pick has made it.
-    pub fn picked_today(&self) -> Option<&StoredPalette> {
-        self.items
-            .iter()
-            .find(|p| p.auto == Some(Auto::PickedToday))
+    /// The automatic "Recent colors" palette, once a pick has made it.
+    pub fn recent(&self) -> Option<&StoredPalette> {
+        self.items.iter().find(|p| p.auto == Some(Auto::Recent))
     }
 
     /// Hands out the next id.
@@ -310,9 +319,9 @@ impl Store {
     /// Checks `name` for a palette (other than `except`) and returns it trimmed.
     pub(crate) fn check_name(&self, name: &str, except: Option<PaletteId>) -> Result<String> {
         let name = clean_name(name, "palette")?;
-        if same_name(&name, PICKED_TODAY) {
+        if same_name(&name, RECENT) {
             return Err(Error::bad_params(format!(
-                "\"{PICKED_TODAY}\" is the automatic palette's name; choose another"
+                "\"{RECENT}\" is the automatic palette's name; choose another"
             )));
         }
         if let Some(other) = self.find(&name).filter(|p| Some(p.id) != except) {
@@ -327,7 +336,7 @@ impl Store {
     /// `base`, or `base 2`, `base 3`... the first free palette name.
     pub(crate) fn free_name(&self, base: &str) -> String {
         let base = base.trim();
-        let base = if base.is_empty() || same_name(base, PICKED_TODAY) {
+        let base = if base.is_empty() || same_name(base, RECENT) {
             if base.is_empty() { "Palette" } else { "Picked" }
         } else {
             base
@@ -586,16 +595,15 @@ impl Change for PaletteChange {
     }
 }
 
-/// Adds a pick to "Picked today". See [`record_picks`].
+/// Adds a pick to "Recent colors". See [`record_picks`].
 #[cfg(test)]
 pub(crate) fn record_pick(session: &mut Session, color: Color, now: SystemTime) -> Result<()> {
     record_picks(session, &[color], now)
 }
 
-/// Adds picks to "Picked today" in one config write, making the palette on the first pick.
-/// Picks older than [`PICKED_TODAY_SECS`] are dropped, a pick equal to the newest color is not
-/// added twice, and at most [`PICKED_TODAY_MAX`] stay. Not on the undo stack: a pick is never
-/// lost.
+/// Adds picks to "Recent colors" in one config write, making the palette on the first pick.
+/// The newest comes first: a color picked again moves to the front rather than showing twice,
+/// and at most [`RECENT_MAX`] stay. Not on the undo stack: a pick is never lost.
 ///
 /// The eyedropper (`pick.sample`, `pick.loupe.commit` and `pick.loupe.finish`) calls this with
 /// the colors it picked; nothing else adds to it.
@@ -603,36 +611,27 @@ pub(crate) fn record_picks(session: &mut Session, picks: &[Color], now: SystemTi
     let now = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     session.config_mut().edit_section(SECTION, |map| {
         let mut store = Store::parse_strict(map)?;
-        let id = match store.picked_today() {
+        let id = match store.recent() {
             Some(p) => p.id,
             None => {
                 let palette = StoredPalette {
                     id: store.take_id()?,
-                    auto: Some(Auto::PickedToday),
-                    palette: Palette::new(PICKED_TODAY, Vec::new()),
+                    auto: Some(Auto::Recent),
+                    palette: Palette::new(RECENT, Vec::new()),
                 };
                 let id = palette.id;
-                store.items.push(palette);
+                store.items.insert(0, palette);
                 id
             }
         };
         let colors = &mut store.get_mut(id)?.palette.colors;
-        let cutoff = now.saturating_sub(PICKED_TODAY_SECS);
-        colors.retain(|e| {
-            e.extra
-                .get(PICKED_AT)
-                .and_then(Value::as_u64)
-                .is_none_or(|t| t >= cutoff)
-        });
         for &color in picks {
-            if colors.last().map(|e| e.color) != Some(color) {
-                let mut entry = PaletteEntry::new(default_color_name(color), color);
-                entry.extra.insert(PICKED_AT.into(), json!(now));
-                colors.push(entry);
-            }
+            colors.retain(|e| e.color != color);
+            let mut entry = PaletteEntry::new(default_color_name(color), color);
+            entry.extra.insert(PICKED_AT.into(), json!(now));
+            colors.insert(0, entry);
         }
-        let extra = colors.len().saturating_sub(PICKED_TODAY_MAX);
-        colors.drain(..extra);
+        colors.truncate(RECENT_MAX);
         store.settle();
         store.write_into(map)
     })
@@ -777,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn names_are_unique_ignoring_case_and_picked_today_is_reserved() {
+    fn names_are_unique_ignoring_case_and_recent_is_reserved() {
         let mut store = Store::default();
         let p = store.new_palette(Palette::new("Brand", vec![])).unwrap();
         store
@@ -790,7 +789,7 @@ mod tests {
                 .unwrap(),
             "brand"
         );
-        assert!(store.check_name("picked TODAY", None).is_err());
+        assert!(store.check_name("recent COLORS", None).is_err());
         assert!(store.check_name("  ", None).is_err());
         assert!(store.check_name("a\nb", None).is_err());
         assert!(
@@ -800,7 +799,7 @@ mod tests {
         );
         assert_eq!(store.free_name("Brand"), "Brand 2");
         assert_eq!(store.free_name(""), "Palette");
-        assert_eq!(store.free_name("Picked today"), "Picked");
+        assert_eq!(store.free_name("Recent colors"), "Picked");
         assert_eq!(store.find("BRAND").unwrap().palette.name, "Brand");
     }
 
@@ -916,23 +915,33 @@ mod tests {
     }
 
     #[test]
-    fn picks_fill_picked_today_and_age_out() {
+    fn picks_fill_recent_colors_newest_first() {
         let mut s = Session::new().unwrap();
         let t0 = UNIX_EPOCH + Duration::from_secs(1_000_000);
         record_pick(&mut s, c(255, 0, 0), t0).unwrap();
         record_pick(&mut s, c(255, 0, 0), t0).unwrap();
         record_pick(&mut s, c(0, 255, 0), t0 + Duration::from_secs(60)).unwrap();
         let (store, _) = Store::read(s.config());
-        let today = store.picked_today().unwrap();
-        assert_eq!(today.palette.name, PICKED_TODAY);
+        let recent = store.recent().unwrap();
+        assert_eq!(recent.palette.name, RECENT);
+        let rgba = |store: &Store| -> Vec<[u8; 4]> {
+            store
+                .recent()
+                .unwrap()
+                .palette
+                .colors
+                .iter()
+                .map(|e| e.color.to_rgba8())
+                .collect()
+        };
         assert_eq!(
-            today.palette.colors.len(),
-            2,
-            "a repeat of the newest is skipped"
+            rgba(&store),
+            [[0, 255, 0, 255], [255, 0, 0, 255]],
+            "newest first, once"
         );
-        assert_eq!(today.palette.colors[0].extra[PICKED_AT], 1_000_000);
+        assert_eq!(recent.palette.colors[1].extra[PICKED_AT], 1_000_000);
         assert_eq!(
-            today.palette.colors[1].name,
+            recent.palette.colors[0].name,
             default_color_name(c(0, 255, 0))
         );
         assert_eq!(
@@ -945,75 +954,107 @@ mod tests {
             "picks are not undo steps"
         );
 
-        let later = t0 + Duration::from_secs(PICKED_TODAY_SECS + 30);
-        record_pick(&mut s, c(0, 0, 255), later).unwrap();
+        // Picked again, a color moves to the front; nothing ages out.
+        let much_later = t0 + Duration::from_secs(30 * 24 * 60 * 60);
+        record_pick(&mut s, c(255, 0, 0), much_later).unwrap();
         let (store, _) = Store::read(s.config());
-        let hexes: Vec<[u8; 4]> = store
-            .picked_today()
-            .unwrap()
-            .palette
-            .colors
-            .iter()
-            .map(|e| e.color.to_rgba8())
-            .collect();
-        assert_eq!(
-            hexes,
-            [[0, 255, 0, 255], [0, 0, 255, 255]],
-            "the day-old pick is gone"
-        );
+        assert_eq!(rgba(&store), [[255, 0, 0, 255], [0, 255, 0, 255]]);
 
-        for n in 0..(PICKED_TODAY_MAX as u8 + 5) {
-            record_pick(&mut s, c(n, n, 1), later).unwrap();
+        for n in 0..(RECENT_MAX as u8 + 5) {
+            record_pick(&mut s, c(n, n, 1), much_later).unwrap();
         }
         let (store, _) = Store::read(s.config());
-        let colors = &store.picked_today().unwrap().palette.colors;
-        assert_eq!(colors.len(), PICKED_TODAY_MAX);
+        let colors = &store.recent().unwrap().palette.colors;
+        assert_eq!(colors.len(), RECENT_MAX);
         assert_eq!(
-            colors.last().unwrap().color,
-            c(PICKED_TODAY_MAX as u8 + 4, PICKED_TODAY_MAX as u8 + 4, 1)
+            colors[0].color,
+            c(RECENT_MAX as u8 + 4, RECENT_MAX as u8 + 4, 1)
         );
-        assert_eq!(store.items().len(), 1, "one Picked today palette");
+        assert_eq!(store.items().len(), 1, "one Recent colors palette");
     }
 
     #[test]
-    fn undo_on_picked_today_survives_later_picks() {
+    fn recent_colors_stays_first_and_only_loses_colors() {
         let mut s = Session::new().unwrap();
+        s.execute("palette.create", json!({"name": "Brand"}))
+            .unwrap();
         let t0 = UNIX_EPOCH + Duration::from_secs(5_000_000);
         record_pick(&mut s, c(10, 0, 0), t0).unwrap();
-        record_pick(&mut s, c(20, 0, 0), t0 + Duration::from_secs(100)).unwrap();
+        record_pick(&mut s, c(20, 0, 0), t0).unwrap();
+        let (store, _) = Store::read(s.config());
+        assert_eq!(
+            store.items()[0].palette.name,
+            RECENT,
+            "first, though made last"
+        );
+        for (id, params) in [
+            ("palette.rename", json!({"name": RECENT, "to": "X"})),
+            ("palette.delete", json!({"name": RECENT, "confirm": true})),
+            ("palette.activate", json!({"name": RECENT})),
+            (
+                "palette.color.add",
+                json!({"palette": RECENT, "color": "#123456"}),
+            ),
+            (
+                "palette.color.rename",
+                json!({"palette": RECENT, "index": 0, "name": "Mine"}),
+            ),
+            (
+                "palette.color.set",
+                json!({"palette": RECENT, "index": 0, "color": "#123456"}),
+            ),
+            (
+                "palette.color.move",
+                json!({"palette": RECENT, "index": 0, "to_index": 1}),
+            ),
+            ("palette.move", json!({"name": RECENT, "to_index": 1})),
+            ("palette.move", json!({"name": "Brand", "to_index": 0})),
+        ] {
+            assert!(s.execute(id, params.clone()).is_err(), "{id} {params}");
+        }
+        // Removing works and undoes, even after a later pick shifted the colors.
         s.execute(
-            "palette.color.rename",
-            json!({"palette": "picked today", "index": 1, "name": "Mine"}),
+            "palette.color.remove",
+            json!({"palette": RECENT, "index": 1}),
         )
         .unwrap();
-        assert!(
-            s.execute("palette.rename", json!({"name": PICKED_TODAY, "to": "X"}))
-                .is_err(),
-            "Picked today keeps its name"
-        );
-        assert!(
-            s.execute(
-                "palette.delete",
-                json!({"name": PICKED_TODAY, "confirm": true})
-            )
-            .is_err(),
-            "Picked today cannot be deleted"
-        );
-        // A day later the first pick ages out, shifting the renamed color to index 0.
-        let later = t0 + Duration::from_secs(PICKED_TODAY_SECS + 50);
-        record_pick(&mut s, c(30, 0, 0), later).unwrap();
+        record_pick(&mut s, c(30, 0, 0), t0).unwrap();
         s.execute("palette.undo", json!({})).unwrap();
         let (store, _) = Store::read(s.config());
-        let names: Vec<&str> = store
-            .picked_today()
-            .unwrap()
-            .palette
-            .colors
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect();
-        assert_eq!(names.len(), 2, "the newest pick is kept: {names:?}");
-        assert_ne!(names[0], "Mine", "the rename was undone");
+        assert_eq!(store.recent().unwrap().palette.colors.len(), 3);
+        // And a color moves out of it into a palette of its own.
+        s.execute(
+            "palette.color.move",
+            json!({"palette": RECENT, "index": 0, "to_palette": "Brand"}),
+        )
+        .unwrap();
+        let (store, _) = Store::read(s.config());
+        assert_eq!(store.recent().unwrap().palette.colors.len(), 2);
+    }
+
+    #[test]
+    fn an_old_picked_today_palette_reads_as_recent_colors() {
+        let mut map = Map::new();
+        map.insert(
+            "items".into(),
+            json!([
+                {"id": 1, "name": "Brand", "colors": []},
+                {"id": 2, "name": "Picked today", "auto": "picked_today", "colors": []}
+            ]),
+        );
+        map.insert("active".into(), json!(2));
+        let (store, problems) = Store::parse(&map);
+        assert!(problems.is_empty(), "{problems:?}");
+        let first = &store.items()[0];
+        assert_eq!(
+            (first.palette.name.as_str(), first.auto),
+            (RECENT, Some(Auto::Recent))
+        );
+        assert_eq!(
+            store.active().map(PaletteId::get),
+            Some(1),
+            "never the active one"
+        );
     }
 
     #[test]
@@ -1021,7 +1062,7 @@ mod tests {
         let mut store = Store::default();
         let mut palette = Palette::new("J", vec![]);
         palette.extra.insert("id".into(), json!(99));
-        palette.extra.insert("auto".into(), json!("picked_today"));
+        palette.extra.insert("auto".into(), json!("recent"));
         palette.extra.insert("keep".into(), json!(1));
         let p = store.new_palette(palette).unwrap();
         store

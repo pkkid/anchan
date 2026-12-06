@@ -100,7 +100,7 @@ fn a_failing_command_shows_a_toast() {
     // The fixture session has no screen, so the loupe fails with `unsupported`. It can block,
     // so it is queued and runs a frame later.
     ui.click("Pick color").unwrap();
-    assert!(sent(&app, "pick.loupe.open", None));
+    assert!(sent(&app, "pick.eyedropper", None));
     assert_eq!(
         app.borrow().dispatcher().busy(),
         None,
@@ -303,4 +303,19 @@ fn a_command_that_takes_a_screenshot_shows_no_busy_indicator() {
             assert!(!ui.has(label), "{id}");
         }
     }
+}
+
+#[test]
+fn the_pick_main_menu_has_show_magnifier() {
+    let app = app(Scheme::Dark, Tool::Pick);
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    ui.click("Main menu").unwrap();
+    assert!(ui.has(anchan_ui::pick::SHOW_MAGNIFIER));
+    assert!(ui.has("Quit"));
+    ui.click(anchan_ui::pick::SHOW_MAGNIFIER).unwrap();
+    assert!(sent(
+        &app,
+        "settings.set",
+        Some(json!({ "key": "pick.magnifier", "value": false }))
+    ));
 }

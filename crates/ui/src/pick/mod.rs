@@ -1,5 +1,5 @@
-//! The Pick screen in the shared shell: "Pick color" (`pick.loupe.open`), Undo and Redo in
-//! the header, a rail switching the stage between the editor and the palettes library, and the
+//! The Pick screen in the shared shell: "Pick color" (`pick.eyedropper`), Undo and Redo in
+//! the header, Show Magnifier in the main menu ([`magnifier_item`]), a rail switching the stage between the editor and the palettes library, and the
 //! Adjust and Formats inspector tabs (Mix stays hidden until product.md §7 question 3).
 //!
 //! Each slot has its own module, drawn with `show(ui, cx)`: [`stage`] (the editor stage),
@@ -11,13 +11,35 @@ pub mod library;
 pub mod stage;
 
 use anchan_engine::{Context, Tool};
-use anchan_ui_kit::widgets::{Button, Icon};
+use anchan_ui_kit::widgets::{Button, Icon, Menu};
 use egui::Ui;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::dispatch::Cx;
 use crate::palette_tray;
 use crate::screen::{RailItem, Screen};
+
+/// The menu item that turns the eyedropper's magnifier on or off.
+pub const SHOW_MAGNIFIER: &str = "Show Magnifier";
+/// The setting it changes: on, the eyedropper shows Anchan's magnifier over a frozen
+/// screenshot; off, it uses the desktop's own picker (`pick.eyedropper`).
+pub const MAGNIFIER_KEY: &str = "pick.magnifier";
+
+/// Whether the eyedropper shows the magnifier ([`MAGNIFIER_KEY`], on when unreadable).
+pub fn magnifier_on(cx: &mut Cx) -> bool {
+    cx.query("settings.get", json!({ "key": MAGNIFIER_KEY }))
+        .ok()
+        .and_then(|v| v.get("value").and_then(Value::as_bool))
+        .unwrap_or(true)
+}
+
+/// The Show Magnifier check item: `settings.set` on [`MAGNIFIER_KEY`].
+pub fn magnifier_item(m: &mut Menu<'_, '_>, cx: &mut Cx) {
+    let mut on = magnifier_on(cx);
+    if m.check(SHOW_MAGNIFIER, &mut on, None).clicked() {
+        let _ = cx.run("settings.set", json!({ "key": MAGNIFIER_KEY, "value": on }));
+    }
+}
 
 /// What the Pick stage shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -68,7 +90,7 @@ impl Screen for PickScreen {
     fn header_start(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.tokens;
         if ui.add(Button::new(&t, "Pick color").accent()).clicked() {
-            let _ = cx.run("pick.loupe.open", json!({}));
+            let _ = cx.run("pick.eyedropper", json!({}));
         }
         let undo = cx.enabled("pick.undo");
         let redo = cx.enabled("pick.redo");
@@ -124,6 +146,11 @@ impl Screen for PickScreen {
 
     fn tabs(&self) -> &'static [&'static str] {
         TABS
+    }
+
+    fn menu(&mut self, m: &mut Menu<'_, '_>, cx: &mut Cx) -> bool {
+        magnifier_item(m, cx);
+        true
     }
 
     fn inspector(&mut self, ui: &mut Ui, cx: &mut Cx, tab: usize) {

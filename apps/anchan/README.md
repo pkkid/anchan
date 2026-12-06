@@ -40,7 +40,7 @@ anchan serve [--screen <png>]          # headless primary for tests
 
 ## Launch (`src/launch.rs`)
 
-A shortcut line is one command, a `Launch`: `anchan pick` is `pick.loupe.open`, `--window` is
+A shortcut line is one command, a `Launch`: `anchan pick` is `pick.eyedropper` (the loupe, or GNOME's picker when `pick.magnifier` is off), `--window` is
 `app.open { tool: pick, mode: full }` and `--mini` is `app.open { tool: pick, mode: mini }`.
 
 - **Single instance** first (`launch::settle`). The transport is `Single`: D-Bus name
@@ -89,7 +89,7 @@ the golden file with `ANCHAN_BLESS=1 cargo test -p anchan --test anchan acceptan
 the diff; without `ANCHAN_BLESS` the test only compares. `tests/anchan/packaging.rs` checks `packaging/linux/`
 against `anchan_core::app`. `tests/anchan/pick.rs` is the M2 exit check across real processes:
 `anchan serve --screen`, a forwarded `anchan pick`, a commit through the control channel, then
-the Fixture clipboard (`pick.paste`) and "Picked today" in `anchan.json`. `tests/anchan/snap.rs` is the M3 exit check: a default Look made through `anchan run`,
+the Fixture clipboard (`pick.paste`) and "Recent colors" in `anchan.json`. `tests/anchan/snap.rs` is the M3 exit check: a default Look made through `anchan run`,
 `anchan serve --screen`, a forwarded `anchan snap --area`, annotations and `snap.copy` through
 the control channel, the clipboard pasted back and compared with `snap.save`, and `anchan run`
 exporting the same document as an `.anchan` file byte for byte equal to that save. The saved

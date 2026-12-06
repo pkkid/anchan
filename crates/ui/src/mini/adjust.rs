@@ -1,17 +1,21 @@
 //! The mini picker's Adjust tab.
 //!
-//! - The swatch (150 px): the color with its nearest name, a round eyedropper button
-//!   (`pick.loupe.open`) and the "Was" chip (`pick.revert`, disabled while the color already is
-//!   "Was").
-//! - The value row: the entry writes the color in the Color Format (`pick.format`); Enter sends
-//!   the typed text to `pick.set`, Esc or leaving the field drops it. The copy button (plain,
-//!   not accent: the window has no main action) opens the "Copy as" menu
-//!   ([`formats::copy_button`]). The model dropdown picks the sliders' model.
+//! - The swatch (100 px): the color with its name (on the line of "Was"), a round copy button
+//!   (`pick.copy` in the value entry's format) and a round eyedropper button
+//!   (`pick.eyedropper`: the magnifier or the desktop's picker, per `pick.magnifier`), and the
+//!   "Was" chip (`pick.revert`, disabled while the color already is "Was").
+//! - The value row: the entry writes the color in the chosen format; its chevron opens the
+//!   format dropdown (every format with the current color in it, `pick.format.list`). Enter
+//!   sends the typed text to `pick.set`, Esc or leaving the field drops it. The model dropdown
+//!   picks the sliders' model.
 //! - The sliders: each sends `pick.adjust` (alpha: `pick.alpha.set`, hidden without Show
 //!   Opacity), one coalesce key per drag. Shift while dragging changes only the brightness.
-//! - The active palette strip: the dropdown sets the active palette (`palette.activate`), a
-//!   click on a color runs `pick.set`, right-click opens the swatch menu, and "+" adds the
-//!   current color (`palette.color.add`).
+//! - The palette strip: the dropdown lists "Recent colors" and the palettes. Choosing a palette
+//!   makes it active (`palette.activate`); choosing Recent colors only shows it here
+//!   ([`MiniState::strip_recent`]), as it is never the active palette. A click on a color runs
+//!   `pick.set` and selects it, right-click opens the swatch menu, and "+" adds the current
+//!   color (`palette.color.add`). In a palette (not Recent colors), dragging a color reorders it
+//!   (`palette.color.move`) and Delete removes the selected one, as on the Palettes tab.
 
 use anchan_ui_kit::fonts;
 use anchan_ui_kit::widgets::checker::color32;
@@ -24,7 +28,7 @@ use egui::{
 };
 use serde_json::{Value, json};
 
-use super::{MiniState, SwatchTarget, menu, paint_palette};
+use super::{MiniState, SwatchTarget, menu, palettes};
 use crate::dispatch::Cx;
 use crate::palette_tray::{self, PaletteColor};
 use crate::pick::adjust::{ENTRY_NAME, MODEL_NAME, MODELS, WAS_NAME, send};
@@ -32,9 +36,11 @@ use crate::pick::formats;
 use crate::pick::stage::{color_of, ink_on, text_of};
 
 /// Height of the swatch.
-pub const SWATCH_HEIGHT: f32 = 150.0;
+pub const SWATCH_HEIGHT: f32 = 100.0;
 /// The accessible name of the eyedropper button.
 pub const EYEDROPPER_NAME: &str = "Pick color";
+/// The accessible name of the value entry's format dropdown.
+pub const FORMAT_NAME: &str = "Color format";
 /// The accessible name of the active palette dropdown.
 pub const PALETTE_NAME: &str = "Active palette";
 /// The accessible name of the strip's add button.
@@ -47,6 +53,12 @@ const SWATCH_RADIUS: u8 = 16;
 const DROPPER: f32 = 36.0;
 /// Size of the eyedropper button's icon.
 const DROPPER_ICON: f32 = 20.0;
+/// Size of the copy button's icon.
+const COPY_ICON: f32 = 18.0;
+/// Size of the "Was" chip.
+const WAS_SIZE: Vec2 = Vec2::new(62.0, 24.0);
+/// The accessible name of the swatch's copy button.
+pub const COPY_NAME: &str = "Copy color";
 
 /// Draws the Adjust tab.
 pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
@@ -56,12 +68,12 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
     let gap = cx.tokens.spacing.panel;
     // The window is a fixed 556 pt: spacing is explicit so everything fits.
     ui.spacing_mut().item_spacing.y = 0.0;
-    swatch(ui, cx, &pick);
+    swatch(ui, cx, state, &pick);
     ui.add_space(gap);
     let model = value_row(ui, cx, &pick, state);
     ui.add_space(gap);
     sliders(ui, cx, model, state);
-    ui.add_space(gap / 2.0);
+    ui.add_space(gap);
     let t = cx.tokens;
     let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(
@@ -69,12 +81,12 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState) {
         line.center().y,
         Stroke::new(1.0, t.colors.border),
     );
-    ui.add_space(gap / 2.0);
+    ui.add_space(gap);
     palette_strip(ui, cx, state, &pick);
 }
 
-/// The swatch: the color, its name, the eyedropper and "Was".
-fn swatch(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
+/// The swatch: the color, its name, the copy and eyedropper buttons and "Was".
+fn swatch(ui: &mut Ui, cx: &mut Cx, state: &MiniState, pick: &Value) {
     let t = cx.tokens;
     let Some(color) = color_of(pick) else {
         return;
@@ -106,19 +118,13 @@ fn swatch(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
     let name = text_of(pick, "name")
         .or_else(|| text_of(pick, "hex"))
         .unwrap_or_default();
+    // On the line of the "Was" chip in the other bottom corner.
     painter.text(
-        Pos2::new(rect.min.x + pad, rect.max.y - pad - 14.0),
-        Align2::LEFT_BOTTOM,
+        Pos2::new(rect.min.x + pad, rect.max.y - pad / 2.0 - WAS_SIZE.y / 2.0),
+        Align2::LEFT_CENTER,
         name,
         FontId::new(t.type_scale.title, fonts::bold()),
         ink,
-    );
-    painter.text(
-        Pos2::new(rect.min.x + pad, rect.max.y - pad),
-        Align2::LEFT_BOTTOM,
-        "nearest name",
-        FontId::proportional(t.type_scale.caption),
-        ink.gamma_multiply(0.8),
     );
 
     let center = Pos2::new(
@@ -146,7 +152,29 @@ fn swatch(ui: &mut Ui, cx: &mut Cx, pick: &Value) {
     focus_ring(ui, cx, &response, dropper, DROPPER as u8);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, EYEDROPPER_NAME));
     if response.on_hover_text(EYEDROPPER_NAME).clicked() {
-        let _ = cx.run("pick.loupe.open", json!({}));
+        let _ = cx.run("pick.eyedropper", json!({}));
+    }
+
+    // Copy, beside the eyedropper: the value in the entry's format (`pick.copy`).
+    let copy_center = center - Vec2::new(DROPPER + 2.0 * t.spacing.grid, 0.0);
+    let copy = Rect::from_center_size(copy_center, Vec2::splat(DROPPER));
+    let response = ui.interact(copy, ui.scope_id().with("anchan-mini-copy"), Sense::click());
+    let fill = if response.hovered() { 70 } else { 45 };
+    ui.painter()
+        .circle_filled(copy_center, DROPPER / 2.0, Color32::from_black_alpha(fill));
+    if let Some(symbol) = Icon::Copy.symbol() {
+        ui.painter().text(
+            copy_center,
+            Align2::CENTER_CENTER,
+            symbol,
+            FontId::new(COPY_ICON, egui::FontFamily::Name(fonts::ICONS.into())),
+            ink,
+        );
+    }
+    focus_ring(ui, cx, &response, copy, DROPPER as u8);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, COPY_NAME));
+    if response.on_hover_text(COPY_NAME).clicked() {
+        formats::copy(cx, &state.format);
     }
 
     was(ui, cx, pick, rect, pad, ink);
@@ -159,7 +187,7 @@ fn was(ui: &mut Ui, cx: &mut Cx, pick: &Value, swatch: Rect, pad: f32, ink: Colo
         return;
     };
     let on = cx.enabled("pick.revert");
-    let size = Vec2::new(62.0, 24.0);
+    let size = WAS_SIZE;
     let rect = Rect::from_min_size(swatch.max - Vec2::new(pad / 2.0, pad / 2.0) - size, size);
     let response = ui.interact(
         rect,
@@ -252,18 +280,20 @@ fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut MiniState) -> u
             {
                 state.model = Some(model);
             }
-            formats::copy_button(ui, cx, false);
             let width = ui.available_width();
             let mut text = state.draft.clone().unwrap_or_else(|| shown.clone());
+            let button = t.spacing.control;
             let response = ui
                 .push_id("anchan-mini-value", |ui| {
                     ui.add(
                         Entry::new(&t, &mut text, ENTRY_NAME)
                             .monospace()
-                            .width(width),
+                            .width(width)
+                            .trailing(button - 2.0 * t.spacing.grid),
                     )
                 })
                 .inner;
+            format_dropdown(ui, cx, state, response.rect, button);
             if response.lost_focus() {
                 // Enter applies the draft; Esc or leaving the field drops it.
                 let enter = ui.input(|i| i.key_pressed(Key::Enter));
@@ -284,6 +314,35 @@ fn value_row(ui: &mut Ui, cx: &mut Cx, pick: &Value, state: &mut MiniState) -> u
         },
     );
     model
+}
+
+/// The chevron at the right end of the value entry: a popover of every color format with the
+/// current color written in it (`pick.format.list`); choosing one sets the format the entry
+/// writes the color in.
+fn format_dropdown(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, entry: Rect, size: f32) {
+    let t = cx.tokens;
+    let rect = Rect::from_min_max(Pos2::new(entry.max.x - size, entry.min.y), entry.max);
+    let mut slot = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let chevron = slot.add(Button::icon(&t, Icon::ChevronDown, FORMAT_NAME).flat());
+    let all = formats::formats(cx);
+    let chosen = kit_menu::popover(&t, &chevron, |m| {
+        let mut chosen = None;
+        for f in &all {
+            if m.radio(&f.text, f.id == state.format, None).clicked() {
+                chosen = Some(f.id.clone());
+            }
+        }
+        chosen
+    })
+    .flatten();
+    if let Some(id) = chosen {
+        state.format = id;
+        state.draft = None;
+    }
 }
 
 /// The model's sliders, plus alpha with Show Opacity.
@@ -324,16 +383,28 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, index: usize, state: &mut MiniState) {
 fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) {
     let t = cx.tokens;
     let palettes = palette_tray::list(cx, None);
-    let names: Vec<&str> = palettes.iter().map(|p| p.name.as_str()).collect();
-    let Some(active) = palettes.iter().find(|p| p.active).map(|p| p.name.clone()) else {
-        ui.label(
-            egui::RichText::new("No active palette. Make one on the Palettes tab.")
-                .size(t.type_scale.caption)
-                .color(t.colors.fg_dim),
-        );
-        return;
+    let recent = palettes.iter().find(|p| p.auto).map(|p| p.name.clone());
+    let active = palettes.iter().find(|p| p.active).map(|p| p.name.clone());
+    if recent.is_none() {
+        state.strip_recent = false;
+    }
+    // Recent colors only shows here; the others become active when chosen.
+    let shown = match (&recent, &active) {
+        (Some(r), _) if state.strip_recent => r.clone(),
+        (_, Some(a)) => a.clone(),
+        (Some(r), None) => r.clone(),
+        (None, None) => {
+            ui.label(
+                egui::RichText::new("No active palette. Make one on the Palettes tab.")
+                    .size(t.type_scale.caption)
+                    .color(t.colors.fg_dim),
+            );
+            return;
+        }
     };
-    let colors = palette_tray::get(cx, &active)
+    let showing_recent = recent.as_deref() == Some(shown.as_str());
+    let names: Vec<&str> = palettes.iter().map(|p| p.name.as_str()).collect();
+    let colors = palette_tray::get(cx, &shown)
         .map(|p| p.colors)
         .unwrap_or_default();
 
@@ -341,15 +412,17 @@ fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) 
         Vec2::new(ui.available_width(), t.spacing.control),
         Layout::left_to_right(Align::Center),
         |ui| {
-            let (icon, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-            paint_palette(ui, icon.center(), t.colors.fg);
-            let mut chosen = names.iter().position(|n| *n == active).unwrap_or(0);
+            let mut chosen = names.iter().position(|n| *n == shown).unwrap_or(0);
             if ui
                 .add(Dropdown::new(&t, PALETTE_NAME, &mut chosen, &names))
                 .changed()
                 && let Some(name) = names.get(chosen)
             {
-                let _ = cx.run("palette.activate", json!({ "name": name }));
+                state.strip_recent = recent.as_deref() == Some(*name);
+                state.selected = None;
+                if !state.strip_recent {
+                    let _ = cx.run("palette.activate", json!({ "name": name }));
+                }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
@@ -362,38 +435,77 @@ fn palette_strip(ui: &mut Ui, cx: &mut Cx, state: &mut MiniState, pick: &Value) 
     );
     ui.add_space(t.spacing.grid);
 
+    // Delete removes the strip's selected color, and dragging one reorders it, as on the
+    // Palettes tab; not in Recent colors, which only changes there.
+    let mine = state
+        .selected
+        .as_ref()
+        .is_some_and(|s| s.palette.eq_ignore_ascii_case(&shown) && !s.recent);
+    if mine && !showing_recent {
+        palettes::delete_selected(ui, cx, state);
+    }
+
     let current = text_of(pick, "hex").unwrap_or_default().to_string();
     let cell = STRIP_SWATCH + 2.0 * RING_OUTSET;
     let room = ((ui.available_width() - cell) / cell).floor().max(0.0) as usize;
+    let mut zones = Vec::new();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         for (index, PaletteColor { color, hex, name }) in colors.iter().take(room).enumerate() {
             let color = *color;
+            let target = SwatchTarget {
+                recent: showing_recent,
+                palette: shown.clone(),
+                index,
+                hex: hex.clone(),
+            };
+            let selected = match &state.selected {
+                Some(sel) if sel.palette.eq_ignore_ascii_case(&shown) => *sel == target,
+                _ => *hex == current,
+            };
             let out = ui
                 .push_id(("anchan-mini-strip", index), |ui| {
                     Swatch::new(&t, color)
                         .name(Some(name))
                         .size(STRIP_SWATCH)
-                        .selected(*hex == current)
+                        .selected(selected)
+                        .no_drop()
                         .show(ui)
                 })
                 .inner;
             if out.response.clicked() {
                 let _ = cx.run("pick.set", json!({ "value": hex }));
+                state.selected = Some(target.clone());
             }
-            let target = SwatchTarget {
-                palette: active.clone(),
+            if out.response.drag_started() && !showing_recent {
+                state.color_drag = Some(target.clone());
+            }
+            zones.push(palettes::Zone {
+                rect: out.response.rect,
+                palette: shown.clone(),
                 index,
-                hex: hex.clone(),
-            };
+                recent: showing_recent,
+                card: false,
+            });
             let _ = kit_menu::context(&t, &out.response, |m| menu::swatch(m, cx, state, &target));
         }
-        let add = ui.add(Button::icon(&t, Icon::Plus, ADD_NAME));
-        if add.clicked() {
-            let _ = cx.run(
-                "palette.color.add",
-                json!({ "palette": active, "color": current }),
-            );
+        if !showing_recent {
+            let add = ui.add(Button::icon(&t, Icon::Plus, ADD_NAME));
+            // Dropped on +: the end of the palette.
+            zones.push(palettes::Zone {
+                rect: add.rect,
+                palette: shown.clone(),
+                index: colors.len(),
+                recent: false,
+                card: false,
+            });
+            if add.clicked() {
+                let _ = cx.run(
+                    "palette.color.add",
+                    json!({ "palette": shown, "color": current }),
+                );
+            }
         }
     });
+    palettes::drop_color(ui, cx, state, &zones);
 }

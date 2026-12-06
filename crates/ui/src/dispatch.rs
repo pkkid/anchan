@@ -25,7 +25,12 @@ use serde_json::{Value, json};
 
 /// Commands that take a screenshot: no busy indicator is drawn while they are queued, or the
 /// screenshot would show it.
-pub const CAPTURES: &[&str] = &["pick.loupe.open", "pick.sample", "snap.capture"];
+pub const CAPTURES: &[&str] = &[
+    "pick.eyedropper",
+    "pick.loupe.open",
+    "pick.sample",
+    "snap.capture",
+];
 
 /// How many sent commands [`Dispatcher::sent`] keeps.
 const SENT_KEPT: usize = 64;

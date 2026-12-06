@@ -144,7 +144,7 @@ fn arrows_then_enter_pick_the_nudged_pixel_copy_it_and_record_it() {
     let want = hex_at(x, y);
     assert_eq!(pick_hex(&app), want);
     assert_eq!(clip(&fx).as_deref(), Some(want.as_str()), "copied as hex");
-    assert_eq!(palette(&app, "Picked today"), [want]);
+    assert_eq!(palette(&app, "Recent colors"), [want]);
 }
 
 /// On the loupe alone in a small window: each check renders, and the magnifier is all that
@@ -196,7 +196,7 @@ fn escape_cancels_and_restores_the_previous_color() {
     assert_eq!(clip(&fx), None, "nothing copied");
     let today = app
         .borrow_mut()
-        .run("palette.get", json!({ "name": "Picked today" }));
+        .run("palette.get", json!({ "name": "Recent colors" }));
     assert!(
         !matches!(today, Run::Done(ref v) if !v["colors"].as_array().unwrap().is_empty()),
         "nothing recorded: {today:?}"

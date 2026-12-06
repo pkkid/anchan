@@ -80,7 +80,7 @@ fn info(loupe: &Loupe) -> Value {
 /// Captures the whole desktop without interaction and freezes it with the monitor layout.
 /// Opening an open loupe takes a new screenshot and keeps the multi-pick colors. A failed
 /// capture changes nothing.
-fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
+pub(crate) fn open(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let NoParams {} = parse_params(params)?;
     let shot = session.platform().screen().capture(CaptureRequest {
         mode: CaptureMode::Screen,
@@ -132,7 +132,7 @@ fn commit(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     close_with(session, &picks, add)
 }
 
-/// Saves a multi-pick: the collected colors go to the active palette and "Picked today", the
+/// Saves a multi-pick: the collected colors go to the active palette and "Recent colors", the
 /// last becomes the current color, and the loupe closes. With nothing collected it only
 /// closes.
 fn finish(session: &mut Session, params: &Value) -> Result<Value, CmdError> {

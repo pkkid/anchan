@@ -159,8 +159,12 @@ tool remembers the size it was left in, so captures keep opening mini once you c
 - On Wayland, a screenshot is taken through the portal and kept in memory, and Anchan shows its
   own loupe in a full-screen window on the current monitor. The window shows that screenshot
   1:1, so it looks like the desktop, with the magnifier of the pixels under the pointer over
-  it. A click picks the color: it becomes the current color and joins "Picked today". The same
+  it. A click picks the color: it becomes the current color and joins "Recent colors". The same
   design is used on every platform.
+- **Show Magnifier** (`pick.magnifier`, on by default, in the mini picker's menu and the Pick
+  window's main menu): off, the eyedropper uses GNOME's own picker instead, like other color
+  pickers do. It needs no screenshot and no Anchan window, so there is no flash and no
+  full-screen window, but no magnifier, nudging or multi-pick either.
 - **Loupe:** a rounded square magnifier with a pixel grid, a two-tone center target that is visible on
   any color, and a value pill showing the hex value and coordinates.
 - **Keys:**
@@ -205,14 +209,20 @@ sliders, keeping everything the earlier Colorpecker app had.
   - the swatch on top, with its nearest color name, an eyedropper button and a "Was" chip
   - the value field, a copy button and a model dropdown
   - the sliders
-  - a strip showing the active palette
+  - a strip showing the active palette or Recent colors; drag to reorder, Delete to remove
 - **Palettes tab:**
   - search and a new-palette button
-  - the active palette expanded as a grid
-  - the other palettes shown as color strips
+  - "Recent colors" always first, then the palettes in the order you drag them into
+  - Recent colors and the active palette expanded as grids, the others as color strips
+  - rename a palette by double-clicking its name or from its header's right-click menu (which
+    also sets it active or deletes it, with Undo)
+  - click a color to use and select it; Delete removes the selected color
+  - drag a color to reorder it, or onto another palette to move it there (a color dragged out
+    of Recent colors is copied, and nothing drops into Recent colors)
   - Import and Export
-- **Right-click menu:** Always on Top (not on Wayland, which ignores it), Show Opacity, a Color
-  Format section (with live values), Full Window, Open Snap, Open Ruler, Preferences.
+- **Right-click menu:** Always on Top (not on Wayland, which ignores it), Show Opacity, Show
+  Magnifier, Full Window, Open Snap, Open Ruler,
+  Preferences.
 
 ### Palettes
 
@@ -220,12 +230,15 @@ sliders, keeping everything the earlier Colorpecker app had.
   from the nearest known color name.
 - You can add, remove, rename and reorder colors, drag them between palettes, set the active
   palette, and search.
-- A "Picked today" palette fills itself with recent picks.
+- A "Recent colors" palette fills itself with every pick, newest first (a color picked again
+  moves to the front; the oldest go past 100). It is always first and cannot be renamed,
+  reordered, made active or added to; its colors can be removed, or copied into a palette.
 - Import and export: GIMP `.gpl`, Adobe `.ase`, JSON, CSS/SCSS variables and plain hex lists.
   More formats can come later.
 - Kept with the settings in Anchan's one config file, `anchan.json`, which is backed up
   automatically before each session's first change.
-- The active palette is the palette tray shown in Snap as well.
+- Snap's inspector offers the palettes too: its colors dropdown shows the basic colors,
+  Recent colors or any palette.
 
 ### Later (not v1, decide)
 

@@ -2,14 +2,16 @@
 //!
 //! - [`context`]: right-click anywhere on the window, or the header's menu button. Always on
 //!   Top (left out on Wayland, where the desktop ignores it) and Show Opacity are view state;
-//!   the Color Format section picks the format of the value entry and lists every format with
-//!   the current color written in it (`pick.format.list`). It is a section, not a submenu: the
-//!   window is too narrow for a submenu beside the menu. Full Window runs
+//!   Show Magnifier is the `pick.magnifier` setting ([`crate::pick::magnifier_item`]);
+//!   the color format is chosen in the value entry's dropdown ([`super::adjust`]). Full Window
+//!   runs
 //!   `app.mode { tool: pick, mode: full }`, as the header's expand button does; Open Snap and
 //!   Open Ruler run `app.open`. Preferences waits for its window and is shown disabled.
 //! - [`swatch`]: right-click on a palette color: Use Color (`pick.set`), Rename… (in place, then
 //!   `palette.color.rename`), Move to Palette (`palette.color.move`), Set as Active Palette
 //!   (`palette.activate`, on a palette that is not active) and Remove (`palette.color.remove`).
+//!   A "Recent colors" color has only Use Color, Add to Palette (`palette.color.add` into
+//!   another palette) and Remove: that palette fills itself.
 
 use anchan_ui_kit::widgets::Menu;
 use serde_json::json;
@@ -17,12 +19,10 @@ use serde_json::json;
 use super::{MiniState, Rename, SwatchTarget, set_on_top};
 use crate::dispatch::Cx;
 use crate::palette_tray;
-use crate::pick::formats;
 
 /// The context menu's labels.
 pub const ALWAYS_ON_TOP: &str = "Always on Top";
 pub const SHOW_OPACITY: &str = "Show Opacity";
-pub const COLOR_FORMAT: &str = "Color Format";
 pub const FULL_WINDOW: &str = "Full Window";
 pub const OPEN_SNAP: &str = "Open Snap";
 pub const OPEN_RULER: &str = "Open Ruler";
@@ -34,6 +34,8 @@ pub const RENAME: &str = "Rename…";
 pub const MOVE_TO: &str = "Move to Palette";
 pub const SET_ACTIVE: &str = "Set as Active Palette";
 pub const REMOVE: &str = "Remove";
+/// The swatch menu's copy into another palette, for "Recent colors".
+pub const ADD_TO: &str = "Add to Palette";
 
 /// The context menu.
 pub fn context(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState) {
@@ -45,14 +47,7 @@ pub fn context(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState) {
         }
     }
     let _ = m.check(SHOW_OPACITY, &mut state.show_opacity, None);
-    m.separator();
-    m.section(COLOR_FORMAT);
-    for f in formats::formats(cx) {
-        if m.radio(&f.text, f.id == state.format, None).clicked() {
-            state.format = f.id;
-            state.draft = None;
-        }
-    }
+    crate::pick::magnifier_item(m, cx);
     m.separator();
     if m.item(FULL_WINDOW, None).clicked() {
         let _ = cx.run("app.mode", json!({ "tool": "pick", "mode": "full" }));
@@ -73,6 +68,10 @@ pub fn context(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState) {
 pub fn swatch(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState, target: &SwatchTarget) {
     if m.item(USE_COLOR, None).clicked() {
         let _ = cx.run("pick.set", json!({ "value": target.hex }));
+    }
+    if target.recent {
+        recent_items(m, cx, target);
+        return;
     }
     if m.item(RENAME, None).clicked() {
         let name = cx
@@ -127,6 +126,43 @@ pub fn swatch(m: &mut Menu<'_, '_>, cx: &mut Cx, state: &mut MiniState, target: 
         m.separator();
         if m.item(SET_ACTIVE, None).clicked() {
             let _ = cx.run("palette.activate", json!({ "name": target.palette }));
+        }
+    }
+    m.separator();
+    if m.item(REMOVE, None).clicked() {
+        let _ = cx.run(
+            "palette.color.remove",
+            json!({ "palette": target.palette, "index": target.index }),
+        );
+    }
+}
+
+/// The rest of the swatch menu for a "Recent colors" color: Add to Palette and Remove.
+fn recent_items(m: &mut Menu<'_, '_>, cx: &mut Cx, target: &SwatchTarget) {
+    let palettes = palette_tray::list(cx, None);
+    let others: Vec<&str> = palettes
+        .iter()
+        .filter(|p| !p.auto)
+        .map(|p| p.name.as_str())
+        .collect();
+    if !others.is_empty() {
+        let to = m
+            .submenu(ADD_TO, |m| {
+                let mut to = None;
+                for name in &others {
+                    if m.item(name, None).clicked() {
+                        to = Some(*name);
+                    }
+                }
+                to
+            })
+            .flatten();
+        if let Some(to) = to {
+            let _ = cx.run(
+                "palette.color.add",
+                json!({ "palette": to, "color": target.hex }),
+            );
+            m.ui().close();
         }
     }
     m.separator();

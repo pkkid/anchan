@@ -62,6 +62,31 @@ fn add_palettes(session: &mut Session) {
     }
 }
 
+/// The colors [`pick_recent`] picks, oldest first.
+const RECENT: &[[u8; 3]] = &[
+    [0x0B, 0x6E, 0x4F],
+    [0xC2, 0x18, 0x5B],
+    [0x5D, 0x40, 0x37],
+    [0x00, 0xAC, 0xC1],
+];
+
+/// Picks [`RECENT`] with the eyedropper, so "Recent colors" holds them, newest first.
+fn pick_recent(fx: &Fixture, session: &mut Session) {
+    let pixels: Vec<u8> = RECENT
+        .iter()
+        .flat_map(|c| [c[0], c[1], c[2], 255])
+        .collect();
+    fx.set_screen(Some(
+        anchan_core::RgbaImage::new(RECENT.len() as u32, 1, pixels).unwrap(),
+    ));
+    for x in 0..RECENT.len() as u32 {
+        fx.set_pointer(x, 0);
+        exec(session, "pick.sample", json!({}));
+    }
+    // Back to the mockups' color.
+    exec(session, "pick.set", json!({ "value": "#3584E4" }));
+}
+
 /// A mini-picker-only app on a Fixture, with the mockup palettes.
 fn mini_app() -> (Fixture, App) {
     let fx = Fixture::new();
@@ -152,28 +177,47 @@ fn full_window_swaps_to_the_pick_editor_in_place() {
 }
 
 #[test]
-fn the_color_format_section_shows_live_values_and_sets_the_entry() {
+fn the_value_entry_dropdown_shows_live_formats_and_sets_the_entry() {
     let (_fx, app) = mini_app();
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     run(&app, "pick.set", json!({ "value": "#33D17A" }));
     ui.run().unwrap();
-    ui.click(mini::MENU_NAME).unwrap();
-    assert!(ui.has(menu::COLOR_FORMAT), "the section heading");
     let list = run(&app, "pick.format.list", json!({}));
-    let formats = list["formats"].as_array().unwrap();
+    let formats = list["formats"].as_array().unwrap().clone();
+    let example = |id: &str| -> String {
+        formats.iter().find(|f| f["id"] == id).unwrap()["example"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    // Not in the main menu any more.
+    ui.click(mini::MENU_NAME).unwrap();
+    assert!(!ui.has(&example("hsl")));
+    ui.press_key(Modifiers::NONE, egui::Key::Escape).unwrap();
+    ui.run().unwrap();
+
+    ui.click(adjust::FORMAT_NAME).unwrap();
     assert_eq!(formats.len(), 8);
-    for f in formats {
+    for f in &formats {
         let text = f["example"].as_str().unwrap();
-        assert!(ui.has(text), "the menu shows {text}");
+        assert!(ui.has(text), "the dropdown shows {text}");
     }
     assert!(
         ui.has("rgb(51, 209, 122)"),
         "values are the current color's"
     );
-
     ui.click("rgb(51, 209, 122)").unwrap();
-    assert!(!ui.has(menu::COLOR_FORMAT), "the menu closed");
+    assert!(!ui.has(&example("hsl")), "the popover closed");
     assert_eq!(value_of(&ui, VALUE), "rgb(51, 209, 122)");
+
+    // The entry still takes typing.
+    ui.get(VALUE).unwrap().focus();
+    ui.run().unwrap();
+    clear(&mut ui, 20);
+    ui.get(VALUE).unwrap().type_text("#9141AC");
+    ui.run().unwrap();
+    ui.press_key(Modifiers::NONE, egui::Key::Enter).unwrap();
+    assert_eq!(pick_hex(&app), "#9141AC");
 }
 
 #[test]
@@ -241,7 +285,7 @@ fn the_adjust_tab_edits_through_commands() {
     assert_eq!(pick_hex(&app), "#9141AC");
 
     ui.click(adjust::EYEDROPPER_NAME).unwrap();
-    assert!(sent(&app, "pick.loupe.open", Some(json!({}))));
+    assert!(sent(&app, "pick.eyedropper", Some(json!({}))));
 
     ui.click("Was").unwrap();
     assert!(sent(&app, "pick.revert", Some(json!({}))));
@@ -413,6 +457,7 @@ impl Alone {
             .with_platform(Platform::fixture(&fx));
         session.set_has_window(true);
         add_palettes(&mut session);
+        pick_recent(&fx, &mut session);
         exec(&mut session, "pick.alpha.set", json!({ "value": 0.9 }));
         let state = MiniState {
             tab,
@@ -487,4 +532,349 @@ fn context_menu_snapshot() {
     right_click(&mut ui, pos2(60.0, 90.0));
     assert!(ui.has(menu::SHOW_OPACITY), "the context menu is open");
     assert_snapshot!("mini-context-menu", &ui.render().unwrap());
+}
+
+#[test]
+fn show_magnifier_switches_the_eyedropper_to_the_desktop_picker() {
+    let (fx, app) = mini_app();
+    fx.set_screen(Some(
+        anchan_core::RgbaImage::new(1, 1, vec![0x91, 0x41, 0xAC, 255]).unwrap(),
+    ));
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    ui.click(mini::MENU_NAME).unwrap();
+    ui.click(anchan_ui::pick::SHOW_MAGNIFIER).unwrap();
+    settle(&mut ui);
+    assert!(sent(
+        &app,
+        "settings.set",
+        Some(json!({ "key": "pick.magnifier", "value": false }))
+    ));
+    ui.click(adjust::EYEDROPPER_NAME).unwrap();
+    settle(&mut ui);
+    assert!(sent(&app, "pick.eyedropper", Some(json!({}))));
+    assert!(app.borrow().session().loupe().is_none(), "no screenshot");
+    assert_eq!(pick_hex(&app), "#9141AC", "picked by the desktop's picker");
+}
+
+/// The palette names in library order.
+fn library(alone: &Alone) -> Vec<String> {
+    let mut guard = alone.shared.borrow_mut();
+    exec(&mut guard.0, "palette.list", json!({}))["palettes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A palette's color names, in order.
+fn color_names(alone: &Alone, palette: &str) -> Vec<String> {
+    let mut guard = alone.shared.borrow_mut();
+    exec(&mut guard.0, "palette.get", json!({ "name": palette }))["colors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A double-click at `at`: press and release twice, a frame each, 50 ms apart (the harness's
+/// own clock steps past egui's double-click window).
+fn double_click(ui: &mut TestUi<'_>, at: Pos2) {
+    let mut time = 100.0;
+    let mut frame = |ui: &mut TestUi<'_>, event: Event| {
+        let input = ui.harness().input_mut();
+        input.time = Some(time);
+        input.events.push(event);
+        ui.step();
+        time += 0.05;
+    };
+    frame(ui, Event::PointerMoved(at));
+    for pressed in [true, false, true, false] {
+        frame(
+            ui,
+            Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            },
+        );
+    }
+    ui.run().unwrap();
+}
+
+#[test]
+fn a_double_click_on_a_palette_name_renames_it() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let at = ui.get("GNOME").unwrap().rect().center();
+    double_click(&mut ui, at);
+    assert!(ui.has(palettes::PALETTE_NAME_ENTRY));
+}
+
+#[test]
+fn recent_colors_comes_first_newest_first_and_only_removes() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    assert_eq!(library(&alone)[0], "Recent colors");
+    assert!(ui.has("Recent colors"));
+    assert!(!ui.has("Add color to Recent colors"), "no add cell");
+    let names = color_names(&alone, "Recent colors");
+    assert_eq!(names.len(), RECENT.len());
+    // Its swatch menu only uses, copies out or removes.
+    let newest = ui.get(&names[0]).unwrap().rect().center();
+    right_click(&mut ui, newest);
+    assert!(ui.has(menu::ADD_TO));
+    assert!(ui.has(menu::REMOVE));
+    assert!(!ui.has(menu::RENAME));
+    ui.click(menu::REMOVE).unwrap();
+    assert_eq!(color_names(&alone, "Recent colors"), names[1..].to_vec());
+}
+
+#[test]
+fn delete_removes_the_selected_color() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let names = color_names(&alone, "Recent colors");
+    ui.click(&names[1]).unwrap();
+    ui.press_key(Modifiers::NONE, egui::Key::Delete).unwrap();
+    ui.run().unwrap();
+    let left = color_names(&alone, "Recent colors");
+    assert_eq!(left, [names[0].clone(), names[2].clone(), names[3].clone()]);
+    // Nothing is selected now: Delete again removes nothing.
+    ui.press_key(Modifiers::NONE, egui::Key::Delete).unwrap();
+    ui.run().unwrap();
+    assert_eq!(color_names(&alone, "Recent colors"), left);
+}
+
+#[test]
+fn a_palette_renames_in_its_header() {
+    // Rename… on the header's menu.
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let at = ui.get("GNOME").unwrap().rect().center();
+    right_click(&mut ui, at);
+    ui.click(palettes::RENAME_PALETTE).unwrap();
+    assert!(ui.has(palettes::PALETTE_NAME_ENTRY));
+    ui.get(palettes::PALETTE_NAME_ENTRY)
+        .unwrap()
+        .type_text(" 2");
+    ui.run().unwrap();
+    ui.press_key(Modifiers::NONE, egui::Key::Enter).unwrap();
+    ui.run().unwrap();
+    assert!(library(&alone).contains(&"GNOME 2".to_string()));
+
+    // Esc drops the edit.
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let at = ui.get("GNOME").unwrap().rect().center();
+    right_click(&mut ui, at);
+    ui.click(palettes::RENAME_PALETTE).unwrap();
+    ui.get(palettes::PALETTE_NAME_ENTRY).unwrap().type_text("x");
+    ui.run().unwrap();
+    ui.press_key(Modifiers::NONE, egui::Key::Escape).unwrap();
+    ui.run().unwrap();
+    assert!(!ui.has(palettes::PALETTE_NAME_ENTRY));
+    assert!(library(&alone).contains(&"GNOME".to_string()));
+}
+
+#[test]
+fn delete_palette_offers_undo() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let at = ui.get("GNOME").unwrap().rect().center();
+    right_click(&mut ui, at);
+    ui.click(palettes::DELETE_PALETTE).unwrap();
+    assert!(!library(&alone).contains(&"GNOME".to_string()));
+    let toast = alone
+        .shared
+        .borrow()
+        .1
+        .toasts()
+        .current()
+        .map(|t| t.title.clone());
+    assert_eq!(toast.as_deref(), Some("Deleted GNOME"));
+}
+
+#[test]
+fn dragging_a_header_moves_the_palette_but_never_above_recent_colors() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    assert_eq!(
+        library(&alone),
+        [
+            "Recent colors",
+            "Anchan Brand",
+            "GNOME",
+            "Gruvbox",
+            "Website 2026"
+        ]
+    );
+    // GNOME onto the top of Anchan Brand's card.
+    let from = ui.get("GNOME").unwrap().rect().center();
+    let to = ui.get("Anchan Brand (active)").unwrap().rect().min + egui::vec2(20.0, 4.0);
+    crate::support::drag_by(&mut ui, from, to - from);
+    ui.run().unwrap();
+    assert_eq!(
+        library(&alone),
+        [
+            "Recent colors",
+            "GNOME",
+            "Anchan Brand",
+            "Gruvbox",
+            "Website 2026"
+        ]
+    );
+    // Dropped at the very top, it stays below Recent colors.
+    let from = ui.get("Anchan Brand (active)").unwrap().rect().center();
+    let top = ui.get("Recent colors").unwrap().rect().min + egui::vec2(20.0, 2.0);
+    crate::support::drag_by(&mut ui, from, top - from);
+    ui.run().unwrap();
+    assert_eq!(library(&alone)[..2], ["Recent colors", "Anchan Brand"]);
+}
+
+/// Drags the color named `from` onto the point `to`.
+fn drag_color(ui: &mut TestUi<'_>, from: &str, to: Pos2) {
+    let at = ui.get(from).unwrap().rect().center();
+    crate::support::drag_by(ui, at, to - at);
+    ui.run().unwrap();
+}
+
+#[test]
+fn a_color_drags_to_a_new_place_in_its_palette() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let names = color_names(&alone, "Anchan Brand");
+    // The first color onto the fourth: it lands before it, at index 2.
+    let to = ui.get(&names[3]).unwrap().rect().center();
+    drag_color(&mut ui, &names[0], to);
+    let after = color_names(&alone, "Anchan Brand");
+    assert_eq!(
+        after[..3],
+        [names[1].clone(), names[2].clone(), names[0].clone()]
+    );
+    assert_eq!(after.len(), names.len());
+}
+
+#[test]
+fn a_color_drags_into_another_palette() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let brand = color_names(&alone, "Anchan Brand");
+    let gnome = color_names(&alone, "GNOME").len();
+    // Onto GNOME's collapsed card: the end of GNOME.
+    let to = ui.get("GNOME").unwrap().rect().center();
+    drag_color(&mut ui, &brand[1], to);
+    assert_eq!(color_names(&alone, "Anchan Brand").len(), brand.len() - 1);
+    let into = color_names(&alone, "GNOME");
+    assert_eq!(into.len(), gnome + 1);
+    assert_eq!(into.last(), Some(&brand[1]));
+}
+
+#[test]
+fn a_recent_color_is_copied_out_and_nothing_drops_into_recent_colors() {
+    let alone = Alone::new(1);
+    let mut ui = alone.ui();
+    let recent = color_names(&alone, "Recent colors");
+    let brand = color_names(&alone, "Anchan Brand");
+    let to = ui.get(&brand[1]).unwrap().rect().center();
+    drag_color(&mut ui, &recent[0], to);
+    assert_eq!(
+        color_names(&alone, "Recent colors"),
+        recent,
+        "kept in the history"
+    );
+    let after = color_names(&alone, "Anchan Brand");
+    assert_eq!(after.len(), brand.len() + 1);
+    assert_eq!(
+        after[1], recent[0],
+        "copied before the color it was dropped on"
+    );
+
+    let to = ui.get(&recent[2]).unwrap().rect().center();
+    drag_color(&mut ui, &after[0], to);
+    assert_eq!(color_names(&alone, "Recent colors"), recent);
+    assert_eq!(color_names(&alone, "Anchan Brand"), after);
+}
+
+/// Opens the Adjust tab's palette dropdown and chooses `name`.
+fn choose_strip(ui: &mut TestUi<'_>, name: &str) {
+    ui.click(adjust::PALETTE_NAME).unwrap();
+    ui.click(name).unwrap();
+    ui.run().unwrap();
+}
+
+#[test]
+fn the_strip_shows_recent_colors_without_making_it_active() {
+    let alone = Alone::new(0);
+    let mut ui = alone.ui();
+    let recent = color_names(&alone, "Recent colors");
+    assert!(!ui.has(&recent[0]), "the active palette shows first");
+    choose_strip(&mut ui, "Recent colors");
+    assert!(ui.has(&recent[0]) && ui.has(&recent[3]));
+    assert!(!ui.has(adjust::ADD_NAME), "Recent colors takes no colors");
+    let active = {
+        let mut guard = alone.shared.borrow_mut();
+        exec(&mut guard.0, "palette.list", json!({}))["palettes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["active"] == true)
+            .map(|p| p["name"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(
+        active.as_deref(),
+        Some("Anchan Brand"),
+        "still the active palette"
+    );
+    // Read only here: Delete leaves it alone.
+    ui.click(&recent[1]).unwrap();
+    ui.press_key(Modifiers::NONE, egui::Key::Delete).unwrap();
+    ui.run().unwrap();
+    assert_eq!(color_names(&alone, "Recent colors"), recent);
+    // Back to a palette, which becomes active.
+    choose_strip(&mut ui, "GNOME");
+    assert!(ui.has(adjust::ADD_NAME));
+}
+
+#[test]
+fn the_strip_reorders_and_deletes_like_the_palettes_tab() {
+    let alone = Alone::new(0);
+    let mut ui = alone.ui();
+    let names = color_names(&alone, "Anchan Brand");
+    let to = ui.get(&names[3]).unwrap().rect().center();
+    drag_color(&mut ui, &names[0], to);
+    let moved = color_names(&alone, "Anchan Brand");
+    assert_eq!(
+        moved[..3],
+        [names[1].clone(), names[2].clone(), names[0].clone()]
+    );
+
+    ui.click(&moved[1]).unwrap();
+    ui.press_key(Modifiers::NONE, egui::Key::Delete).unwrap();
+    ui.run().unwrap();
+    let left = color_names(&alone, "Anchan Brand");
+    assert_eq!(left.len(), names.len() - 1);
+    assert!(!left.contains(&moved[1]));
+}
+
+#[test]
+fn the_swatch_copy_button_copies_in_the_entrys_format() {
+    let (fx, app) = mini_app();
+    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    run(&app, "pick.set", json!({ "value": "#33D17A" }));
+    ui.run().unwrap();
+    ui.click(adjust::FORMAT_NAME).unwrap();
+    ui.click("rgb(51, 209, 122)").unwrap();
+    ui.click(adjust::COPY_NAME).unwrap();
+    settle(&mut ui);
+    assert!(sent(&app, "pick.copy", Some(json!({ "format": "rgb" }))));
+    assert_eq!(
+        fx.clipboard(),
+        Some(anchan_engine::ClipboardData::Text(
+            "rgb(51, 209, 122)".into()
+        ))
+    );
+    assert!(!ui.has("Copy as"), "no Copy as menu any more");
 }

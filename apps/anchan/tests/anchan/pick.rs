@@ -1,5 +1,5 @@
 //! The M2 exit check: `anchan pick` from a shortcut reaches the running Anchan, and a commit
-//! there leaves the color on the clipboard and in "Picked today", across real processes.
+//! there leaves the color on the clipboard and in "Recent colors", across real processes.
 
 use serde_json::{Value, json};
 
@@ -8,7 +8,7 @@ use crate::support::{Home, TestResult};
 const BLUE: [u8; 3] = [0x33, 0x66, 0xcc];
 
 #[test]
-fn a_forwarded_pick_and_a_commit_copy_the_color_and_keep_it_picked_today() -> TestResult {
+fn a_forwarded_pick_and_a_commit_copy_the_color_and_keep_it_recent() -> TestResult {
     let home = Home::new("M2.19-pick")?;
     let screen = home.screen(&[[0, 0, 0], BLUE, [255, 255, 255]])?;
     let mut primary = home.spawn(&["serve", "--screen", &screen])?;
@@ -18,7 +18,7 @@ fn a_forwarded_pick_and_a_commit_copy_the_color_and_keep_it_picked_today() -> Te
         primary.first
     );
 
-    // The shortcut line forwards `pick.loupe.open` and prints the primary's envelope.
+    // The shortcut line forwards `pick.eyedropper` (the loupe: the magnifier is on by default) and prints the primary's envelope.
     let pick = home.run(&["pick"])?;
     assert_eq!(pick.code, Some(0), "{}", pick.stderr);
     let opened = pick.json()?;
@@ -46,15 +46,15 @@ fn a_forwarded_pick_and_a_commit_copy_the_color_and_keep_it_picked_today() -> Te
     assert_eq!(quit["ok"], true, "{quit}");
     assert_eq!(primary.wait()?, Some(0));
 
-    // "Picked today" in anchan.json has it, stamped with the real clock.
+    // "Recent colors" in anchan.json has it, stamped with the real clock.
     let config: Value = serde_json::from_slice(&std::fs::read(home.config_file())?)?;
     let items = config["palettes"]["items"]
         .as_array()
         .ok_or_else(|| format!("no palettes in anchan.json: {config}"))?;
     let today = items
         .iter()
-        .find(|p| p["auto"] == "picked_today")
-        .ok_or_else(|| format!("no Picked today: {config}"))?;
+        .find(|p| p["auto"] == "recent")
+        .ok_or_else(|| format!("no Recent colors: {config}"))?;
     let colors = today["colors"].as_array().ok_or("no colors")?;
     assert_eq!(colors.len(), 1, "{today}");
     for (channel, byte) in ["r", "g", "b"].iter().zip(BLUE) {
@@ -82,7 +82,7 @@ fn pick_with_a_screen_and_no_instance_runs_headless_until_the_loupe_closes() -> 
     assert_eq!(committed["result"]["open"], false);
     assert_eq!(primary.wait()?, Some(0), "the loupe closed, so it exits");
     let config = std::fs::read_to_string(home.config_file())?;
-    assert!(config.contains("picked_today"), "{config}");
+    assert!(config.contains("\"recent\""), "{config}");
     Ok(())
 }
 

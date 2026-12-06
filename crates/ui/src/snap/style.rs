@@ -17,7 +17,7 @@ use anchan_ui_kit::widgets::{Button, Card, Entry, Icon, Row, Segmented};
 use egui::{Align, Layout, RichText, Role, Sense, Ui, WidgetInfo};
 use serde_json::{Map, Value, json};
 
-use super::controls::{ColorRow, PRESETS, Slider, caption, format_value, note, same_rgb};
+use super::controls::{ColorRow, ColorSource, Slider, caption, format_value, note, same_rgb};
 use crate::dispatch::{Cx, Run};
 
 /// One annotation kind as the Style tab shows it.
@@ -505,13 +505,63 @@ fn color_value(v: &Value) -> Option<Color> {
     serde_json::from_value(v.clone()).ok()
 }
 
-/// A labelled row of preset swatches and "+" (a custom color as text, which the engine parses:
-/// a bad value comes back as a toast) setting `key`.
+/// The setting naming the palette the color rows offer; empty for the basic colors.
+pub const COLORS_KEY: &str = "snap.colors";
+
+/// What the color rows offer: the palette [`COLORS_KEY`] names, or the basic colors when it
+/// is empty or names a palette that is gone.
+pub(crate) fn color_source(cx: &mut Cx) -> ColorSource {
+    let palettes: Vec<String> = crate::palette_tray::list(cx, None)
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    let wanted = cx
+        .query("settings.get", json!({ "key": COLORS_KEY }))
+        .ok()
+        .and_then(|v| v.get("value").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    let mut source = ColorSource::basic(palettes);
+    let Some(at) = source.names.iter().skip(1).position(|n| *n == wanted) else {
+        return source;
+    };
+    if let Some(palette) = crate::palette_tray::get(cx, &wanted) {
+        source.chosen = at + 1;
+        source.colors = palette
+            .colors
+            .into_iter()
+            .map(|c| {
+                let name = if c.name.is_empty() { c.hex } else { c.name };
+                (name, c.color)
+            })
+            .collect();
+    }
+    source
+}
+
+/// The colors dropdown above the first color row; a choice is saved to [`COLORS_KEY`] and
+/// shows from the next frame.
+pub(crate) fn color_dropdown(ui: &mut Ui, cx: &mut Cx, source: &ColorSource) {
+    let t = cx.tokens;
+    if let Some(name) = source.dropdown(ui, &t) {
+        let value = if name == super::controls::BASIC {
+            ""
+        } else {
+            name.as_str()
+        };
+        let _ = cx.run("settings.set", json!({ "key": COLORS_KEY, "value": value }));
+    }
+}
+
+/// A labelled row of the color source's swatches and "+" (a custom color as text, which the
+/// engine parses: a bad value comes back as a toast) setting `key`.
 fn color_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, label: &str, key: &str) {
     let t = cx.tokens;
     let current = color_of(subject.style(), key);
+    let source = color_source(cx);
+    color_dropdown(ui, cx, &source);
     let mut typed = None;
     let picked = ColorRow {
+        source: &source,
         id: ui.scope_id().with(("anchan-style-custom", key)),
         label,
         current,
@@ -529,14 +579,15 @@ fn color_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, label: &str, key: &str
     ui.add_space(2.0 * t.spacing.grid);
 }
 
-/// The FILL row of a rectangle or oval: "No fill" then the presets.
+/// The FILL row of a rectangle or oval: "No fill" then the color source's colors.
 fn fill_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, fill: Option<&Value>) {
     let t = cx.tokens;
+    let source = color_source(cx);
     caption(ui, &t, "Fill");
     let current = fill.and_then(color_value);
     let mut chosen: Option<Value> = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::Vec2::new(0.0, t.spacing.grid);
         let none = ui.add(
             Button::new(&t, "No fill")
                 .selected(current.is_none())
@@ -546,8 +597,8 @@ fn fill_row(ui: &mut Ui, cx: &mut Cx, subject: &Subject, fill: Option<&Value>) {
             chosen = Some(Value::Null);
         }
         ui.add_space(t.spacing.grid);
-        for (name, rgb) in PRESETS {
-            let color = Color::from_rgba8(rgb[0], rgb[1], rgb[2], 255);
+        for (name, color) in &source.colors {
+            let color = color.with_alpha(1.0).unwrap_or(*color);
             let selected = current.is_some_and(|c| same_rgb(c, color));
             let label = format!("{name} fill");
             let out = Swatch::new(&t, color)

@@ -14,7 +14,7 @@ use anchan_ui_kit::Scheme;
 use egui::Vec2;
 use serde_json::json;
 
-use crate::support::{App, WIDE, app, harness, sent};
+use crate::support::{App, WIDE, app, harness, mini_app, sent};
 
 /// The root viewport's title, size and flags after the last frame.
 fn root(app: &App) -> (Window, Option<String>, Option<Vec2>, Option<bool>) {
@@ -94,6 +94,27 @@ fn the_root_hosts_the_window_the_process_starts_with() {
     }
 }
 
+/// The root viewport's min and max sizes after the last frame.
+fn min_max(app: &App) -> (Option<Vec2>, Option<Vec2>) {
+    let app = app.borrow();
+    let builder = app.root_viewport().unwrap();
+    (builder.min_inner_size, builder.max_inner_size)
+}
+
+#[test]
+fn the_first_frame_draws_with_egui_s_default_style() {
+    // A real run starts from egui's style, not Anchan's: the root `Ui` of the first frame was
+    // made before the app applied its tokens, and Snap's mini window resolves a named text
+    // style that only Anchan's style has.
+    let app = mini_app(Scheme::Light, Tool::Snap);
+    let shared = Rc::clone(&app);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(WIDE)
+        .build_ui(move |ui| shared.borrow_mut().frame(ui));
+    harness.run();
+    assert_eq!(app.borrow().main_mode(), Some(Mode::Mini));
+}
+
 #[test]
 fn a_mode_swap_reshapes_the_main_window_in_place() {
     let app = app(Scheme::Dark, Tool::Pick);
@@ -144,11 +165,26 @@ fn a_mode_swap_reshapes_the_main_window_in_place() {
         ui.has(snap_mini::EMPTY),
         "Snap's mini window, with no screenshot"
     );
+    assert_eq!(
+        min_max(&app),
+        (Some(snap_mini::SIZE), Some(snap_mini::SIZE)),
+        "one size"
+    );
 
-    // Back to full, from the expand button.
+    // Back to full, from the expand button. The max is set again, above the min: winit on
+    // Wayland would otherwise keep the mini size as the max, below the full window's min,
+    // and the compositor closes a window asking for that.
     ui.click(mode::TO_FULL).unwrap();
     ui.run().unwrap();
     assert_eq!(root(&app), full);
+    let (min, max) = min_max(&app);
+    let (min, max) = (min.unwrap(), max.unwrap());
+    assert_eq!(max, Vec2::from(anchan_ui::app::MAIN_MAX_SIZE));
+    assert!(min.x <= max.x && min.y <= max.y, "{min:?} {max:?}");
+    assert!(
+        min.y > snap_mini::SIZE.y,
+        "the case that broke: the full min is taller than Snap's mini window"
+    );
     assert_eq!(app.borrow().session().mode(Tool::Pick), Mode::Mini);
     assert!(!app.borrow().session().quit_requested());
 }

@@ -222,7 +222,7 @@ def pick_palettes(px, py):
     col = frame(stage, 88, 20, 240, H - HDR - TRAY - 40, name="Palette list", fill=CARD, r=16)
     entry(col, 10, 10, 220, 34, "Search colors", placeholder=True, ic="search")
     pals = [("Anchan Brand", PALETTE[:6], 11), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24"], 45), ("Gruvbox", ["#282828", "#cc241d", "#98971a", "#d79921", "#458588"], 16),
-            ("Website 2026", ["#0b1d3a", "#ffb703", "#fb8500", "#8ecae6", "#219ebc"], 9), ("Logo ideas", ["#9141ac", "#c061cb", "#dc8add"], 3), ("Picked today", RECENT, 6)]
+            ("Website 2026", ["#0b1d3a", "#ffb703", "#fb8500", "#8ecae6", "#219ebc"], 9), ("Logo ideas", ["#9141ac", "#c061cb", "#dc8add"], 3), ("Recent colors", RECENT, 6)]
     for i, (nm, cols, n) in enumerate(pals):
         y = 56 + i * 64
         r = frame(col, 6, y, 228, 58, name=f"Palette {nm}", fill="#3584e433" if i == 0 else None, r=10)
@@ -315,40 +315,43 @@ def pick_mini(px, py):
     h = 556
     win = window(px, py, MW, h, "Pick mini / Adjust tab")
     mini_header(win, 0)
-    sw = frame(win, 16, 62, MW - 32, 150, name="Swatch", fill=hx(*CUR), r=16)
-    text(sw, 16, 106, "Anchan Blue", 17, FG, "Bold")
-    text(sw, 16, 128, "nearest name", 11, "#ffffffb3")
+    # 100 tall: the name on the line of "Was"; copy (in the entry's format) beside the eyedropper.
+    sw = frame(win, 16, 62, MW - 32, 100, name="Swatch", fill=hx(*CUR), r=16)
+    text(sw, 16, 64, "Anchan Blue", 17, FG, "Bold")
+    c = frame(sw, MW - 32 - 92, 12, 36, 36, name="Copy", fill="#00000040", r=18)
+    icon(c, "copy", 10, 10, 16, FG)
     b = frame(sw, MW - 32 - 48, 12, 36, 36, name="Eyedropper", fill="#00000040", r=18)
     icon(b, "eyedropper", 10, 10, 16, FG)
-    was = frame(sw, MW - 32 - 74, 114, 62, 24, name="Was chip", fill="#2a6fc9", r=12, stroke="#ffffff55")
+    was = frame(sw, MW - 32 - 74, 64, 62, 24, name="Was chip", fill="#2a6fc9", r=12, stroke="#ffffff55")
     icon(was, "undo", 8, 5, 14, FG)
     text(was, 26, 5, "Was", 11, FG, "Bold")
-    cy = 226
-    entry(win, 16, cy, MW - 32 - 44 - 86, 36, "#3584E4", mono=True, size=14)
-    button(win, MW - 16 - 86 - 40, cy, 36, 36, ic="copy", style="flat")
+    cy = 178
+    entry(win, 16, cy, MW - 32 - 86 - 8, 36, "#3584E4", mono=True, size=14)
+    icon(win, "down", 16 + MW - 32 - 86 - 8 - 26, cy + 11, 14, DIM)  # the format dropdown
     button(win, MW - 16 - 80, cy, 80, 36, "RGB", style="raised", drop=True)
     cy += 62
     cy = sliders_block(win, 16, cy, MW - 32, "RGB", alpha=0.9, value_w=56)
     sep(win, 16, cy - 8, MW - 32)
     b = button(win, 10, cy + 2, 140, 28, style="flat")
-    icon(b, "palette", 6, 6, 16, DIM); vtext(b, 30, 0, 28, "Anchan Brand", 12, FG, "Medium"); icon(b, "down", 116, 8, 12, DIM)
+    vtext(b, 10, 0, 28, "Anchan Brand", 12, FG, "Medium"); icon(b, "down", 116, 8, 12, DIM)
     text(win, 0, cy + 9, "11 colors", 11, DIM, w=MW - 16, align="right")
     for i, (nm, c) in enumerate(PALETTE[:9]):
         swatch(win, 16 + i * 32, cy + 40, 26, c, r=8, ring=True, sel=(i == 2))
     button(win, 16 + 9 * 32, cy + 40, 26, 26, ic="plus", style="raised", r=8)
-    # The window is too narrow for a submenu beside the menu: Color Format is a section.
-    pop = popover(None, px + 70, py + 44, 270, 448, name="Pick mini / Context menu (live values)")
-    menu_items(pop, [("Show Opacity", None, "checked"), "sep", ("Color Format", None, "header"),
-                     ("#3584E4", None, "radioed"), ("rgb(53, 132, 228)", None, "radio"), ("rgb(21%, 52%, 89%)", None, "radio"),
-                     ("rgb(0.21, 0.52, 0.89)", None, "radio"), ("hsl(213, 76%, 55%)", None, "radio"), ("hsv(213, 77%, 89%)", None, "radio"),
-                     ("oklch(61% 0.16 255)", None, "radio"), ("cmyk(77, 42, 0, 11)", None, "radio"), "sep",
+    pop = popover(None, px + 70, py + 44, 230, 212, name="Pick mini / Context menu")
+    menu_items(pop, [("Show Opacity", None, "checked"), ("Show Magnifier", None, "checked"), "sep",
                      ("Full Window", None, None), ("Open Snap", None, None), ("Open Ruler", None, None), "sep",
-                     ("Preferences", "Ctrl+,", None)], w=258, ih=28)
+                     ("Preferences", "Ctrl+,", None)], w=218, ih=28)
+    # The value entry's chevron: every format with the current color in it.
+    fmt = popover(None, px + 60, py + 270, 270, 280, name="Pick mini / Color format dropdown (live values)")
+    menu_items(fmt, [("#3584E4", None, "radioed"), ("rgb(53, 132, 228)", None, "radio"), ("rgb(21%, 52%, 89%)", None, "radio"),
+                     ("rgb(0.21, 0.52, 0.89)", None, "radio"), ("hsl(213, 76%, 55%)", None, "radio"), ("hsv(213, 77%, 89%)", None, "radio"),
+                     ("oklch(61% 0.16 255)", None, "radio"), ("cmyk(77, 42, 0, 11)", None, "radio")], w=258, ih=28)
     return win
 
-MINI_PALS = [("Anchan Brand", [c for _, c in PALETTE]), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24", "#9141ac", "#986a44", "#deddda", "#5e5c64", "#241f31"]),
+MINI_PALS = [("Recent colors", RECENT), ("Anchan Brand", [c for _, c in PALETTE]), ("GNOME", ["#3584e4", "#33d17a", "#f6d32d", "#ff7800", "#e01b24", "#9141ac", "#986a44", "#deddda", "#5e5c64", "#241f31"]),
              ("Gruvbox", ["#282828", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984"]),
-             ("Website 2026", ["#0b1d3a", "#ffb703", "#fb8500", "#8ecae6", "#219ebc"]), ("Picked today", RECENT)]
+             ("Website 2026", ["#0b1d3a", "#ffb703", "#fb8500", "#8ecae6", "#219ebc"])]
 
 def pick_mini_palettes(px, py):
     h = 556
@@ -357,22 +360,30 @@ def pick_mini_palettes(px, py):
     entry(win, 16, 62, MW - 32 - 44, 36, "Search palettes and colors", placeholder=True, ic="search", size=12)
     button(win, MW - 52, 62, 36, 36, ic="plus", style="raised")
     cy = 112
+    # Recent colors first (it fills itself: no add cell, never active), then the library in the
+    # order the person dragged it into; the active palette starts open.
     for i, (nm, cols) in enumerate(MINI_PALS):
-        if i == 0:
-            n = len(cols) + 1
+        if i <= 1:
+            recent = i == 0
+            cols = cols[:8] if recent else cols
+            n = len(cols) + (0 if recent else 1)
             ch = 46 + ((n + 7) // 8) * 38 + 6
             c = frame(win, 12, cy, MW - 24, ch, name=f"Palette {nm} (open)", fill=CARD2, r=12)
             icon(c, "down", 12, 16, 14, FG)
-            text(c, 34, 14, nm, 13, FG, "Bold")
-            ell(c, 34 + len(nm) * 7.6 + 6, 20, 6, 6, fill=ACCF, name="Active dot")
+            text(c, 34, 14, nm, 13, FG, "Medium" if recent else "Bold")
+            if not recent:
+                ell(c, 34 + len(nm) * 7.6 + 6, 20, 6, 6, fill=ACCF, name="Active dot")
             text(c, 0, 15, f"{len(cols)}", 12, DIM, w=MW - 24 - 14, align="right")
             for j, cc in enumerate(cols):
-                swatch(c, 14 + (j % 8) * 40, 46 + (j // 8) * 38, 30, cc, r=8, ring=True, sel=(j == 2))
-            jx = len(cols)
-            b = frame(c, 14 + (jx % 8) * 40, 46 + (jx // 8) * 38, 30, 30, name="Add current", r=8, stroke="#ffffff40", sw=1.5, dashes=[4, 3])
-            icon(b, "plus", 8, 8, 14, DIM)
+                swatch(c, 14 + (j % 8) * 40, 46 + (j // 8) * 38, 30, cc, r=8, ring=True, sel=(not recent and j == 2))
+            if not recent:
+                jx = len(cols)
+                b = frame(c, 14 + (jx % 8) * 40, 46 + (jx // 8) * 38, 30, 30, name="Add current", r=8, fill="#ffffff0d")
+                icon(b, "plus", 8, 8, 14, DIM)
             cy += ch + 8
         else:
+            if cy + 52 > h - 80:
+                break  # the list scrolls under the footer
             c = frame(win, 12, cy, MW - 24, 52, name=f"Palette {nm}", fill=CARD, r=12)
             icon(c, "right", 12, 19, 14, DIM)
             text(c, 34, 9, nm, 13, FG, "Medium")
@@ -381,10 +392,13 @@ def pick_mini_palettes(px, py):
             for j, cc in enumerate(cols[:10]):
                 rect(strip, j * 18, 0, 18, 12, fill=cc, r=0)
             cy += 60
-    sep(win, 0, h - 56, MW)
-    button(win, 16, h - 46, 158, 36, "Import", "import", style="raised")
-    button(win, 186, h - 46, 158, 36, "Export", "export", style="raised")
+    sep(win, 0, h - 72, MW)
+    button(win, 16, h - 62, 158, 36, "Import", "import", style="raised")
+    button(win, 186, h - 62, 158, 36, "Export", "export", style="raised")
     pop = popover(None, px + 150, py + 200, 230, 248, name="Pick mini / Swatch menu")
     menu_items(pop, [("Use Color", "Enter", None), ("Copy #3584E4", "Ctrl+C", None), ("Rename…", "F2", None), ("Move to Palette", None, "sub"),
                      "sep", ("Set as Active Palette", None, None), "sep", ("Remove", "Delete", None)], w=218)
+    # Right-click (or double-click the name) on a palette's header; drag a header to reorder.
+    hp = popover(None, px + 150, py + 470, 230, 120, name="Pick mini / Palette header menu")
+    menu_items(hp, [("Rename…", None, None), ("Set as Active Palette", None, None), "sep", ("Delete Palette", None, None)], w=218)
     return win

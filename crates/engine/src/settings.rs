@@ -242,11 +242,13 @@ pub static KEYS: &[KeySpec] = &[
     ),
     key("snap.default_look", Kind::Text, DefaultValue::Str("")),
     key("snap.upload_command", Kind::Text, DefaultValue::Str("")),
+    key("snap.colors", Kind::Text, DefaultValue::Str("")),
     key(
         "pick.after_pick",
         Kind::Choice(AFTER_PICK),
         DefaultValue::Str("copy-show"),
     ),
+    key("pick.magnifier", Kind::Bool, DefaultValue::Bool(true)),
     key(
         "pick.starred_formats",
         Kind::List {

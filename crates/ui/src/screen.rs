@@ -6,7 +6,7 @@
 //! slot gets a [`Cx`], whose only way to change anything is [`Cx::run`].
 
 use anchan_engine::{Context, Tool};
-use anchan_ui_kit::widgets::Icon;
+use anchan_ui_kit::widgets::{Icon, Menu};
 use egui::Ui;
 
 use crate::dispatch::Cx;
@@ -49,6 +49,12 @@ pub trait Screen {
     /// Actions before the main menu (laid out right to left), such as the pin.
     fn header_end(&mut self, _ui: &mut Ui, _cx: &mut Cx) {}
 
+    /// The tool's own items at the top of the main menu, above Quit. Returns whether it added
+    /// any (a separator then follows).
+    fn menu(&mut self, _m: &mut Menu<'_, '_>, _cx: &mut Cx) -> bool {
+        false
+    }
+
     /// The rail buttons, top to bottom. No items means no rail.
     fn rail(&self, _cx: &mut Cx) -> Vec<RailItem> {
         Vec::new()
@@ -82,6 +88,12 @@ pub trait Screen {
     /// Whether a close this screen held back may go ahead now. Polled every frame; true once.
     fn take_close(&mut self) -> bool {
         false
+    }
+
+    /// Whether the shell shows the palette tray under the stage. Snap does not: its colors,
+    /// palettes included, are in the inspector.
+    fn has_tray(&self) -> bool {
+        true
     }
 
     /// The palette tray. `compact` is the narrow layout: the active palette only.

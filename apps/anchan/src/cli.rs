@@ -35,7 +35,8 @@ Usage: anchan [--version | --help]
        anchan ruler [--horizontal | --vertical]
        anchan serve [--screen <png>]
 
-`anchan pick` opens the loupe (--window the Pick editor, --mini the mini picker) and
+`anchan pick` picks a color (with the magnifier unless pick.magnifier is off; --window opens
+the Pick editor, --mini the mini picker) and
 `anchan snap` takes a screenshot (--open opens a file; no option opens the Snap window), and
 `anchan ruler` shows the ruler (in its saved orientation unless one is given), in the running
 Anchan, or starts one. `anchan serve` is a headless primary for tests.
@@ -251,7 +252,8 @@ fn screen_only(command: &str, rest: Vec<OsString>) -> Result<Option<PathBuf>, Us
     only_option(command, "--screen", rest, |_, v| Ok(PathBuf::from(v)))
 }
 
-/// `pick` opens the loupe (`pick.loupe.open`); `--window` opens the Pick editor and `--mini`
+/// `pick` runs the eyedropper (`pick.eyedropper`: the loupe, or the desktop's picker when
+/// `pick.magnifier` is off); `--window` opens the Pick editor and `--mini`
 /// the mini picker (`app.open` with `mode` full or mini).
 fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
     let mut screen = None;
@@ -277,7 +279,7 @@ fn parse_pick(rest: Vec<OsString>) -> Result<Action, Usage> {
     }
     let launch = match window {
         Some(mode) => Launch::open_in(Tool::Pick, mode),
-        None => Launch::command("pick.loupe.open", json!({})),
+        None => Launch::command("pick.eyedropper", json!({})),
     };
     Ok(Action::Launch { launch, screen })
 }
@@ -748,7 +750,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let (loupe, screen) = pick(&["pick"]);
-        assert_eq!(loupe, Launch::command("pick.loupe.open", json!({})));
+        assert_eq!(loupe, Launch::command("pick.eyedropper", json!({})));
         assert_eq!(loupe.opens, None);
         assert_eq!(screen, None);
         let (window, _) = pick(&["pick", "--window"]);

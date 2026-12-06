@@ -529,3 +529,52 @@ fn a_focused_swatch_shows_its_name() {
     ui.run().unwrap();
     assert!(ui.has("Anchan Blue\n#3584E4"));
 }
+
+#[test]
+fn a_swatch_that_takes_no_drop_reports_none_and_draws_no_ring() {
+    let tokens = tokens(Scheme::Dark);
+    let dropped: Rc<RefCell<Vec<Color>>> = Rc::default();
+    let d = Rc::clone(&dropped);
+    let colors = palette();
+    let mut ui = TestUi::new(tokens, Vec2::new(200.0, 60.0), move |ui| {
+        ui.horizontal(|ui| {
+            let _ = Swatch::new(&tokens, colors[0]).name(Some("From")).show(ui);
+            let out = Swatch::new(&tokens, colors[2])
+                .name(Some("Onto"))
+                .no_drop()
+                .show(ui);
+            d.borrow_mut().extend(out.dropped);
+        });
+    })
+    .unwrap();
+    let from = ui.get("From").unwrap().rect().center();
+    let onto = ui.get("Onto").unwrap().rect();
+    let before = ui.render().unwrap();
+    // Held over the target: no ring, so it looks as it did.
+    ui.harness().hover_at(from);
+    ui.harness().event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+    ui.harness().hover_at(onto.center());
+    ui.step();
+    ui.step();
+    let during = ui.render().unwrap();
+    let ring = |p: &tiny_skia::Pixmap| {
+        let x = (onto.min.x + 1.0) as u32;
+        let y = onto.center().y as u32;
+        p.pixel(x, y).map(|c| (c.red(), c.green(), c.blue()))
+    };
+    assert_eq!(ring(&before), ring(&during), "no drop ring");
+    ui.harness().event(Event::PointerButton {
+        pos: onto.center(),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+    assert!(dropped.borrow().is_empty());
+}

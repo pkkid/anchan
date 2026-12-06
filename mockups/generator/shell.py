@@ -15,7 +15,9 @@ RECENT = ["#2ec27e", "#c061cb", "#1a5fb4", "#ffbe6f", "#77767b", "#000000"]
 def shell(name, x, y, tool="snap", title="", subtitle="", right=None):
     win = window(x, y, W, H, name)
     # stage
-    stage = frame(win, 0, HDR, STAGE_W, H - HDR - TRAY, name="Stage", fill=VIEW)
+    # Snap has no palette tray: its colors are in the inspector, so the stage runs to the bottom.
+    stage_h = H - HDR if tool == "snap" else H - HDR - TRAY
+    stage = frame(win, 0, HDR, STAGE_W, stage_h, name="Stage", fill=VIEW)
     # header
     hd = frame(win, 0, 0, W, HDR, name="Header", fill=HEAD)
     sep(hd, 0, HDR - 1, W, "#00000066")
@@ -31,12 +33,23 @@ def shell(name, x, y, tool="snap", title="", subtitle="", right=None):
     # inspector
     ins = frame(win, STAGE_W, HDR, INS, H - HDR, name="Inspector", fill=SIDE)
     rect(ins, 0, 0, 1, H - HDR, fill="#00000066")
-    # tray
-    tray = frame(win, 0, H - TRAY, STAGE_W, TRAY, name="Palette tray", fill=HEAD)
-    rect(tray, 0, 0, STAGE_W, 1, fill="#00000066")
+    # tray (Pick only)
+    tray = None
+    if tool != "snap":
+        tray = frame(win, 0, H - TRAY, STAGE_W, TRAY, name="Palette tray", fill=HEAD)
+        rect(tray, 0, 0, STAGE_W, 1, fill="#00000066")
     return win, hd, stage, ins, tray
 
+def colors_dropdown(ins, x, y, label="Basic"):
+    """Snap's colors dropdown above the first color row: Basic, Recent colors, the palettes."""
+    b = button(ins, x, y, 96, 34, style="raised")
+    vtext(b, 12, 0, 34, label, 13, FG, "Medium")
+    icon(b, "down", 72, 11, 12, DIM)
+    return y + 42
+
 def palette_tray(tray, mode="snap", active=None):
+    if tray is None:
+        return
     b = button(tray, 12, 14, 168, 36, style="raised")
     icon(b, "palette", 12, 10, 16)
     vtext(b, 36, 0, 36, "Anchan Brand", 13, FG, "Medium")

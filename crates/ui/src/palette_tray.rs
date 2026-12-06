@@ -1,6 +1,6 @@
 //! The palette tray (docs/ux-guidelines.md §2): the 64 px strip under the stage, the same in
 //! Snap and Pick. It holds the active palette dropdown (`palette.activate`), its swatches and
-//! the recent colors from "Picked today"; in the narrow layout (`compact`), the active palette
+//! the recent colors from "Recent colors"; in the narrow layout (`compact`), the active palette
 //! only.
 //!
 //! A swatch click loads the color with `pick.set` in Pick, and in Snap recolors the selection
@@ -36,7 +36,7 @@ pub(crate) struct Summary {
     pub name: String,
     pub count: usize,
     pub active: bool,
-    /// The automatic "Picked today" palette.
+    /// The automatic "Recent colors" palette.
     pub auto: bool,
     /// Its colors' hex values.
     pub colors: Vec<String>,

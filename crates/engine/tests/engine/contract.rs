@@ -179,7 +179,7 @@ fn walk(dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
 
 /// Short names shared by every generated string, so separate commands in one sequence refer to
 /// the same palettes and colors often enough to reach their success paths.
-const NAMES: &[&str] = &["a", "A", "Fixture", "Picked today", ""];
+const NAMES: &[&str] = &["a", "A", "Fixture", "Recent colors", ""];
 
 /// Text that is a color, almost a color, or not one.
 const COLORS: &[&str] = &[

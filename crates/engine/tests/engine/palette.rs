@@ -132,7 +132,7 @@ fn create_list_and_get() {
 #[test]
 fn create_and_rename_check_names() {
     let mut s = brand();
-    for name in ["brand", "", "  ", "Picked Today", "a\tb", &"x".repeat(257)] {
+    for name in ["brand", "", "  ", "Recent Colors", "a\tb", &"x".repeat(257)] {
         assert_eq!(
             fails(&mut s, "palette.create", json!({ "name": name })),
             ErrorCode::BadParams,
@@ -815,5 +815,75 @@ fn a_palette_anchan_cannot_read_is_reported_and_never_overwritten() {
         &mut s,
         "settings.set",
         json!({ "key": "general.style", "value": "dark" }),
+    );
+}
+
+#[test]
+fn palettes_reorder_and_undo() {
+    let mut s = Session::new().unwrap();
+    for name in ["A", "B", "C"] {
+        run(&mut s, "palette.create", json!({ "name": name }));
+    }
+    let order = |s: &mut Session| -> Vec<String> {
+        run(s, "palette.list", json!({}))["palettes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let moved = run(
+        &mut s,
+        "palette.move",
+        json!({ "name": "c", "to_index": 0 }),
+    );
+    assert_eq!(moved["index"], 0);
+    assert_eq!(order(&mut s), ["C", "A", "B"]);
+    run(
+        &mut s,
+        "palette.move",
+        json!({ "name": "A", "to_index": 2 }),
+    );
+    assert_eq!(order(&mut s), ["C", "B", "A"]);
+    assert_eq!(
+        fails(
+            &mut s,
+            "palette.move",
+            json!({ "name": "A", "to_index": 3 })
+        ),
+        ErrorCode::BadParams
+    );
+    run(&mut s, "palette.undo", json!({}));
+    assert_eq!(order(&mut s), ["C", "A", "B"]);
+}
+
+#[test]
+fn a_color_can_be_added_at_a_place() {
+    let mut s = Session::new().unwrap();
+    run(
+        &mut s,
+        "palette.create",
+        json!({ "name": "A", "colors": ["#000000", "#ffffff"] }),
+    );
+    let v = run(
+        &mut s,
+        "palette.color.add",
+        json!({ "palette": "A", "color": "#ff0000", "index": 1 }),
+    );
+    assert_eq!(v["index"], 1);
+    let hexes: Vec<String> = v["palette"]["colors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["color"]["hex"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(hexes, ["#000000", "#FF0000", "#FFFFFF"]);
+    assert_eq!(
+        fails(
+            &mut s,
+            "palette.color.add",
+            json!({ "palette": "A", "color": "#ff0000", "index": 9 })
+        ),
+        ErrorCode::BadParams
     );
 }
