@@ -1,10 +1,10 @@
 //! Helpers shared by the ui-kit tests: the tokens they style with, and pointer, key and clock
 //! input for a [`TestUi`].
 
+use anchan_ui_kit::testing::{TestError, TestUi};
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::{Scheme, Tokens};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
-use shade_ui_kit::testing::{TestError, TestUi};
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::{Scheme, Tokens};
 
 /// Both schemes, for snapshots taken in each.
 pub const SCHEMES: [Scheme; 2] = [Scheme::Dark, Scheme::Light];

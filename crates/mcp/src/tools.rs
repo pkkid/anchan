@@ -11,12 +11,12 @@
 //! `render_preview` is the exception: its PNG goes out as MCP image content, and the envelope
 //! (without the base64 `png`) as text and `structuredContent`.
 
+use anchan_core::{Error, ErrorCode};
+use anchan_engine::spec::parse;
+use anchan_engine::{CommandSpec, Effect, Envelope, Needs, Session};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use shade_core::{Error, ErrorCode};
-use shade_engine::spec::parse;
-use shade_engine::{CommandSpec, Effect, Envelope, Needs, Session};
 
 use crate::names::Helper;
 
@@ -95,21 +95,21 @@ pub(crate) fn helper_tool(helper: Helper) -> Value {
     let (title, description, schema, hints) = match helper {
         Helper::List => (
             "List commands",
-            "List every Shade command with its id, label, effect, history, needs and params \
+            "List every Anchan command with its id, label, effect, history, needs and params \
              schema. Each command is also its own tool, named from its id with `.` as `_`.",
             schema_of::<ListArgs>(),
             hints(Effect::Query),
         ),
         Helper::Run => (
             "Run a command",
-            "Run one Shade command by id. Returns the envelope {ok, result} or {ok, error}.",
+            "Run one Anchan command by id. Returns the envelope {ok, result} or {ok, error}.",
             schema_of::<RunArgs>(),
             // It can run anything, including destructive commands (which still need confirm).
             hints(Effect::Destructive),
         ),
         Helper::Batch => (
             "Run several commands",
-            "Run Shade commands in order on one session. Stops at the first failure unless \
+            "Run Anchan commands in order on one session. Stops at the first failure unless \
              keep_going. Returns {ok, steps: [envelope, ...]}, one envelope per step run.",
             schema_of::<BatchArgs>(),
             hints(Effect::Destructive),
@@ -145,7 +145,7 @@ pub(crate) fn helper_tool(helper: Helper) -> Value {
 pub(crate) fn command_tool(name: &str, spec: &CommandSpec) -> Value {
     let mut schema = clean_schema(serde_json::to_value((spec.params.schema)()).unwrap_or_default());
     let mut description = format!(
-        "{}. Runs the Shade command `{}` (effect: {}, needs: {}). Returns the envelope \
+        "{}. Runs the Anchan command `{}` (effect: {}, needs: {}). Returns the envelope \
          {{ok, result}} or {{ok, error}}.",
         spec.label,
         spec.id,

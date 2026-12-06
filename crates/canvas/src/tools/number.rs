@@ -5,9 +5,9 @@
 //! by their order, so the new one is always the next number. Esc or a tool switch before the
 //! release adds nothing. The wheel changes the badge size through `snap.tool.style.set`.
 
+use anchan_core::Point;
+use anchan_doc::style::{FontSize, NumberStyle};
 use serde_json::json;
-use shade_core::Point;
-use shade_doc::style::{FontSize, NumberStyle};
 
 use crate::input::Modifiers;
 use crate::tool::{Command, Tool, ToolCx, ToolId};

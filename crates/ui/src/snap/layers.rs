@@ -6,14 +6,14 @@
 //! Everything goes through commands: `snap.annot.select`, `snap.annot.reorder` and
 //! `snap.annot.delete`. Delete asks nothing: it is one undo step.
 
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::{Button, Icon};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Align, Align2, CornerRadius, FontId, Layout, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::{Button, Icon};
 
 use super::RAIL;
 use super::controls::{format_value, note};
@@ -167,7 +167,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let g = t.spacing.grid;
     let region = ui.interact(
         ui.max_rect(),
-        ui.scope_id().with("shade-layers-tab"),
+        ui.scope_id().with("anchan-layers-tab"),
         Sense::hover(),
     );
     region.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Layers tab"));
@@ -187,7 +187,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     );
     ui.add_space(2.0 * g);
 
-    let drag_id = ui.scope_id().with("shade-layers-drag");
+    let drag_id = ui.scope_id().with("anchan-layers-drag");
     let mut drag: Option<Drag> = ui.data(|d| d.get_temp(drag_id));
     let mut rects = Vec::with_capacity(list.len());
     let mut responses = Vec::with_capacity(list.len());
@@ -313,7 +313,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 fn row(ui: &mut Ui, t: &Tokens, layer: &Layer, selected: bool, moving: bool) -> Response {
     let c = &t.colors;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::hover());
-    let id = ui.scope_id().with(("shade-layer", layer.id.to_string()));
+    let id = ui.scope_id().with(("anchan-layer", layer.id.to_string()));
     let response = ui.interact(rect, id, Sense::click_and_drag());
     let label = layer.label();
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));

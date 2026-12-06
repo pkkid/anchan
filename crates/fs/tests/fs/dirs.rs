@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
-use shade_fs::{AppDirs, SCREENSHOTS_FOLDER, screenshot_file_name};
+use anchan_fs::{AppDirs, SCREENSHOTS_FOLDER, screenshot_file_name};
 
 #[test]
 fn screenshots_live_in_the_pictures_dir() {

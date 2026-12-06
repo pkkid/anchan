@@ -1,4 +1,4 @@
-//! Integration tests for shade-canvas. Each area is a module in `tests/canvas/`.
+//! Integration tests for anchan-canvas. Each area is a module in `tests/canvas/`.
 
 #[path = "canvas/crop.rs"]
 mod crop;

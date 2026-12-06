@@ -1,4 +1,4 @@
-"""Shared Shade shell: header, stage, rail, inspector, tray."""
+"""Shared Anchan shell: header, stage, rail, inspector, tray."""
 from kit import *
 
 W, H = 1360, 860
@@ -7,7 +7,7 @@ INS = 340          # inspector width
 TRAY = 64
 STAGE_W = W - INS
 
-PALETTE = [("Ink", "#1e1e2e"), ("Cloud", "#f5f5f4"), ("Shade Blue", "#3584e4"), ("Signal Red", "#e01b24"),
+PALETTE = [("Ink", "#1e1e2e"), ("Cloud", "#f5f5f4"), ("Anchan Blue", "#3584e4"), ("Signal Red", "#e01b24"),
            ("Sun", "#f6d32d"), ("Leaf", "#33d17a"), ("Grape", "#9141ac"), ("Tangerine", "#ff7800"),
            ("Sky", "#99c1f1"), ("Rose", "#f66151"), ("Slate", "#5e5c64")]
 RECENT = ["#2ec27e", "#c061cb", "#1a5fb4", "#ffbe6f", "#77767b", "#000000"]
@@ -39,7 +39,7 @@ def shell(name, x, y, tool="snap", title="", subtitle="", right=None):
 def palette_tray(tray, mode="snap", active=None):
     b = button(tray, 12, 14, 168, 36, style="raised")
     icon(b, "palette", 12, 10, 16)
-    vtext(b, 36, 0, 36, "Shade Brand", 13, FG, "Medium")
+    vtext(b, 36, 0, 36, "Anchan Brand", 13, FG, "Medium")
     icon(b, "down", 142, 12, 12, DIM)
     x = 196
     for i, (nm, c) in enumerate(PALETTE):

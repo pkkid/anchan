@@ -5,20 +5,20 @@
 //! window on the current monitor. So the current monitor is the one the window lands on:
 //!
 //! - The root viewport's native window names its monitor ([`Probe::root`], read from winit in
-//!   [`crate::ShadeApp`]'s `ui`).
+//!   [`crate::AnchanApp`]'s `ui`).
 //! - eframe gives no native window for other viewports, only their monitor's size in points
 //!   and their scale ([`egui::ViewportInfo`]). [`find`] matches those against the layout. Two
 //!   identical monitors leave a tie: the root window's monitor wins if it is one of them (the
-//!   person was just using Shade there), else the first, and then the window is moved there
+//!   person was just using Anchan there), else the first, and then the window is moved there
 //!   ([`Found::force`], `ViewportCommand::SetMonitor`) so the map is right whatever the
 //!   compositor chose.
 //!
 //! [`area`] then picks that monitor's pixels out of the frozen desktop
 //! (`MonitorLayout::pixel_rect`), and [`Mapping`] maps the window onto them.
 
+use anchan_core::{PixelRect, RgbaImage};
+use anchan_engine::MonitorLayout;
 use egui::{Color32, ColorImage, Pos2, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
-use shade_core::{PixelRect, RgbaImage};
-use shade_engine::MonitorLayout;
 
 /// What the windowing system says about monitors, from the root viewport's native window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -236,7 +236,7 @@ impl Backdrop {
                 let pixels = ColorImage::from_rgba_unmultiplied(size, crop.pixels());
                 let tex =
                     ui.ctx()
-                        .load_texture("shade-frozen-desktop", pixels, TextureOptions::NEAREST);
+                        .load_texture("anchan-frozen-desktop", pixels, TextureOptions::NEAREST);
                 self.shown = Some((key, tex.clone()));
                 Some(tex)
             }),
@@ -255,7 +255,7 @@ impl Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_engine::Monitor;
+    use anchan_engine::Monitor;
 
     fn mon(name: &str, x: i32, width: u32, height: u32, scale: f64) -> Monitor {
         Monitor {

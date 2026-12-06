@@ -22,7 +22,7 @@
 //! [`Oklch::to_color`] clips each channel. Use [`crate::gamut::map_oklch`] to bring an
 //! out-of-gamut OKLCH color into sRGB while keeping its lightness and hue.
 
-use shade_core::{Color, ValueError};
+use anchan_core::{Color, ValueError};
 
 /// Chroma below this has no meaningful hue, so it reports hue `0`.
 ///

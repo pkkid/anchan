@@ -1,10 +1,10 @@
 //! Tints and shades.
 
+use anchan_color::tints::{DEFAULT_STEPS, MAX_STEPS};
+use anchan_color::{Oklch, tints_and_shades};
+use anchan_core::Color;
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
-use shade_color::tints::{DEFAULT_STEPS, MAX_STEPS};
-use shade_color::{Oklch, tints_and_shades};
-use shade_core::Color;
-use shade_core::testing::proptest_cases;
 
 use crate::support::{color, distance};
 

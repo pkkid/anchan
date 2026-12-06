@@ -1,12 +1,12 @@
 //! Strokes and shapes: fingerprints for each kind and each arrow option, plus scaling, the
 //! shared arrow path, and invalid widths.
 
-use shade_core::arrow::Route;
-use shade_core::geometry::PixelRect;
-use shade_core::{Color, ErrorCode, Point, Rect, RgbaImage};
-use shade_render::frame::Frame;
-use shade_render::shapes::{Dash, Heads, LineStyle, Shape, ShapeStyle};
-use shade_render::{Item, Renderer, Scene};
+use anchan_core::arrow::Route;
+use anchan_core::geometry::PixelRect;
+use anchan_core::{Color, ErrorCode, Point, Rect, RgbaImage};
+use anchan_render::frame::Frame;
+use anchan_render::shapes::{Dash, Heads, LineStyle, Shape, ShapeStyle};
+use anchan_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
 
 use crate::support::{assert_fingerprint, pt, px, red, render_error, render_items, rgba, scene};
@@ -309,7 +309,7 @@ fn the_arrow_follows_the_shared_path() {
             route: Route::Elbow,
         }],
     );
-    let path = shade_core::arrow::path(
+    let path = anchan_core::arrow::path(
         pt(10.0, 10.0),
         pt(110.0, 110.0),
         Some(pt(30.0, 0.0)),

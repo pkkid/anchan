@@ -2,10 +2,10 @@
 //! per tool (`snap.mode`, `pick.mode`). One header button swaps them in place by running
 //! `app.mode`; the app reads the mode back each frame and sizes the window to it.
 
+use anchan_engine::{Mode, Tool};
+use anchan_ui_kit::widgets::{Button, Icon};
 use egui::{Id, Rect, Response, Sense, Ui, Vec2};
 use serde_json::json;
-use shade_engine::{Mode, Tool};
-use shade_ui_kit::widgets::{Button, Icon};
 
 use crate::dispatch::Cx;
 

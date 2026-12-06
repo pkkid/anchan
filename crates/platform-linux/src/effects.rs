@@ -16,9 +16,9 @@
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 
-use shade_core::{Error, ErrorCode};
-use shade_platform::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-use shade_platform::{NativeWindow, RegionRect, WindowEffects};
+use anchan_core::{Error, ErrorCode};
+use anchan_platform::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+use anchan_platform::{NativeWindow, RegionRect, WindowEffects};
 use wayland_backend::client::{Backend, ObjectId};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -109,8 +109,8 @@ impl Bound {
         // SAFETY: `display` comes from a borrowed `WaylandDisplayHandle`, valid for the call that
         // binds. The connection is kept, but only used again inside later calls whose own
         // borrowed handle names this same display address, so the display is alive whenever it
-        // is used (Shade's one display is winit's, for the life of its event loop; a different
-        // display at a freed one's address would need a second event loop, which Shade never
+        // is used (Anchan's one display is winit's, for the life of its event loop; a different
+        // display at a freed one's address would need a second event loop, which Anchan never
         // makes). It is never dropped (`WaylandEffects::bound`), so nothing touches the display
         // after the last call, and a foreign display is never closed by this handle.
         #[allow(unsafe_code)]
@@ -162,7 +162,7 @@ impl WindowEffects for WaylandEffects {
         window: &dyn NativeWindow,
         region: Option<&[RegionRect]>,
     ) -> Result<(), Error> {
-        let not_wayland = || unsupported("Shade is not running on Wayland");
+        let not_wayland = || unsupported("Anchan is not running on Wayland");
         let display = window.display_handle().map_err(|_| not_wayland())?;
         let handle = window.window_handle().map_err(|_| not_wayland())?;
         let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) =
@@ -232,7 +232,7 @@ impl Dispatch<WlRegistry, GlobalListContents> for Caps {
     }
 }
 
-// The compositor, regions and effect objects send nothing Shade needs.
+// The compositor, regions and effect objects send nothing Anchan needs.
 delegate_noop!(Caps: ignore WlCompositor);
 delegate_noop!(Caps: ignore WlRegion);
 delegate_noop!(Caps: ignore ExtBackgroundEffectSurfaceV1);
@@ -258,7 +258,7 @@ impl Dispatch<ExtBackgroundEffectManagerV1, ()> for Caps {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_platform::raw_window_handle::{
+    use anchan_platform::raw_window_handle::{
         DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
     };
 

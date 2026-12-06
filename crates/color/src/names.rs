@@ -16,7 +16,7 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use shade_core::Color;
+use anchan_core::Color;
 
 use crate::convert::Oklab;
 use crate::parse::hex_digits;

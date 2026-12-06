@@ -1,5 +1,5 @@
 [package]
-name = "shade-platform-macos"
+name = "anchan-platform-macos"
 description = "macOS backend (later)."
 version.workspace = true
 edition.workspace = true

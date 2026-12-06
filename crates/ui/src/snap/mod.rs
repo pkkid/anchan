@@ -33,10 +33,10 @@ pub mod stage;
 pub mod start;
 pub mod style;
 
+use anchan_engine::{Context, Tool};
+use anchan_ui_kit::widgets::{Button, Icon};
 use egui::Ui;
 use serde_json::{Value, json};
-use shade_engine::{Context, Tool};
-use shade_ui_kit::widgets::{Button, Icon};
 
 use crate::dispatch::{Cx, Run, Ticket};
 use crate::screen::{RailItem, Screen};
@@ -199,7 +199,7 @@ pub fn open_dialog() -> Value {
         "title": "Open image",
         "filters": [{
             "name": "Images",
-            "patterns": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.shade"],
+            "patterns": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.anchan"],
         }],
     })
 }

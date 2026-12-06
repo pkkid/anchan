@@ -25,8 +25,8 @@
 //! redact in its place among the annotations, over anything drawn before it. A rectangle
 //! redact snaps to those whole pixels, so it is crisp at 1x.
 
-use shade_core::geometry::PixelRect;
-use shade_core::{Color, Error, Rect, RgbaImage};
+use anchan_core::geometry::PixelRect;
+use anchan_core::{Color, Error, Rect, RgbaImage};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapRef,
     PremultipliedColorU8, SpreadMode, Transform,
@@ -47,7 +47,7 @@ pub const MAX_BLOCK: f64 = 40.0;
 
 /// The corner radius of a rounded hide, in source pixels (at most half the shorter side).
 /// Shared with the canvas hit test through core.
-pub const ROUNDED_RADIUS: f64 = shade_core::geometry::HIDE_CORNER_RADIUS;
+pub const ROUNDED_RADIUS: f64 = anchan_core::geometry::HIDE_CORNER_RADIUS;
 
 /// How a hide covers the pixels under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

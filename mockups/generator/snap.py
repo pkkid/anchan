@@ -350,7 +350,7 @@ def snap_start(px, py):
     icon(o, "timer", 14, 14, 16, DIM); vtext(o, 40, 0, 44, "Delay", 13, FG)
     segmented(o, 90, 6, ["0s", "3s", "5s", "10s"], 0, h=32, w=190)
     vtext(o, 298, 0, 44, "Include pointer", 13, FG); switch(o, 404, 10, False)
-    text(stage, 0, 372, "Uses the GNOME screenshot dialog. Shade opens with the result already on your clipboard.", 12, DIM, w=sw, align="center")
+    text(stage, 0, 372, "Uses the GNOME screenshot dialog. Anchan opens with the result already on your clipboard.", 12, DIM, w=sw, align="center")
     # recent
     text(stage, 60, 420, "Recent screenshots", 15, FG, "Bold")
     text(stage, 0, 422, "Open folder", 13, ACCF, "Medium", w=sw - 60, align="right")
@@ -393,7 +393,7 @@ def snap_close_dialog(px, py):
     return dlg
 
 def snap_area_select(px, py):
-    """Shade's own area selector over the frozen screen of the current monitor."""
+    """Anchan's own area selector over the frozen screen of the current monitor."""
     from pick import desktop, fake_browser, loupe_image
     W, H = 1440, 900
     d = desktop("Snap / Area selector (frozen screen)", px, py, W, H)

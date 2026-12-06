@@ -1,4 +1,4 @@
-//! The `shade-mcp` crate's one integration test binary. Each area is a module in `tests/mcp/`.
+//! The `anchan-mcp` crate's one integration test binary. Each area is a module in `tests/mcp/`.
 
 #[cfg(test)]
 #[path = "mcp/hostile.rs"]

@@ -1,13 +1,13 @@
 //! Servers over the built-in registry and over a small test registry with a destructive
 //! command, plus helpers to drive them in process.
 
+use anchan_core::Error;
+use anchan_engine::spec::{NoParams, always, parse};
+use anchan_engine::{CommandSpec, Effect, History, Needs, ParamsSpec, Registry, Session};
+use anchan_mcp::Server;
+use anchan_mcp::testing::{ClientError, transcript};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_core::Error;
-use shade_engine::spec::{NoParams, always, parse};
-use shade_engine::{CommandSpec, Effect, History, Needs, ParamsSpec, Registry, Session};
-use shade_mcp::Server;
-use shade_mcp::testing::{ClientError, transcript};
 
 pub type TestResult = Result<(), ClientError>;
 

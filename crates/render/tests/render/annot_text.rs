@@ -1,12 +1,12 @@
 //! Text annotations and number badges: fingerprints for each background and for badges before
 //! and after one is removed, plus scaling, rotation, opacity and invalid sizes.
 
-use shade_core::geometry::PixelRect;
-use shade_core::{Color, ErrorCode, RgbaImage};
-use shade_render::annot_text::{Text, TextBackground};
-use shade_render::frame::Frame;
-use shade_render::text::{Align, Family, TextStyle};
-use shade_render::{Item, Renderer, Scene};
+use anchan_core::geometry::PixelRect;
+use anchan_core::{Color, ErrorCode, RgbaImage};
+use anchan_render::annot_text::{Text, TextBackground};
+use anchan_render::frame::Frame;
+use anchan_render::text::{Align, Family, TextStyle};
+use anchan_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
 
 use crate::support::{assert_fingerprint, pt, px, red, render_error, render_items, rgba, scene};
@@ -84,7 +84,13 @@ fn count_near(p: &Pixmap, (x0, y0, x1, y1): (u32, u32, u32, u32), c: [u8; 3]) ->
 fn each_background_matches_its_fingerprint() {
     let dark = rgba(30, 32, 40, 255);
     let items = vec![
-        text(10.0, 10.0, "None: Shade", style(22.0), TextBackground::None),
+        text(
+            10.0,
+            10.0,
+            "None: Anchan",
+            style(22.0),
+            TextBackground::None,
+        ),
         text(
             24.0,
             50.0,
@@ -257,7 +263,7 @@ fn italic_ink_past_the_text_box_is_kept() {
         italic: true,
         ..style(40.0)
     };
-    let width = shade_render::text::TextEngine::new()
+    let width = anchan_render::text::TextEngine::new()
         .layout("If", &s, None)
         .unwrap()
         .width();

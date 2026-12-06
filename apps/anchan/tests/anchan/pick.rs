@@ -1,4 +1,4 @@
-//! The M2 exit check: `shade pick` from a shortcut reaches the running Shade, and a commit
+//! The M2 exit check: `anchan pick` from a shortcut reaches the running Anchan, and a commit
 //! there leaves the color on the clipboard and in "Picked today", across real processes.
 
 use serde_json::{Value, json};
@@ -46,11 +46,11 @@ fn a_forwarded_pick_and_a_commit_copy_the_color_and_keep_it_picked_today() -> Te
     assert_eq!(quit["ok"], true, "{quit}");
     assert_eq!(primary.wait()?, Some(0));
 
-    // "Picked today" in shade.json has it, stamped with the real clock.
+    // "Picked today" in anchan.json has it, stamped with the real clock.
     let config: Value = serde_json::from_slice(&std::fs::read(home.config_file())?)?;
     let items = config["palettes"]["items"]
         .as_array()
-        .ok_or_else(|| format!("no palettes in shade.json: {config}"))?;
+        .ok_or_else(|| format!("no palettes in anchan.json: {config}"))?;
     let today = items
         .iter()
         .find(|p| p["auto"] == "picked_today")

@@ -7,22 +7,22 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use anchan_core::RgbaImage;
+use anchan_engine::{Fixture, History, Platform, Session, Tool};
+use anchan_ui::kit::testing::TestUi;
+use anchan_ui::{AnchanApp, Run};
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
-use shade_core::RgbaImage;
-use shade_engine::{Fixture, History, Platform, Session, Tool};
-use shade_ui::kit::testing::TestUi;
-use shade_ui::{Run, ShadeApp};
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::support::{App, NARROW, WIDE, app, harness, pick_hex, run, sent};
 
-/// The mockup's "Shade Brand" palette.
+/// The mockup's "Anchan Brand" palette.
 const BRAND: &[(&str, &str)] = &[
     ("Ink", "#1E1E2E"),
     ("Cloud", "#F5F5F4"),
-    ("Shade Blue", "#3584E4"),
+    ("Anchan Blue", "#3584E4"),
     ("Signal Red", "#E01B24"),
     ("Sun", "#F6D32D"),
     ("Leaf", "#33D17A"),
@@ -78,7 +78,7 @@ fn names(app: &App) -> Vec<String> {
         .collect()
 }
 
-/// Adds the mockup's palettes, "Shade Brand" active.
+/// Adds the mockup's palettes, "Anchan Brand" active.
 fn seed(app: &App) {
     let brand: Vec<Value> = BRAND
         .iter()
@@ -87,7 +87,7 @@ fn seed(app: &App) {
     run(
         app,
         "palette.create",
-        json!({ "name": "Shade Brand", "colors": brand }),
+        json!({ "name": "Anchan Brand", "colors": brand }),
     );
     for (name, hexes) in OTHERS {
         run(
@@ -96,7 +96,7 @@ fn seed(app: &App) {
             json!({ "name": name, "colors": hexes }),
         );
     }
-    run(app, "palette.activate", json!({ "name": "Shade Brand" }));
+    run(app, "palette.activate", json!({ "name": "Anchan Brand" }));
     run(app, "pick.set", json!({ "value": "#3584E4" }));
 }
 
@@ -123,7 +123,7 @@ fn fixture_app(scheme: Scheme, tool: Tool) -> (Fixture, App) {
         fx.set_pointer(10 * k + 5, 5);
         session.execute("pick.sample", json!({})).unwrap();
     }
-    let mut app = ShadeApp::new(session, tool).unwrap();
+    let mut app = AnchanApp::new(session, tool).unwrap();
     let set = app.run(
         "settings.set",
         json!({ "key": "general.style", "value": scheme.name() }),
@@ -148,7 +148,7 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(tag: &str) -> TempDir {
-        let dir = std::env::temp_dir().join(format!("shade-M2.16-{}-{tag}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anchan-M2.16-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         TempDir(dir)
     }
@@ -168,9 +168,9 @@ fn library_and_tray_snapshots_match_the_mockup() {
     assert_snapshot!("palette-tray", &ui.render().unwrap());
     library(&mut ui);
     for label in [
-        "Palette Shade Brand",
+        "Palette Anchan Brand",
         "Palette Picked today",
-        "Color Shade Blue #3584E4",
+        "Color Anchan Blue #3584E4",
         "Add current",
         "Export",
         "New",
@@ -189,7 +189,7 @@ fn plus_adds_the_current_color_and_undo_in_the_toast_takes_it_back() {
     seed(&app);
     run(&app, "pick.set", json!({ "value": "#123456" }));
     let mut ui = harness(&app, Scheme::Dark, WIDE);
-    let before = colors(&app, "Shade Brand");
+    let before = colors(&app, "Anchan Brand");
 
     ui.click("Add current color").unwrap();
     assert!(sent(
@@ -197,7 +197,7 @@ fn plus_adds_the_current_color_and_undo_in_the_toast_takes_it_back() {
         "palette.color.add",
         Some(json!({ "color": "#123456" }))
     ));
-    let after = colors(&app, "Shade Brand");
+    let after = colors(&app, "Anchan Brand");
     assert_eq!(after.len(), before.len() + 1);
     assert_eq!(after.last().map(String::as_str), Some("#123456"));
     let toast = app
@@ -211,7 +211,7 @@ fn plus_adds_the_current_color_and_undo_in_the_toast_takes_it_back() {
 
     toast_undo(&mut ui);
     assert!(sent(&app, "palette.undo", None));
-    assert_eq!(colors(&app, "Shade Brand"), before);
+    assert_eq!(colors(&app, "Anchan Brand"), before);
 }
 
 #[test]
@@ -256,11 +256,11 @@ fn delete_asks_first_and_undo_in_the_toast_brings_it_back() {
     // Cancel keeps it.
     ui.click("Palette menu").unwrap();
     ui.click("Delete…").unwrap();
-    assert!(ui.has("Delete Shade Brand?"), "the dialog asks first");
+    assert!(ui.has("Delete Anchan Brand?"), "the dialog asks first");
     assert!(!sent(&app, "palette.delete", None));
     ui.click("Cancel").unwrap();
-    assert!(!ui.has("Delete Shade Brand?"));
-    assert!(names(&app).contains(&"Shade Brand".to_string()));
+    assert!(!ui.has("Delete Anchan Brand?"));
+    assert!(names(&app).contains(&"Anchan Brand".to_string()));
 
     // Delete removes it, with an Undo toast.
     ui.click("Palette menu").unwrap();
@@ -269,9 +269,9 @@ fn delete_asks_first_and_undo_in_the_toast_brings_it_back() {
     assert!(sent(
         &app,
         "palette.delete",
-        Some(json!({ "name": "Shade Brand", "confirm": true }))
+        Some(json!({ "name": "Anchan Brand", "confirm": true }))
     ));
-    assert!(!names(&app).contains(&"Shade Brand".to_string()));
+    assert!(!names(&app).contains(&"Anchan Brand".to_string()));
     let toast = app
         .borrow()
         .dispatcher()
@@ -280,13 +280,13 @@ fn delete_asks_first_and_undo_in_the_toast_brings_it_back() {
         .cloned()
         .unwrap();
     assert!(
-        toast.undo && toast.title == "Deleted Shade Brand",
+        toast.undo && toast.title == "Deleted Anchan Brand",
         "{toast:?}"
     );
 
     toast_undo(&mut ui);
-    assert!(names(&app).contains(&"Shade Brand".to_string()));
-    assert_eq!(colors(&app, "Shade Brand").len(), BRAND.len());
+    assert!(names(&app).contains(&"Anchan Brand".to_string()));
+    assert_eq!(colors(&app, "Anchan Brand").len(), BRAND.len());
 }
 
 #[test]
@@ -344,7 +344,7 @@ fn import_with_a_chosen_file_adds_a_palette() {
     let session = Session::new()
         .unwrap()
         .with_platform(Platform::fixture(&fx));
-    let app: App = Rc::new(RefCell::new(ShadeApp::new(session, Tool::Pick).unwrap()));
+    let app: App = Rc::new(RefCell::new(AnchanApp::new(session, Tool::Pick).unwrap()));
     seed(&app);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     library(&mut ui);
@@ -353,7 +353,7 @@ fn import_with_a_chosen_file_adds_a_palette() {
     assert!(sent(
         &app,
         "app.choose_file",
-        Some(shade_ui::pick::library::import_dialog())
+        Some(anchan_ui::pick::library::import_dialog())
     ));
     let path = path.to_string_lossy().into_owned();
     assert!(sent(&app, "palette.import", Some(json!({ "path": path }))));
@@ -384,7 +384,7 @@ fn export_over_a_file_asks_first() {
     let session = Session::new()
         .unwrap()
         .with_platform(Platform::fixture(&fx));
-    let app: App = Rc::new(RefCell::new(ShadeApp::new(session, Tool::Pick).unwrap()));
+    let app: App = Rc::new(RefCell::new(AnchanApp::new(session, Tool::Pick).unwrap()));
     seed(&app);
     let mut ui = harness(&app, Scheme::Dark, WIDE);
     library(&mut ui);
@@ -399,7 +399,7 @@ fn export_over_a_file_asks_first() {
     ui.click("Replace").unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.starts_with("GIMP Palette"), "{text}");
-    assert!(text.contains("Shade Blue"), "{text}");
+    assert!(text.contains("Anchan Blue"), "{text}");
 }
 
 #[test]
@@ -413,17 +413,17 @@ fn library_cards_load_reorder_and_move_between_palettes() {
     assert!(sent(&app, "pick.set", Some(json!({ "value": "#33D17A" }))));
     assert_eq!(pick_hex(&app), "#33D17A");
 
-    // Drag Ink onto Shade Blue: it moves to index 2.
+    // Drag Ink onto Anchan Blue: it moves to index 2.
     let from = ui.get("Color Ink #1E1E2E").unwrap().rect().center();
-    let to = ui.get("Color Shade Blue #3584E4").unwrap().rect().center();
+    let to = ui.get("Color Anchan Blue #3584E4").unwrap().rect().center();
     drag(&mut ui, from, to);
     assert!(sent(
         &app,
         "palette.color.move",
-        Some(json!({ "palette": "Shade Brand", "index": 0, "to_index": 2 }))
+        Some(json!({ "palette": "Anchan Brand", "index": 0, "to_index": 2 }))
     ));
     assert_eq!(
-        colors(&app, "Shade Brand")[..3],
+        colors(&app, "Anchan Brand")[..3],
         ["#F5F5F4", "#3584E4", "#1E1E2E"]
     );
 
@@ -434,13 +434,13 @@ fn library_cards_load_reorder_and_move_between_palettes() {
     assert!(sent(
         &app,
         "palette.color.move",
-        Some(json!({ "palette": "Shade Brand", "index": 4, "to_palette": "Gruvbox" }))
+        Some(json!({ "palette": "Anchan Brand", "index": 4, "to_palette": "Gruvbox" }))
     ));
     assert_eq!(
         colors(&app, "Gruvbox").last().map(String::as_str),
         Some("#F6D32D")
     );
-    assert!(!colors(&app, "Shade Brand").contains(&"#F6D32D".to_string()));
+    assert!(!colors(&app, "Anchan Brand").contains(&"#F6D32D".to_string()));
 }
 
 #[test]

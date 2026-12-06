@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Shade
+Name=Anchan
 GenericName=Screenshot and Color Tools
 Comment=Mark up screenshots, pick colors and measure pixels
-Exec=shade
-Icon=io.github.pkkid.Shade
+Exec=anchan
+Icon=io.github.pkkid.Anchan
 Terminal=false
 Categories=Graphics;2DGraphics;RasterGraphics;
 Keywords=screenshot;capture;color;colour;picker;eyedropper;palette;ruler;measure;
@@ -12,12 +12,12 @@ Actions=capture-area;pick-color;show-ruler;
 
 [Desktop Action capture-area]
 Name=Capture Area
-Exec=shade snap --area
+Exec=anchan snap --area
 
 [Desktop Action pick-color]
 Name=Pick a Color
-Exec=shade pick
+Exec=anchan pick
 
 [Desktop Action show-ruler]
 Name=Show Ruler
-Exec=shade ruler
+Exec=anchan ruler

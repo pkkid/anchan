@@ -1,12 +1,12 @@
-//! `shade commands` prints what `app.commands` gives on a `Session`.
+//! `anchan commands` prints what `app.commands` gives on a `Session`.
 
 use serde_json::{Value, json};
 
-use crate::support::{TestResult, expected_one, shade};
+use crate::support::{TestResult, anchan, expected_one};
 
 #[test]
 fn commands_matches_session_execute() -> TestResult {
-    let out = shade(&["commands"])?;
+    let out = anchan(&["commands"])?;
     assert_eq!(out.code, Some(0), "{}", out.stderr);
     let got = out.json()?;
     assert_eq!(got, expected_one("app.commands", Value::Null)?);
@@ -26,7 +26,7 @@ fn commands_filter_matches_session_execute() -> TestResult {
         &["commands", "--filter", "ABOUT"][..],
         &["commands", "--filter=ABOUT"][..],
     ] {
-        let out = shade(args)?;
+        let out = anchan(args)?;
         assert_eq!(out.code, Some(0), "{}", out.stderr);
         let got = out.json()?;
         assert_eq!(
@@ -42,7 +42,7 @@ fn commands_filter_matches_session_execute() -> TestResult {
 #[test]
 fn commands_usage_errors() -> TestResult {
     for args in [&["commands", "--filter"][..], &["commands", "extra"][..]] {
-        let out = shade(args)?;
+        let out = anchan(args)?;
         assert_eq!(out.code, Some(2), "{args:?}");
         assert!(out.stdout.is_empty());
     }

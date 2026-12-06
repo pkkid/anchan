@@ -1,14 +1,14 @@
 //! How long one drag-move frame takes on a full-size capture (M3.22): the edit, then the
-//! preview the stage shows. Prints the numbers (`cargo test -p shade-engine --release
+//! preview the stage shows. Prints the numbers (`cargo test -p anchan-engine --release
 //! snap_perf -- --nocapture`); a release build also checks the 16 ms budget.
 #![cfg(test)]
 
 use std::time::{Duration, Instant};
 
+use anchan_engine::Session;
+use anchan_platform::{Fixture, Platform, RgbaImage};
 use base64::Engine as _;
 use serde_json::{Value, json};
-use shade_engine::Session;
-use shade_platform::{Fixture, Platform, RgbaImage};
 
 use crate::support::run;
 

@@ -1,6 +1,6 @@
 //! The egui/eframe frontend for every platform.
 //!
-//! - [`app`]: [`ShadeApp`], the eframe app: the session, a window per tool, tokens, quitting.
+//! - [`app`]: [`AnchanApp`], the eframe app: the session, a window per tool, tokens, quitting.
 //! - [`dispatch`]: the only path to `Session::execute` ([`Cx::run`]), toasts and the busy state.
 //! - [`keys`]: key presses through the engine keymap.
 //! - [`grab`]: moving and resizing a window through the compositor.
@@ -31,11 +31,11 @@ pub mod select;
 pub mod shell;
 pub mod snap;
 
-pub use app::{ShadeApp, Window};
+pub use app::{AnchanApp, Window};
 pub use dispatch::{Cx, Dispatcher, Run, Ticket};
 pub use screen::{RailItem, Screen};
 
 // The UI stack, re-exported so the shell and screens share one version of each.
+pub use anchan_ui_kit as kit;
 pub use eframe;
 pub use egui;
-pub use shade_ui_kit as kit;

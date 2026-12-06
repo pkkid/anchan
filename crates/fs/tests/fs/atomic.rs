@@ -2,9 +2,9 @@
 
 use std::fs;
 
-use shade_core::ErrorCode;
-use shade_fs::testing::TempDir;
-use shade_fs::{Version, read, read_limited, version, write};
+use anchan_core::ErrorCode;
+use anchan_fs::testing::TempDir;
+use anchan_fs::{Version, read, read_limited, version, write};
 
 #[test]
 fn write_then_read_round_trips() {
@@ -111,7 +111,7 @@ fn files_above_the_read_limit_can_still_be_saved_over() {
     let path = tmp.path().join("big.bin");
     let file = fs::File::create(&path).unwrap();
     // Sparse, so it costs no disk space.
-    file.set_len(shade_fs::DEFAULT_READ_LIMIT + 1024 * 1024)
+    file.set_len(anchan_fs::DEFAULT_READ_LIMIT + 1024 * 1024)
         .unwrap();
     drop(file);
     assert!(read(&path).is_err());

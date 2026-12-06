@@ -1,8 +1,8 @@
 //! Model-preserving edits: hue survives zero saturation and black, and edits never drift.
 
+use anchan_color::{Model, ModelColor};
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
-use shade_color::{Model, ModelColor};
-use shade_core::testing::proptest_cases;
 
 use crate::support::{color, model};
 
@@ -57,7 +57,7 @@ proptest! {
 
 fn hsx(model: Model, values: [f64; 3]) -> ModelColor {
     ModelColor::new(model, &values, 1.0)
-        .unwrap_or(ModelColor::from_color(model, shade_core::Color::BLACK))
+        .unwrap_or(ModelColor::from_color(model, anchan_core::Color::BLACK))
 }
 
 #[test]
@@ -80,12 +80,12 @@ fn hue_survives_zero_saturation() {
 fn hue_and_saturation_survive_black() {
     let start = hsx(Model::Hsv, [45.0, 0.8, 0.9]);
     let black = start.with_channel(2, 0.0).unwrap_or(start);
-    assert_eq!(black.color(), shade_core::Color::BLACK);
+    assert_eq!(black.color(), anchan_core::Color::BLACK);
     assert_eq!(&black.values()[..2], &[45.0, 0.8]);
     assert_eq!(black.with_channel(2, 0.9).ok(), Some(start));
 
     let start = hsx(Model::Hsl, [300.0, 0.6, 0.4]);
     let black = start.with_channel(2, 0.0).unwrap_or(start);
-    assert_eq!(black.color(), shade_core::Color::BLACK);
+    assert_eq!(black.color(), anchan_core::Color::BLACK);
     assert_eq!(black.with_channel(2, 0.4).ok(), Some(start));
 }

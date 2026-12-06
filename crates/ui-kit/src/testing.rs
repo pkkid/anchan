@@ -4,7 +4,7 @@
 //!
 //! [`TestUi`] wraps an `egui_kittest` harness with the tokens and fonts applied. [`raster`]
 //! draws a frame on the CPU, so no GPU or display is needed. [`assert_snapshot!`] compares it
-//! with `tests/<crate folder>/snapshots/<name>.png`; run with `SHADE_UPDATE_SNAPSHOTS=1` to
+//! with `tests/<crate folder>/snapshots/<name>.png`; run with `ANCHAN_UPDATE_SNAPSHOTS=1` to
 //! write the baseline instead, which then shows up as a diff to review.
 
 pub mod raster;
@@ -23,7 +23,7 @@ pub use raster::{RasterError, Textures, rasterize};
 use crate::tokens::{Tokens, apply};
 
 /// Set to `1` to rewrite snapshot baselines instead of comparing against them.
-pub const UPDATE_ENV: &str = "SHADE_UPDATE_SNAPSHOTS";
+pub const UPDATE_ENV: &str = "ANCHAN_UPDATE_SNAPSHOTS";
 
 /// A channel may differ by this much before a pixel counts as changed.
 pub const CHANNEL_TOLERANCE: u8 = 3;
@@ -209,7 +209,7 @@ pub fn compare(baseline: &Pixmap, actual: &Pixmap) -> Result<(), Mismatch> {
 /// Compares `image` with `dir/<name>.png`, or writes it there (atomically) when [`UPDATE_ENV`]
 /// is `1`. A missing baseline fails unless updating, so a forgotten file never passes
 /// silently. On a mismatch the actual image is saved under the system temp folder
-/// (`shade-snapshots/<name>.png`) and the error names it.
+/// (`anchan-snapshots/<name>.png`) and the error names it.
 pub fn check_snapshot(dir: &Path, name: &str, image: &Pixmap) -> Result<(), String> {
     let update = std::env::var(UPDATE_ENV).is_ok_and(|v| v == "1");
     snapshot(dir, name, image, update)
@@ -218,20 +218,20 @@ pub fn check_snapshot(dir: &Path, name: &str, image: &Pixmap) -> Result<(), Stri
 /// [`check_snapshot`] with the update choice made by the caller.
 fn snapshot(dir: &Path, name: &str, image: &Pixmap, update: bool) -> Result<(), String> {
     let path = dir.join(format!("{name}.png"));
-    let current = shade_fs::version(&path).map_err(|e| e.to_string())?;
+    let current = anchan_fs::version(&path).map_err(|e| e.to_string())?;
     if update {
         let bytes = image.encode_png().map_err(|e| e.to_string())?;
-        shade_fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        shade_fs::write(&path, &bytes, &current).map_err(|e| e.to_string())?;
+        anchan_fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        anchan_fs::write(&path, &bytes, &current).map_err(|e| e.to_string())?;
         return Ok(());
     }
-    if current == shade_fs::Version::Absent {
+    if current == anchan_fs::Version::Absent {
         return Err(format!(
             "no baseline at {}; run with {UPDATE_ENV}=1 to create it",
             path.display()
         ));
     }
-    let baseline = shade_fs::read(&path).map_err(|e| e.to_string())?;
+    let baseline = anchan_fs::read(&path).map_err(|e| e.to_string())?;
     let baseline = Pixmap::decode_png(&baseline.bytes).map_err(|e| e.to_string())?;
     match compare(&baseline, image) {
         Ok(()) => Ok(()),
@@ -248,15 +248,15 @@ fn snapshot(dir: &Path, name: &str, image: &Pixmap, update: bool) -> Result<(), 
 
 /// Saves a failed snapshot for inspection and says where.
 fn save_failure(name: &str, image: &Pixmap) -> String {
-    let dir: PathBuf = std::env::temp_dir().join("shade-snapshots");
+    let dir: PathBuf = std::env::temp_dir().join("anchan-snapshots");
     let path = dir.join(format!("{name}.png"));
     let saved = image
         .encode_png()
         .map_err(|e| e.to_string())
         .and_then(|bytes| {
-            shade_fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let current = shade_fs::version(&path).map_err(|e| e.to_string())?;
-            shade_fs::write(&path, &bytes, &current).map_err(|e| e.to_string())
+            anchan_fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let current = anchan_fs::version(&path).map_err(|e| e.to_string())?;
+            anchan_fs::write(&path, &bytes, &current).map_err(|e| e.to_string())
         });
     match saved {
         Ok(_) => path.display().to_string(),
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn snapshot_needs_a_baseline_and_updates_it() {
-        let dir = std::env::temp_dir().join(format!("shade-m2.1-snap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anchan-m2.1-snap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let a = solid(8, 8, 255);
         let missing = snapshot(&dir, "sheet", &a, false).unwrap_err();

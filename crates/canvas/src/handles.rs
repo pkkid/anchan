@@ -13,8 +13,8 @@
 //! Special points are drawn filled with the accent and are tested before the others, so the
 //! bend point wins where it overlaps an end.
 
-use shade_core::{AnnotationId, Point, Rect};
-use shade_doc::{Annotation, Document, Shape};
+use anchan_core::{AnnotationId, Point, Rect};
+use anchan_doc::{Annotation, Document, Shape};
 
 use crate::display::{DisplayItem, DisplayList, HandleItem, Outline, OutlinePath, OutlineRole};
 use crate::hit::{TextMeasure, arrow_control, arrow_path, bounds, distance, extent};

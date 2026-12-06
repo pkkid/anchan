@@ -11,12 +11,12 @@
 //! The read helpers here ([`list`], [`active`], [`get`], [`current_hex`]) and [`add_color`]
 //! are shared with the palettes library, the mini picker, the loupe and the ruler settings.
 
+use anchan_core::Color;
+use anchan_engine::Tool;
+use anchan_ui_kit::widgets::swatch::{RING_OUTSET, Swatch, SwatchItem, SwatchShape, SwatchStrip};
+use anchan_ui_kit::widgets::{Button, Dropdown, Icon};
 use egui::{Align, Layout, Rect, RichText, ScrollArea, Stroke, Ui, UiBuilder, Vec2, pos2};
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_engine::Tool;
-use shade_ui_kit::widgets::swatch::{RING_OUTSET, Swatch, SwatchItem, SwatchShape, SwatchStrip};
-use shade_ui_kit::widgets::{Button, Dropdown, Icon};
 
 use crate::dispatch::{Cx, Run};
 use crate::pick::stage::{color_of, text_of};
@@ -268,13 +268,13 @@ fn swatches(ui: &mut Ui, cx: &mut Cx, tool: Tool, palettes: &[Summary], active: 
             .position(|c| Some(&c.hex) == current.as_ref());
         // A long palette scrolls; Recent keeps its room.
         let out = ScrollArea::horizontal()
-            .id_salt("shade-tray-palette-scroll")
+            .id_salt("anchan-tray-palette-scroll")
             .max_width((ui.available_width() - recent_width).max(0.0))
             .show(ui, |ui| {
                 SwatchStrip::new(&t, &items)
                     .size(SWATCH)
                     .selected(selected)
-                    .id_salt("shade-tray-palette")
+                    .id_salt("anchan-tray-palette")
                     .show(ui)
             })
             .inner;
@@ -284,7 +284,7 @@ fn swatches(ui: &mut Ui, cx: &mut Cx, tool: Tool, palettes: &[Summary], active: 
             apply(cx, tool, color);
         }
         if let Some(drop) = out.dropped {
-            let hex = shade_ui_kit::widgets::swatch::describe(drop.color, None);
+            let hex = anchan_ui_kit::widgets::swatch::describe(drop.color, None);
             add_color(cx, None, &hex);
         }
     }
@@ -303,7 +303,7 @@ fn swatches(ui: &mut Ui, cx: &mut Cx, tool: Tool, palettes: &[Summary], active: 
         );
         ui.spacing_mut().item_spacing.x = 0.0;
         for (i, c) in recent.iter().rev().take(RECENT_KEPT).enumerate() {
-            let shown = ui.push_id(("shade-tray-recent", i), |ui| {
+            let shown = ui.push_id(("anchan-tray-recent", i), |ui| {
                 Swatch::new(&t, c.color)
                     .name(Some(c.name.as_str()))
                     .size(RECENT)

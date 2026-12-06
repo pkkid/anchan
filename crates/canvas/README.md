@@ -1,7 +1,7 @@
-# shade-canvas
+# anchan-canvas
 
 Toolkit-agnostic editor controller: tool state machines, hit testing, handles and snapping
-(docs/architecture.md §1). It depends on `shade-core` and `shade-doc`, knows nothing of egui or
+(docs/architecture.md §1). It depends on `anchan-core` and `anchan-doc`, knows nothing of egui or
 the desktop, and never changes the document itself.
 
 The UI builds a `Context` from session state (the document, the selection, the active tool,
@@ -14,7 +14,7 @@ returned `{ id, params }` commands through `Session::execute`, and draws
 | `input` | `Input` (pointer down, move, up, leave, modifier change, key, wheel) in document coordinates, `Pos` (raw, checked by `to_point`), `Modifiers`, `Button`, `Key`, and `View` (the zoom, for screen sizes such as the 10 px handle). |
 | `tool` | The `Tool` trait, `ToolId` (names and single-key shortcuts), `Command`, `Context` (with hit, handle, selection and drag threshold helpers), `ToolCx` (`emit`, `emit_coalesced`), and the `Idle` tool and factory. |
 | `controller` | `Controller`: drags and their coalesce keys, Esc stepping back, shared keys, tool switches, the display list. |
-| `hit` | Hit testing for every kind (`Part::Stroke` or `Part::Fill`), bounds, selection boxes, the arrow paths (wrapping `shade_core::arrow`, which the renderer strokes too), and `TextMeasure` with a font-free `Estimate`. |
+| `hit` | Hit testing for every kind (`Part::Stroke` or `Part::Fill`), bounds, selection boxes, the arrow paths (wrapping `anchan_core::arrow`, which the renderer strokes too), and `TextMeasure` with a font-free `Estimate`. |
 | `handles` | Handle positions per kind (`HandleId`), `handle_at`, and the selection outlines and handles. |
 | `snapping` | Shift to 15 degree steps, squares and circles, Alt from the center, and snapping to the image's edges and center lines with guides. |
 | `tools` | The tools themselves and `tools::factory` for `Controller::new`: `select` (click, Ctrl-click, drag box, move, handle resize), `draw` (pen, highlighter, line, arrow, rect, oval, and the wheel's `wheel_width`, in half pixels), `text` (place and edit in place), `number`, `hide`, `crop` (with `CropOptions`) and `eyedropper` (with `EyedropperOptions`), and `wheel_size` for font and badge sizes, in whole pixels. |
@@ -91,7 +91,7 @@ returned `{ id, params }` commands through `Session::execute`, and draws
   clamped into core's `MAX_COORD`. Every point, bound and handle the crate produces is valid
   core geometry.
 
-Test it alone with `cargo test -p shade-canvas`. `tests/canvas/hit.rs` probes every kind's
+Test it alone with `cargo test -p anchan-canvas`. `tests/canvas/hit.rs` probes every kind's
 stroke, fill and handles; `tests/canvas/snapping.rs` covers the constraints;
 `tests/canvas/select.rs`, `draw.rs`, `text.rs`, `crop.rs` and `misc_tools.rs` (number, hide,
 eyedropper) drive the tools with synthetic events through the session stand-in in

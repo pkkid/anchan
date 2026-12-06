@@ -1,4 +1,4 @@
-# shade-ui-kit
+# anchan-ui-kit
 
 egui tokens and widgets (Adwaita, Fluent and macOS token sets; only the Adwaita set exists so
 far). Every widget reads its colors and metrics from `Tokens`, names itself for AccessKit and
@@ -7,7 +7,7 @@ only reports what the user did; the caller sends the command.
 | Module | What it holds |
 |---|---|
 | `tokens` | `Tokens` (every token of docs/ux-guidelines.md §4, dark and light, accent as an input) and `apply`, which maps them onto egui's `Style` and installs the fonts |
-| `fonts` | the bundled Adwaita Sans and Adwaita Mono as egui families (the files live in `shade_render::fonts`, OFL-1.1, see `crates/render/assets/fonts/OFL.txt`), and the Material Symbols Rounded icon subset in `assets/icons` (Apache-2.0) |
+| `fonts` | the bundled Adwaita Sans and Adwaita Mono as egui families (the files live in `anchan_render::fonts`, OFL-1.1, see `crates/render/assets/fonts/OFL.txt`), and the Material Symbols Rounded icon subset in `assets/icons` (Apache-2.0) |
 | `testing` | the headless harness (`TestUi`, rendering over the window background or any color, such as transparent), the CPU rasterizer (`testing::raster`) and `assert_snapshot!` |
 | `widgets` | the widgets below, and helpers they share (focus ring, flat overlay, on-fill color) |
 
@@ -31,6 +31,6 @@ only reports what the user did; the caller sends the command.
 
 `widgets` also re-exports `Model` and `ModelColor`, the color types the slider takes.
 
-Test it alone with `cargo test -p shade-ui-kit`. The integration tests live in `tests/ui-kit/`,
+Test it alone with `cargo test -p anchan-ui-kit`. The integration tests live in `tests/ui-kit/`,
 one module per area with shared helpers in `support.rs`. Snapshot baselines live in
-`tests/ui-kit/snapshots/`; rewrite them with `SHADE_UPDATE_SNAPSHOTS=1` (docs/development.md).
+`tests/ui-kit/snapshots/`; rewrite them with `ANCHAN_UPDATE_SNAPSHOTS=1` (docs/development.md).

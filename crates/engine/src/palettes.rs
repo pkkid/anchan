@@ -16,21 +16,21 @@
 //!   a create does not give its id back.
 //! - Palettes are addressed by name in commands. Names are unique ignoring case, trimmed, not
 //!   empty, at most [`MAX_NAME_CHARS`] characters and free of control characters.
-//! - Keys Shade does not know, in the section, a palette or a color, are kept.
+//! - Keys Anchan does not know, in the section, a palette or a color, are kept.
 //! - The `palette.*` commands in `cmd/palette.rs` are the only writers. Each edit is a list of
 //!   [`Op`]s applied in one config write and recorded as one [`PaletteChange`] on the Palette
 //!   undo stack. Ops find palettes by id and colors by index and value, so undo still works
 //!   after "Picked today" gains a color.
-//! - A palette item Shade cannot read is reported as a `problem` and skipped by reads; while
+//! - A palette item Anchan cannot read is reported as a `problem` and skipped by reads; while
 //!   one is there, edits fail with `io` and the section is never overwritten.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anchan_color::palette::{MAX_COLORS, MAX_NAME_CHARS};
+use anchan_color::{Palette, PaletteEntry, names};
+use anchan_core::{Color, Error, ErrorCode, PaletteId, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use shade_color::palette::{MAX_COLORS, MAX_NAME_CHARS};
-use shade_color::{Palette, PaletteEntry, names};
-use shade_core::{Color, Error, ErrorCode, PaletteId, Result};
 
 use crate::config::Config;
 use crate::history::Change;
@@ -179,7 +179,7 @@ impl Store {
         (store, problems)
     }
 
-    /// Parses a section for an edit: any problem fails, so nothing Shade cannot read is lost.
+    /// Parses a section for an edit: any problem fails, so nothing Anchan cannot read is lost.
     fn parse_strict(map: &Map<String, Value>) -> Result<Store> {
         let (store, problems) = Store::parse(map);
         match problems.first() {
@@ -187,7 +187,7 @@ impl Store {
             Some(first) => Err(Error::new(
                 ErrorCode::Io,
                 format!(
-                    "the palettes in the config file have a problem ({first}); fix it, Shade \
+                    "the palettes in the config file have a problem ({first}); fix it, Anchan \
                      will not overwrite them"
                 ),
             )),
@@ -294,7 +294,7 @@ impl Store {
     }
 
     /// A new palette with the next id, at the end of the library. Does not insert it.
-    /// Fields the store owns are dropped from the palette's unknown fields (a Shade JSON
+    /// Fields the store owns are dropped from the palette's unknown fields (an Anchan JSON
     /// import may carry them), so they cannot override the new id or make it automatic.
     pub(crate) fn new_palette(&mut self, mut palette: Palette) -> Result<StoredPalette> {
         for key in ["id", "auto"] {
@@ -360,7 +360,7 @@ impl Store {
     }
 }
 
-/// The most bytes the palettes may take in the config file: three quarters of what Shade
+/// The most bytes the palettes may take in the config file: three quarters of what Anchan
 /// reads, leaving room for settings. Past it, a saved file would no longer open.
 pub const MAX_SECTION_BYTES: u64 = crate::config::MAX_FILE_BYTES / 4 * 3;
 

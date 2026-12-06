@@ -2,13 +2,13 @@
 //! coalesced updates, Esc and undo under the editor.
 #![cfg(test)]
 
+use anchan_canvas::display::{DisplayItem, TextEdit};
+use anchan_canvas::tools::text::line_move;
+use anchan_canvas::{Key, ToolId};
+use anchan_core::AnnotationId;
+use anchan_doc::style::TextStyle;
+use anchan_doc::{Op, Shape, Text};
 use serde_json::{Value, json};
-use shade_canvas::display::{DisplayItem, TextEdit};
-use shade_canvas::tools::text::line_move;
-use shade_canvas::{Key, ToolId};
-use shade_core::AnnotationId;
-use shade_doc::style::TextStyle;
-use shade_doc::{Op, Shape, Text};
 
 use crate::support::{CTRL, NONE, Rig, SHIFT, cmd, p, pt};
 

@@ -1,4 +1,4 @@
-//! Integration tests for shade-control: the channel on the wire and the instance hand-off.
+//! Integration tests for anchan-control: the channel on the wire and the instance hand-off.
 
 #[path = "control/channel.rs"]
 mod channel;
@@ -16,10 +16,10 @@ mod support {
     use std::thread::{self, JoinHandle};
     use std::time::Duration;
 
+    use anchan_control::ControlInstance;
+    use anchan_engine::Session;
+    use anchan_platform::{Instance, Role};
     use serde_json::Value;
-    use shade_control::ControlInstance;
-    use shade_engine::Session;
-    use shade_platform::{Instance, Role};
 
     /// A primary on its own thread, answering forwarded requests from a real session until it is
     /// dropped. Dropping it stops the control server too.

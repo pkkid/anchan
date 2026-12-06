@@ -24,7 +24,7 @@
 //! given by the caller: the badge's position among the document's badges, so removing one
 //! renumbers the rest.
 
-use shade_core::{Color, Error, Point};
+use anchan_core::{Color, Error, Point};
 use tiny_skia::{
     FillRule, FilterQuality, PathBuilder, Pixmap, PixmapMut, PixmapPaint, PremultipliedColorU8,
     Transform,

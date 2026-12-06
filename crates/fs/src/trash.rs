@@ -9,7 +9,7 @@
 //! A file is only ever renamed, never copied and deleted, so a trash that cannot take it in one
 //! rename (for example across volumes) fails and leaves the file where it was.
 
-use shade_core::{Clock, Error, ErrorCode, Result};
+use anchan_core::{Clock, Error, ErrorCode, Result};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -374,7 +374,7 @@ fn os_bytes(s: &OsStr) -> Vec<u8> {
 /// `YYYY-MM-DDThh:mm:ss` for the clock's current time, in UTC.
 ///
 /// The spec asks for local time. Reading the time zone needs either libc or a time zone crate
-/// with native dependencies on Windows and macOS, so Shade writes UTC; desktops that show the
+/// with native dependencies on Windows and macOS, so Anchan writes UTC; desktops that show the
 /// date show it shifted by the UTC offset, and nothing else depends on it.
 fn deletion_date(clock: &dyn Clock) -> String {
     let t = Utc::of(clock.now());
@@ -388,7 +388,7 @@ fn deletion_date(clock: &dyn Clock) -> String {
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
-    use shade_core::ManualClock;
+    use anchan_core::ManualClock;
 
     use super::*;
 

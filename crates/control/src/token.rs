@@ -1,14 +1,14 @@
 //! The token file: where a running primary listens and the secret a client must send.
 //!
 //! It lives at `<data dir>/control.json` as `{"port": 41234, "token": "<64 hex>", "pid": 4242}`
-//! and is written through [`shade_fs::write_private`], so on Unix only its owner can read it.
-//! A file whose port has no Shade behind it is stale: it is replaced, never trusted.
+//! and is written through [`anchan_fs::write_private`], so on Unix only its owner can read it.
+//! A file whose port has no Anchan behind it is stale: it is replaced, never trusted.
 
 use std::path::{Path, PathBuf};
 
+use anchan_core::{Error, ErrorCode, Result};
+use anchan_fs::Version;
 use serde::{Deserialize, Serialize};
-use shade_core::{Error, ErrorCode, Result};
-use shade_fs::Version;
 
 /// The token file's name inside the data dir.
 pub const TOKEN_FILE: &str = "control.json";
@@ -42,13 +42,13 @@ pub fn path(data_dir: &Path) -> PathBuf {
 /// parse gives `None` with its version, so the caller can replace it.
 pub fn read(data_dir: &Path) -> Result<(Option<TokenFile>, Version)> {
     let file = path(data_dir);
-    match shade_fs::read_limited(&file, MAX_TOKEN_FILE_BYTES) {
+    match anchan_fs::read_limited(&file, MAX_TOKEN_FILE_BYTES) {
         Ok(contents) => Ok((
             serde_json::from_slice(&contents.bytes).ok(),
             contents.version,
         )),
         Err(e) if e.code == ErrorCode::NotFound => Ok((None, Version::Absent)),
-        Err(e) if e.code == ErrorCode::BadParams => Ok((None, shade_fs::version(&file)?)),
+        Err(e) if e.code == ErrorCode::BadParams => Ok((None, anchan_fs::version(&file)?)),
         Err(e) => Err(e),
     }
 }
@@ -58,7 +58,7 @@ pub fn read(data_dir: &Path) -> Result<(Option<TokenFile>, Version)> {
 pub fn write(data_dir: &Path, token: &TokenFile, expected: &Version) -> Result<Version> {
     let text = serde_json::to_string(token)
         .map_err(|e| Error::internal(format!("cannot encode the token file: {e}")))?;
-    shade_fs::write_private(&path(data_dir), text.as_bytes(), expected)
+    anchan_fs::write_private(&path(data_dir), text.as_bytes(), expected)
 }
 
 /// A fresh random token from the OS generator, as lowercase hex.

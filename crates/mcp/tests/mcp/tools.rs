@@ -2,16 +2,16 @@
 
 use std::collections::BTreeSet;
 
-use proptest::prelude::*;
-use serde_json::{Value, json};
-use shade_core::ErrorCode;
-use shade_core::RgbaImage;
-use shade_engine::{CommandSpec, Effect, Fixture, Platform, Registry, Session};
-use shade_mcp::names::{MAX_NAME_LEN, is_valid_name};
-use shade_mcp::server::INVALID_PARAMS;
-use shade_mcp::{
+use anchan_core::ErrorCode;
+use anchan_core::RgbaImage;
+use anchan_engine::{CommandSpec, Effect, Fixture, Platform, Registry, Session};
+use anchan_mcp::names::{MAX_NAME_LEN, is_valid_name};
+use anchan_mcp::server::INVALID_PARAMS;
+use anchan_mcp::{
     Helper, PREVIEW_DEFAULT_SIZE, PREVIEW_MAX_BASE64, Server, ToolTable, hints, tool_name,
 };
+use proptest::prelude::*;
+use serde_json::{Value, json};
 
 use crate::support::{ask, assert_fails, builtin, call, error_code, spec, test_server};
 
@@ -135,7 +135,7 @@ fn results_carry_the_envelope() {
     let ok = call(&mut server, "app_about", json!({}));
     assert_eq!(ok["isError"], false);
     assert_eq!(ok["structuredContent"]["ok"], true);
-    assert_eq!(ok["structuredContent"]["result"]["name"], "Shade");
+    assert_eq!(ok["structuredContent"]["result"]["name"], "Anchan");
     let text: Value = serde_json::from_str(ok["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(ok["content"][0]["type"], "text");
     assert_eq!(text, ok["structuredContent"]);
@@ -475,7 +475,7 @@ fn colliding_names_are_refused() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(shade_core::testing::proptest_cases()))]
+    #![proptest_config(ProptestConfig::with_cases(anchan_core::testing::proptest_cases()))]
 
     /// For any registry the table accepts, every name maps back to its id, and names are
     /// unique. A registry it refuses really has two ids with one name (or a helper's name).

@@ -1,4 +1,4 @@
-//! Linux backend for `shade-platform`: xdg-desktop-portal services via ashpd, the X11
+//! Linux backend for `anchan-platform`: xdg-desktop-portal services via ashpd, the X11
 //! clipboard, the upload launcher, single instance over D-Bus, and Wayland window effects and
 //! monitor layout. [`platform`] puts them together; README.md has the behaviour in detail.
 //!
@@ -52,7 +52,7 @@ pub use screenshot::{LinuxScreen, PortalScreen};
 #[cfg(unix)]
 pub use settings::{DesktopSettings, LinuxAppearance, PortalAppearance, SettingsBackend};
 
-use shade_platform::{Fixture, Platform, Services};
+use anchan_platform::{Fixture, Platform, Services};
 
 /// The Linux [`Platform`]: the Screenshot, PickColor, Settings and FileChooser portals, the
 /// X11 clipboard, the launcher (`/bin/sh` and the OpenURI portal), single instance over D-Bus,
@@ -64,17 +64,17 @@ use shade_platform::{Fixture, Platform, Services};
 pub fn platform() -> Platform {
     let fixture = Fixture::new();
     #[cfg(target_os = "linux")]
-    let effects: Box<dyn shade_platform::WindowEffects> = Box::new(WaylandEffects::new());
+    let effects: Box<dyn anchan_platform::WindowEffects> = Box::new(WaylandEffects::new());
     #[cfg(not(target_os = "linux"))]
-    let effects: Box<dyn shade_platform::WindowEffects> = Box::new(fixture.clone());
+    let effects: Box<dyn anchan_platform::WindowEffects> = Box::new(fixture.clone());
     #[cfg(target_os = "linux")]
-    let monitors: Box<dyn shade_platform::Monitors> = Box::new(WaylandMonitors::new());
+    let monitors: Box<dyn anchan_platform::Monitors> = Box::new(WaylandMonitors::new());
     #[cfg(not(target_os = "linux"))]
-    let monitors: Box<dyn shade_platform::Monitors> = Box::new(fixture.clone());
+    let monitors: Box<dyn anchan_platform::Monitors> = Box::new(fixture.clone());
     #[cfg(unix)]
-    let launcher: Box<dyn shade_platform::Launcher> = Box::new(LinuxLauncher::default());
+    let launcher: Box<dyn anchan_platform::Launcher> = Box::new(LinuxLauncher::default());
     #[cfg(not(unix))]
-    let launcher: Box<dyn shade_platform::Launcher> = Box::new(fixture.clone());
+    let launcher: Box<dyn anchan_platform::Launcher> = Box::new(fixture.clone());
     #[cfg(unix)]
     let services = Services {
         screen: Box::new(LinuxScreen::default()),

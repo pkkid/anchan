@@ -2,16 +2,16 @@
 //! `tools::factory`: the exact commands each tool and modifier sends, and the preview it shows.
 #![cfg(test)]
 
+use anchan_canvas::snapping::{ANGLE_STEP_DEGREES, snap_angle};
+use anchan_canvas::tools::DrawKind;
+use anchan_canvas::tools::draw::wheel_width;
+use anchan_canvas::{Input, Key, Modifiers, ToolId, View};
+use anchan_core::testing::proptest_cases;
+use anchan_core::{Point, Rect};
+use anchan_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
+use anchan_doc::{Points, Shape};
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use shade_canvas::snapping::{ANGLE_STEP_DEGREES, snap_angle};
-use shade_canvas::tools::DrawKind;
-use shade_canvas::tools::draw::wheel_width;
-use shade_canvas::{Input, Key, Modifiers, ToolId, View};
-use shade_core::testing::proptest_cases;
-use shade_core::{Point, Rect};
-use shade_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
-use shade_doc::{Points, Shape};
 
 use crate::support::{ALT, NONE, Rig, SHIFT, p, pt, r};
 

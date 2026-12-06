@@ -8,13 +8,13 @@
 //! value is a single `Value`. Shift while dragging sets `locked` (the hue lock), and a
 //! double-click on the knob is `Reset` (back to the "Was" color).
 
+use anchan_color::{Channel, Model, ModelColor};
+use anchan_core::Color;
 use egui::{
     Align2, AsIdSalt, Color32, ColorImage, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers,
     Pos2, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, TextStyle, TextureOptions, Ui, Vec2,
     WidgetInfo,
 };
-use shade_color::{Channel, Model, ModelColor};
-use shade_core::Color;
 
 use super::checker::{cached_texture, color32, paint_checker, paint_textured, paper};
 use super::lock_arrows;
@@ -283,7 +283,7 @@ impl<'t> ColorSlider<'t> {
         });
         let id = ui
             .scope_id()
-            .with(("shade-color-slider", self.channel, self.id_salt));
+            .with(("anchan-color-slider", self.channel, self.id_salt));
         let value = self.channel.value(&self.color);
         let mut events = Vec::new();
 

@@ -5,7 +5,7 @@
 //! lowers chroma until the color fits, then reports whether the input was already in gamut so
 //! the UI can flag it.
 
-use shade_core::{Color, ValueError};
+use anchan_core::{Color, ValueError};
 
 use crate::convert::{LinearRgb, Oklab, Oklch};
 

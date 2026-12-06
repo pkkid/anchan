@@ -1,10 +1,10 @@
-//! Integration tests for shade-platform: the Fixture backend through the `Platform` handle.
+//! Integration tests for anchan-platform: the Fixture backend through the `Platform` handle.
 
 use std::path::PathBuf;
 
-use shade_core::{Color, ErrorCode, PixelRect, ScaleFactor};
-use shade_platform::raw_window_handle;
-use shade_platform::{
+use anchan_core::{Color, ErrorCode, PixelRect, ScaleFactor};
+use anchan_platform::raw_window_handle;
+use anchan_platform::{
     CaptureMode, CaptureRequest, ClipboardData, ColorScheme, FileFilter, FileRequest, Fixture,
     InstanceRequest, Monitor, Notification, Platform, RegionRect, RgbaImage, Role, Service,
     Shortcut, TrayItem, TrayMenu,
@@ -31,7 +31,7 @@ fn req(mode: CaptureMode) -> CaptureRequest {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("shade-m1.12-{}-{name}", std::process::id()))
+    std::env::temp_dir().join(format!("anchan-m1.12-{}-{name}", std::process::id()))
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn tray_shows_menus_and_reports_clicks() {
     let mut p = Platform::fixture(&fx);
     assert!(!fx.click_tray("snap.capture"));
     let menu = TrayMenu {
-        tooltip: "Shade".into(),
+        tooltip: "Anchan".into(),
         items: vec![TrayItem {
             command: "snap.capture".into(),
             label: "Take screenshot".into(),
@@ -423,7 +423,7 @@ fn a_platform_built_from_services_has_a_launcher_that_runs_nothing() {
     // `Platform::new` does not share the services' fixture for the launcher.
     let mut p = Platform::new(
         "custom",
-        shade_platform::Services {
+        anchan_platform::Services {
             screen: Box::new(fx.clone()),
             sampler: Box::new(fx.clone()),
             clipboard: Box::new(fx.clone()),

@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use shade_core::{Color, Error, ErrorCode, PixelRect, ScaleFactor};
+use anchan_core::{Color, Error, ErrorCode, PixelRect, ScaleFactor};
 
 use crate::image::{MAX_PIXELS, RgbaImage};
 use crate::monitor::{Monitor, MonitorLayout};
@@ -256,7 +256,7 @@ impl Fixture {
         self.lock().file_requests.clone()
     }
 
-    /// Whether another Shade already holds the app name, so the next `acquire` is `Secondary`.
+    /// Whether another Anchan already holds the app name, so the next `acquire` is `Secondary`.
     pub fn set_other_instance(&self, running: bool) {
         self.lock().primary_taken = running;
     }
@@ -488,7 +488,7 @@ impl Instance for Fixture {
         rx.recv_timeout(FORWARD_TIMEOUT).map_err(|e| {
             Error::new(
                 ErrorCode::Io,
-                format!("the running Shade did not answer the forwarded request: {e}"),
+                format!("the running Anchan did not answer the forwarded request: {e}"),
             )
         })
     }
@@ -506,7 +506,7 @@ impl Launcher for Fixture {
         s.command_output.clone().ok_or_else(|| {
             Error::new(
                 ErrorCode::Unsupported,
-                "this session runs no commands; run Shade on a desktop",
+                "this session runs no commands; run Anchan on a desktop",
             )
         })
     }

@@ -20,17 +20,17 @@
 //! draws it every frame through [`window`]. It closes on its close button, Esc, a close from
 //! the compositor, and when the ruler hides.
 
+use anchan_core::Color;
+use anchan_engine::ruler::Preset;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::prefs;
+use anchan_ui_kit::widgets::swatch::SwatchItem;
+use anchan_ui_kit::widgets::{Button, Group, Number, PrefRow, PrefsDialog};
 use egui::{
     Color32, CornerRadius, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, TextStyle, Ui,
     Vec2, ViewportBuilder, ViewportClass, ViewportId, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_engine::ruler::Preset;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::prefs;
-use shade_ui_kit::widgets::swatch::SwatchItem;
-use shade_ui_kit::widgets::{Button, Group, Number, PrefRow, PrefsDialog};
 
 use super::draw;
 use super::menu::preset_name;
@@ -102,7 +102,7 @@ pub fn length_number() -> Number {
 
 /// The settings window's viewport.
 pub fn viewport_id() -> ViewportId {
-    ViewportId::from_hash_of("shade-ruler-settings")
+    ViewportId::from_hash_of("anchan-ruler-settings")
 }
 
 /// The room left around the dialog for its shadow, in points.
@@ -139,7 +139,7 @@ struct State {
 }
 
 fn state_id() -> Id {
-    Id::unique("shade-ruler-settings-state")
+    Id::unique("anchan-ruler-settings-state")
 }
 
 fn state(ctx: &egui::Context) -> State {
@@ -236,7 +236,7 @@ pub fn body(ui: &mut Ui, cx: &mut Cx) -> bool {
     // The window's height less the shadow margins and the header: the content scrolls past it.
     let m = margin(&tokens);
     let max_h = (ctx.content_rect().height() - 2.0 * m - prefs::metrics(&tokens).header).max(0.0);
-    let dialog = PrefsDialog::new("shade-ruler-settings", TITLE).max_height(max_h);
+    let dialog = PrefsDialog::new("anchan-ruler-settings", TITLE).max_height(max_h);
     let mut page = 0;
     let out = dialog.show(&tokens, &ctx, &mut page, |ui, _| content(ui, cx));
     !out.close

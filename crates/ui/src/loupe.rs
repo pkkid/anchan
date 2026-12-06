@@ -26,15 +26,15 @@
 //! off; the pointer is hidden under it. `x` and `y` are pixels of the frozen desktop (physical
 //! pixels), whatever the window's scale.
 
+use anchan_core::{Color, PixelRect, RgbaImage};
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::checker::{color32, ink, paper};
+use anchan_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 use egui::{
     Align, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers, Pos2, Rect, Role, Sense,
     Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use serde_json::{Value, json};
-use shade_core::{Color, PixelRect, RgbaImage};
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::checker::{color32, ink, paper};
-use shade_ui_kit::widgets::pill::{Hint, HintBar, PILL_HEIGHT, ValuePill};
 
 use crate::dispatch::Cx;
 use crate::magnifier::{self, Lens, RING};
@@ -135,7 +135,7 @@ pub fn draw(
     busy: bool,
 ) -> Option<Request> {
     let ctx = ui.ctx().clone();
-    let id = Id::unique("shade-loupe");
+    let id = Id::unique("anchan-loupe");
     let picks = frozen.picks;
     let Some(area) = area.filter(|a| a.width > 0 && a.height > 0) else {
         // Look again soon: the compositor places the window in a frame or two.
@@ -464,7 +464,7 @@ fn multi_bar(ui: &mut Ui, t: &Tokens, screen: Rect, palette: Option<&str>, picks
         vec2(width, height),
     );
     // Not allocated: the bar floats over the loupe and never resizes its window.
-    let response = ui.interact(rect, Id::unique("shade-loupe-multi"), Sense::hover());
+    let response = ui.interact(rect, Id::unique("anchan-loupe-multi"), Sense::hover());
     let label = format!("{title}, {} colors, Enter to save", picks.len());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
     let radius = CornerRadius::same((height / 2.0) as u8);

@@ -7,16 +7,16 @@
 
 use std::path::Path;
 
+use anchan_core::{Color, Error};
+use anchan_doc::frame::Offset;
+use anchan_doc::style::{Opacity, Percent, Px};
+use anchan_doc::{
+    Aspect, Background, Border, EmbeddedImage, FrameField, FrameSettings, Gradient, Op, Shadow,
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use shade_core::{Color, Error};
-use shade_doc::frame::Offset;
-use shade_doc::style::{Opacity, Percent, Px};
-use shade_doc::{
-    Aspect, Background, Border, EmbeddedImage, FrameField, FrameSettings, Gradient, Op, Shadow,
-};
 
 use crate::looks;
 use crate::session::Session;
@@ -272,13 +272,13 @@ fn background_set(session: &mut Session, params: &Value) -> Result<Value, CmdErr
     set(session, FrameField::Background(bg))
 }
 
-/// Reads a background image file through the same decoders as `snap.open`. A `.shade` file
+/// Reads a background image file through the same decoders as `snap.open`. An `.anchan` file
 /// is refused: its screenshot is not meant as a backdrop.
 fn read_image(path: &Path) -> Result<EmbeddedImage, Error> {
     let (doc, format) = snap::read_file(path)?;
-    if format == snap::SourceFormat::Shade {
+    if format == snap::SourceFormat::Anchan {
         return Err(Error::bad_params(format!(
-            "{} is a .shade document; a background is a PNG, JPEG or WebP image",
+            "{} is an .anchan document; a background is a PNG, JPEG or WebP image",
             path.display()
         )));
     }

@@ -1,4 +1,4 @@
-//! `cargo xtask`: Shade's project tooling. `cargo xtask ci` is the local gate.
+//! `cargo xtask`: Anchan's project tooling. `cargo xtask ci` is the local gate.
 #![forbid(unsafe_code)]
 
 mod ci;
@@ -18,7 +18,7 @@ tasks:
   ci [--quick | --deep]
                  the local gate: fmt, clippy, test, layers, deps, test-layout
                  --quick skips heavy tests (#[ignore = \"heavy: ...\"])
-                 --deep runs 1024 cases per property test (SHADE_DEEP_TESTS=1)
+                 --deep runs 1024 cases per property test (ANCHAN_DEEP_TESTS=1)
   fmt | clippy | test | layers | deps | test-layout
                  run one step of the gate on its own (test also takes --quick or --deep)
   help           show this message";

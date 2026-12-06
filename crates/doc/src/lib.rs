@@ -4,10 +4,10 @@
 //! A [`Document`] is the source image plus [`FrameSettings`], two crops, a rotation and an
 //! ordered list of [`Annotation`]s whose geometry is in source-image pixels
 //! (docs/architecture.md §6). Every change is an [`Op`] applied by [`Document::apply`], which
-//! returns the op that undoes it exactly. Documents serialize to the `.shade` JSON format with
-//! the source image embedded as PNG ([`Document::to_shade`], [`Document::from_shade`]).
+//! returns the op that undoes it exactly. Documents serialize to the `.anchan` JSON format with
+//! the source image embedded as PNG ([`Document::to_anchan`], [`Document::from_anchan`]).
 //!
-//! The crate does no I/O and no rendering; `shade-render` draws a document and `shade-fs`
+//! The crate does no I/O and no rendering; `anchan-render` draws a document and `anchan-fs`
 //! writes it.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

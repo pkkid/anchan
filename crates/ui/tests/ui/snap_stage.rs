@@ -6,14 +6,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use anchan_engine::Tool;
+use anchan_ui::snap::stage::IMAGE_LABEL;
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use base64::Engine as _;
 use egui::{DroppedFile, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
-use shade_engine::Tool;
-use shade_ui::snap::stage::IMAGE_LABEL;
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::snap_support::{TempPng, annotations, run, setting, snap_state};
 use crate::support::{App, WIDE, app, harness, sent};
@@ -424,7 +424,7 @@ fn ctrl_v_pastes_the_clipboard_image() {
     let (app, mut ui, _png) = editor("paste");
     // Put the image on the Fixture clipboard the way the user would: Copy.
     let copy = app.borrow_mut().run("snap.copy", json!({}));
-    assert!(matches!(copy, shade_ui::Run::Started(_)), "{copy:?}");
+    assert!(matches!(copy, anchan_ui::Run::Started(_)), "{copy:?}");
     ui.run().unwrap();
     run(&app, "snap.new", json!({}));
     ui.run().unwrap();

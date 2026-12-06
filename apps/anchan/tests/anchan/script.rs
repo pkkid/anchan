@@ -1,14 +1,14 @@
-//! `shade run script.jsonl`: one envelope line per step, the same as running the steps in
+//! `anchan run script.jsonl`: one envelope line per step, the same as running the steps in
 //! order on one `Session`.
 //!
 //! A workflow is a list of `(id, params)` steps. [`check_workflow`] writes it as a script,
 //! runs it, and compares every line with an in-process `Session`, so a new workflow (such as
 //! the palette one, once the palette commands land) is one more list of steps.
 
+use anchan_fs::testing::TempDir;
 use serde_json::{Value, json};
-use shade_fs::testing::TempDir;
 
-use crate::support::{Run, TestResult, expected, shade, shade_with_stdin};
+use crate::support::{Run, TestResult, anchan, anchan_with_stdin, expected};
 
 type Step = (&'static str, Value);
 
@@ -30,7 +30,7 @@ fn run_file(script: impl AsRef<[u8]>, flags: &[&str]) -> Result<Run, Box<dyn std
     std::fs::write(&path, script.as_ref())?;
     let mut args = vec!["run", path.to_str().ok_or("temp path is not UTF-8")?];
     args.extend_from_slice(flags);
-    shade(&args)
+    anchan(&args)
 }
 
 /// Runs the steps as a script and checks each printed line matches a `Session` running the
@@ -123,7 +123,7 @@ fn stops_after_quit() -> TestResult {
 #[test]
 fn reads_stdin_and_skips_blank_lines() -> TestResult {
     let script = "{\"id\": \"app.about\"}\n\n   \n{\"id\": \"app.commands\", \"params\": {\"filter\": \"quit\"}}\n";
-    let out = shade_with_stdin(&["run", "-"], script)?;
+    let out = anchan_with_stdin(&["run", "-"], script)?;
     assert_eq!(out.code, Some(0), "{}", out.stderr);
     let want = expected(&[
         ("app.about", Value::Null),
@@ -169,7 +169,7 @@ fn empty_script_succeeds_with_no_output() -> TestResult {
 fn missing_script_is_a_usage_error() -> TestResult {
     let dir = TempDir::new("cli-script-missing")?;
     let path = dir.path().join("absent.jsonl");
-    let out = shade(&["run", path.to_str().ok_or("utf-8")?])?;
+    let out = anchan(&["run", path.to_str().ok_or("utf-8")?])?;
     assert_eq!(out.code, Some(2));
     assert!(out.stderr.contains("cannot read script"), "{}", out.stderr);
     assert!(out.stdout.is_empty());

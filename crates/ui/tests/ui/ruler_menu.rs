@@ -7,14 +7,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use anchan_engine::{Session, Tool, WindowRequest};
+use anchan_ui::ruler::{self, BODY_LABEL, menu, settings};
+use anchan_ui::{Cx, Dispatcher, Window};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Color32, Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
-use shade_engine::{Session, Tool, WindowRequest};
-use shade_ui::ruler::{self, BODY_LABEL, menu, settings};
-use shade_ui::{Cx, Dispatcher, Window};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{App, WIDE, app, button, harness, sent, toast_title};
 
@@ -299,11 +299,11 @@ fn a_click_on_the_ruler_dismisses_the_menu() {
 fn a_menu_open_when_the_ruler_hides_does_not_come_back_with_it() {
     let (app, mut ui) = open_menu();
     let hide = app.borrow_mut().run("ruler.hide", json!({}));
-    assert!(matches!(hide, shade_ui::Run::Done(_)), "{hide:?}");
+    assert!(matches!(hide, anchan_ui::Run::Done(_)), "{hide:?}");
     ui.run().unwrap();
     assert!(!ui.has(menu::KEEP_ON_TOP));
     let show = app.borrow_mut().run("ruler.show", json!({}));
-    assert!(matches!(show, shade_ui::Run::Done(_)), "{show:?}");
+    assert!(matches!(show, anchan_ui::Run::Done(_)), "{show:?}");
     ui.run().unwrap();
     assert!(app.borrow().is_open(Window::Ruler));
     assert!(!ui.has(menu::KEEP_ON_TOP), "the menu stays closed");

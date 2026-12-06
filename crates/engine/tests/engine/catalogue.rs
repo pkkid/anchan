@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use shade_engine::Session;
+use anchan_engine::Session;
 
 const DOC: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -90,7 +90,7 @@ fn every_row_has_a_known_status_and_valid_unique_ids() {
         assert!(!row.ids.is_empty(), "line {}: no id", row.line);
         for id in &row.ids {
             assert!(
-                shade_engine::registry::is_valid_id(id),
+                anchan_engine::registry::is_valid_id(id),
                 "line {}: `{id}`",
                 row.line
             );

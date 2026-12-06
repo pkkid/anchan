@@ -15,7 +15,7 @@ Done with M1 on one branch; review in [reviews/M0-M1.md](reviews/M0-M1.md).
   Remaining open questions are in product.md §7.
 - Create the workspace:
   - crates from architecture.md §1 (empty)
-  - `apps/shade`
+  - `apps/anchan`
   - pinned toolchain and clippy config
   - `cargo xtask ci` (fmt, clippy, tests, layers, deps), run locally as the real gate
   - a minimal GitHub Actions job: build and core tests on Windows and macOS only
@@ -32,12 +32,12 @@ Review in [reviews/M0-M1.md](reviews/M0-M1.md).
 - `core`, `fs`, `color` (models, parse, format, names), `engine` (Session, registry, execute,
   errors, undo, settings) and the Fixture platform.
 - Palette store and `palette.*` commands; `pick.*` commands that don't need a display.
-- `shade commands`, `shade run` (single command and `.jsonl` scripts) and `shade mcp`.
+- `anchan commands`, `anchan run` (single command and `.jsonl` scripts) and `anchan mcp`.
 - Contract tests over the registry: hostile params, schema fuzzing, unique ids, `needs_confirm`.
 
 **Exit:** an agent can create a palette, add and adjust colors and export a `.gpl` purely
 through MCP.
-Proven by `apps/shade/tests/shade/acceptance.rs`, which drives the real `shade mcp`.
+Proven by `apps/anchan/tests/anchan/acceptance.rs`, which drives the real `anchan mcp`.
 
 ## M2. Pick on GNOME ✅
 
@@ -50,9 +50,9 @@ Done with M3 and M4 on one branch; review in [reviews/M2-M4.md](reviews/M2-M4.md
 - `platform-linux`:
   - the Screenshot portal, used for the frozen-screen loupe
   - clipboard
-  - single-instance forwarding, so `shade pick` from a GNOME shortcut opens the loupe at once
+  - single-instance forwarding, so `anchan pick` from a GNOME shortcut opens the loupe at once
 
-**Exit:** bind `shade pick` to a key, pick a color from any window, and it is copied and saved
+**Exit:** bind `anchan pick` to a key, pick a color from any window, and it is copied and saved
 in "Picked today".
 
 Carried from M0-M1 (all done in M2-M4):
@@ -75,12 +75,12 @@ Review in [reviews/M2-M4.md](reviews/M2-M4.md).
   Looks.
 - Fingerprint tests for `render`, and `canvas` tests driven by synthetic events.
 
-**Exit:** `shade snap --area` gives a framed, annotated image on the clipboard. `shade run
+**Exit:** `anchan snap --area` gives a framed, annotated image on the clipboard. `anchan run
 snap.export` headless produces the same pixels as Save.
 
 Carried from M0-M1 (both done in M2-M4):
 
-- Move `RgbaImage` out of `shade-platform` once `render` needs an image type.
+- Move `RgbaImage` out of `anchan-platform` once `render` needs an image type.
 - Add the MCP helpers `doc_inspect` and `render_preview` (architecture.md §4).
 
 ## M4. Ruler ✅
@@ -108,15 +108,15 @@ survive a restart.
 Carried from M0-M1:
 
 - Replace the placeholder icon with real artwork.
-- The desktop entry actions (`shade snap --area`, `shade pick`, `shade ruler`) now work (M2-M4); confirm them in the packaged builds.
+- The desktop entry actions (`anchan snap --area`, `anchan pick`, `anchan ruler`) now work (M2-M4); confirm them in the packaged builds.
 
 Carried from M2-M4:
 
 - Run commands that can block on the desktop (portals, captures) on a worker thread, so the window never freezes: `Send` on `history::Change`, then `Dispatcher::pump` (#131).
-- Hide Shade's windows during a capture on Wayland (#137).
+- Hide Anchan's windows during a capture on Wayland (#137).
 - Bind the Snap output keys (Ctrl+C, Ctrl+Shift+C, Ctrl+S, Ctrl+Shift+S, Ctrl+U) and the menu shortcuts the mockups show, then show them in the menus (#156, #162).
-- Save a capture as an editable `.shade` file (#166).
-- A `ShadeApp` hook so a forward to a UI primary returns the real result, not `{"queued": id}` (#146).
+- Save a capture as an editable `.anchan` file (#166).
+- An `AnchanApp` hook so a forward to a UI primary returns the real result, not `{"queued": id}` (#146).
 - An on-accent text token, instead of borrowing the dark `fg` (#124).
 - The light-style pass, including `card_bg_raised` and `fg_dim` (#114), and lifting toasts above the palette tray (#155).
 - The Palettes library header from the mockup, and reuse the palette widgets in the mini picker (#155, #156).
@@ -147,7 +147,7 @@ Carried from M0-M1:
 Carried from M0-M1:
 
 - A `conflict` error code for files changed on disk (they use `io` today).
-- A streaming read in `fs`, so `shade run` accepts script files over 256 MiB.
+- A streaming read in `fs`, so `anchan run` accepts script files over 256 MiB.
 - Check the `.ase` Gray and Lab scales against real Adobe files.
 - MCP `outputSchema`, resources and tool-list paging.
 - Close the two documented race windows in `fs` (version check to rename; trashing a directory or symlink).

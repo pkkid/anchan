@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.pkkid.Shade</id>
+  <id>io.github.pkkid.Anchan</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Shade</name>
+  <name>Anchan</name>
   <summary>Mark up screenshots, pick colors and measure pixels</summary>
   <developer id="io.github.pkkid">
     <name>Michael Shepanski</name>
   </developer>
   <description>
-    <p>Shade bundles three small desktop tools that each open on their own, fast, from a
+    <p>Anchan bundles three small desktop tools that each open on their own, fast, from a
       keyboard shortcut or the tray.</p>
     <ul>
       <li>Snap: take a screenshot, mark it up, frame it, and copy or save it.</li>
@@ -17,12 +17,12 @@
       <li>Ruler: a pixel ruler that floats over everything, in any color.</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.pkkid.Shade.desktop</launchable>
-  <url type="homepage">https://github.com/pkkid/shade</url>
-  <url type="bugtracker">https://github.com/pkkid/shade/issues</url>
-  <url type="vcs-browser">https://github.com/pkkid/shade</url>
+  <launchable type="desktop-id">io.github.pkkid.Anchan.desktop</launchable>
+  <url type="homepage">https://github.com/pkkid/anchan</url>
+  <url type="bugtracker">https://github.com/pkkid/anchan/issues</url>
+  <url type="vcs-browser">https://github.com/pkkid/anchan</url>
   <provides>
-    <binary>shade</binary>
+    <binary>anchan</binary>
   </provides>
   <categories>
     <category>Graphics</category>

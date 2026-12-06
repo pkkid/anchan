@@ -11,13 +11,13 @@
 //! starts on the start screen. "Unsaved" means dirty and not copied since the last change.
 //! Esc, or dismissing the file chooser of Save as, keeps the window open.
 
+use anchan_ui_kit::tokens::title_large_style;
+use anchan_ui_kit::widgets::{Button, dialog};
 use egui::{
     Align, Align2, Area, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Order,
     RichText, Role, Stroke, Ui, Vec2, WidgetInfo,
 };
 use serde_json::json;
-use shade_ui_kit::tokens::title_large_style;
-use shade_ui_kit::widgets::{Button, dialog};
 
 use super::export::{ExportState, SaveAs, Saved, fingerprint};
 use crate::dispatch::{Cx, Run, Ticket};
@@ -196,7 +196,7 @@ fn dialog_ui(ui: &Ui, cx: &mut Cx, state: &mut CloseState) -> Option<Choice> {
     let c = t.colors;
     let g = t.spacing.grid;
     let m = dialog::metrics(&t);
-    let id = Id::unique("shade-snap-close");
+    let id = Id::unique("anchan-snap-close");
     // Focus the default on the first frame the dialog shows.
     let shown_key = id.with("shown-pass");
     let pass = ctx.cumulative_pass_nr();

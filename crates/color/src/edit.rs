@@ -4,7 +4,7 @@
 //! Changing one channel never touches the others, so a hue survives zero saturation and
 //! black, and repeated edits never drift. The sRGB [`Color`] is derived on demand.
 
-use shade_core::{Color, ValueError};
+use anchan_core::{Color, ValueError};
 
 use crate::convert::{Cmyk, Hsl, Hsv, Oklab, Oklch, wrap_hue};
 use crate::gamut::map_oklch;

@@ -1,4 +1,4 @@
-//! Integration tests for shade-engine: the built-in registry as a whole. Each area is a module
+//! Integration tests for anchan-engine: the built-in registry as a whole. Each area is a module
 //! in `tests/engine/`; `support` holds the helpers they share.
 
 #[path = "engine/support.rs"]

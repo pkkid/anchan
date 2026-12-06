@@ -4,14 +4,14 @@
 //! corner sits on a pixel boundary, so every cell is the same size and every grid line is one
 //! sharp pixel.
 
+use anchan_core::{PixelRect, RgbaImage};
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::checker::{cached_texture, color32, ink, paper};
 use egui::epaint::RectShape;
 use egui::{
     Color32, ColorImage, CornerRadius, Id, Pos2, Rect, Stroke, StrokeKind, TextureOptions, Ui,
     Vec2, pos2,
 };
-use shade_core::{PixelRect, RgbaImage};
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::checker::{cached_texture, color32, ink, paper};
 
 /// Width of the frame around the magnifier.
 pub const RING: f32 = 4.0;

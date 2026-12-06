@@ -1,6 +1,6 @@
 //! The header bar (docs/ux-guidelines.md §2, §8): 48 px in `headerbar_bg` with a bottom
 //! border, start content, a centered title and subtitle, end content, and the window buttons
-//! where GNOME's `button-layout` setting puts them. Shade draws its own decorations, so the
+//! where GNOME's `button-layout` setting puts them. Anchan draws its own decorations, so the
 //! header bar reports window button clicks and the caller runs the matching command.
 
 use egui::{

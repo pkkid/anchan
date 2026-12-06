@@ -5,6 +5,6 @@
 /target/
 
 # Mockup generator build output
-/mockups/generator/shade.jsonl
+/mockups/generator/anchan.jsonl
 /mockups/generator/loupe.png
 /mockups/generator/__pycache__/

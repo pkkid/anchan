@@ -1,5 +1,5 @@
 [package]
-name = "shade-canvas"
+name = "anchan-canvas"
 description = "Toolkit-agnostic editor controller: tool state machines, hit testing, handles and snapping."
 version.workspace = true
 edition.workspace = true
@@ -9,8 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shade-core.workspace = true
-shade-doc.workspace = true
+anchan-core.workspace = true
+anchan-doc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

@@ -49,7 +49,7 @@ pub use toast::{Toast, ToastEvent, Toasts};
 
 /// The color model types the color slider takes, so a frontend can name a model without
 /// depending on the color crate itself.
-pub use shade_color::{Model, ModelColor};
+pub use anchan_color::{Model, ModelColor};
 
 use egui::{
     Color32, CornerRadius, EventFilter, Frame, Id, Painter, Pos2, Rect, Response, Stroke,

@@ -1,8 +1,8 @@
-//! A scripted MCP client for tests, in this crate and in the app (`shade mcp` run as a
+//! A scripted MCP client for tests, in this crate and in the app (`anchan mcp` run as a
 //! subprocess).
 //!
 //! [`Client`] speaks newline-delimited JSON-RPC over any reader and writer. [`spawn`] starts a
-//! command (such as the `shade` binary with `mcp`) and connects a client to its stdin and
+//! command (such as the `anchan` binary with `mcp`) and connects a client to its stdin and
 //! stdout. [`transcript`] runs a [`Server`] in process over fixed input and returns every
 //! line it wrote.
 
@@ -91,7 +91,7 @@ impl<W: Write, R: BufRead> Client<W, R> {
             json!({
                 "protocolVersion": version,
                 "capabilities": {},
-                "clientInfo": { "name": "shade-test-client", "version": "0" },
+                "clientInfo": { "name": "anchan-test-client", "version": "0" },
             }),
         )?;
         self.notify("notifications/initialized", json!({}))?;

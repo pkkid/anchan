@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use shade_core::{Color, Error};
+use anchan_core::{Color, Error};
 
 use crate::convert::{Cmyk, Hsl, Hsv, Oklab, Oklch};
 use crate::format::Format;

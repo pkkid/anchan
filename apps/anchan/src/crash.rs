@@ -1,5 +1,5 @@
 //! The crash log: a panic is appended to `crash.log` in the data dir (on Linux
-//! `~/.local/share/shade/crash.log`) with its message, place and backtrace, after the usual
+//! `~/.local/share/anchan/crash.log`) with its message, place and backtrace, after the usual
 //! report on stderr. A crash in a launch from the desktop has no terminal to show it, so the
 //! log is what is left to look at.
 
@@ -15,7 +15,7 @@ pub const FILE: &str = "crash.log";
 
 /// Installs the hook. Without a data dir (no `HOME`) panics only reach stderr.
 pub fn install() {
-    let Ok(dirs) = shade_fs::AppDirs::from_env() else {
+    let Ok(dirs) = anchan_fs::AppDirs::from_env() else {
         return;
     };
     let path = dirs.data_dir().join(FILE);
@@ -26,7 +26,7 @@ pub fn install() {
     }));
 }
 
-/// One entry: when, the Shade version, the message and place, and the backtrace.
+/// One entry: when, the Anchan version, the message and place, and the backtrace.
 fn report(info: &PanicHookInfo<'_>) -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -43,7 +43,7 @@ fn report(info: &PanicHookInfo<'_>) -> String {
     let thread = std::thread::current();
     let thread = thread.name().unwrap_or("unnamed");
     format!(
-        "--- crash at unix time {secs}, shade {}\nthread '{thread}' panicked at {place}:\n{message}\n{}\n",
+        "--- crash at unix time {secs}, anchan {}\nthread '{thread}' panicked at {place}:\n{message}\n{}\n",
         env!("CARGO_PKG_VERSION"),
         Backtrace::force_capture()
     )
@@ -55,7 +55,7 @@ fn append(path: &Path, info: &PanicHookInfo<'_>) -> std::io::Result<()> {
     }
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     file.write_all(report(info).as_bytes())?;
-    eprintln!("shade: crash report saved to {}", path.display());
+    eprintln!("anchan: crash report saved to {}", path.display());
     Ok(())
 }
 
@@ -65,7 +65,7 @@ mod tests {
 
     #[test]
     fn a_panic_is_appended_to_the_log() {
-        let dir = std::env::temp_dir().join(format!("shade-crash-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anchan-crash-{}", std::process::id()));
         let path = dir.join(FILE);
         let _ = std::fs::remove_dir_all(&dir);
         let previous = std::panic::take_hook();

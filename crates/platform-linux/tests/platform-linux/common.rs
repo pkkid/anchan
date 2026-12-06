@@ -1,8 +1,8 @@
 //! Helpers shared by the portal test modules: the failure table every service maps the same
 //! way, and child test processes whose session bus leads nowhere.
 
-use shade_core::ErrorCode;
-use shade_platform_linux::Failure;
+use anchan_core::ErrorCode;
+use anchan_platform_linux::Failure;
 
 /// Every portal failure the services must tell apart, with the code each maps to.
 pub fn failures() -> [(Failure, ErrorCode); 4] {
@@ -15,9 +15,9 @@ pub fn failures() -> [(Failure, ErrorCode); 4] {
 }
 
 /// The session bus address the child checks run with. Nothing listens there.
-const NO_BUS: &str = "unix:path=/nonexistent/shade-M2.11-bus";
+const NO_BUS: &str = "unix:path=/nonexistent/anchan-M2.11-bus";
 /// What a child check prints once it really ran against [`NO_BUS`].
-const RAN: &str = "shade-no-bus-check-ran";
+const RAN: &str = "anchan-no-bus-check-ran";
 
 /// Whether this process runs with the [`NO_BUS`] address. Child checks do nothing otherwise,
 /// so running them in the normal test run (or with `--include-ignored`) never reaches the

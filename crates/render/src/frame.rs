@@ -2,7 +2,7 @@
 //! corner radius, shadow, border, aspect ratio and auto balance (docs/product.md §2, Frame).
 //!
 //! [`Frame`] is the renderer's own copy of the frame settings. `render` and `doc` share layer
-//! L1, so the renderer cannot read `shade_doc::FrameSettings`; a higher crate maps one onto the
+//! L1, so the renderer cannot read `anchan_doc::FrameSettings`; a higher crate maps one onto the
 //! other. Values are checked again here ([`Frame::check`]), so a caller that skips `doc`'s
 //! checks still gets `bad_params`, never a panic or a huge allocation.
 //!
@@ -20,9 +20,9 @@
 //! content edge, so it never changes the layout. The shadow is black, blurred by our own box
 //! blur, and offset downward (upward when negative).
 
-use shade_core::geometry::PixelRect;
-use shade_core::image::MAX_PIXELS;
-use shade_core::{Color, Error, RgbaImage};
+use anchan_core::geometry::PixelRect;
+use anchan_core::image::MAX_PIXELS;
+use anchan_core::{Color, Error, RgbaImage};
 use tiny_skia::{
     FillRule, FilterQuality, Mask, Paint, Pattern, Pixmap, PremultipliedColorU8, Rect, SpreadMode,
     Stroke, Transform,

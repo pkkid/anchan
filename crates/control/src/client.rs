@@ -5,15 +5,15 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::time::Duration;
 
+use anchan_core::{Error, ErrorCode, Result};
 use serde_json::{Value, json};
-use shade_core::{Error, ErrorCode, Result};
 
 use crate::{ANSWER_TIMEOUT, Line, MAX_LINE_BYTES, TokenFile, read_line, token, write_line};
 
 /// How long connecting, and a ping, may take before the primary counts as gone.
 const PING_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// One connection to a running Shade.
+/// One connection to a running Anchan.
 #[derive(Debug)]
 pub struct Client {
     reader: BufReader<TcpStream>,
@@ -22,13 +22,13 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connects to the Shade whose token file is in `data_dir`. Fails with `not_found` when
+    /// Connects to the Anchan whose token file is in `data_dir`. Fails with `not_found` when
     /// there is no readable token file, and `io` when nothing answers on its port.
     pub fn connect(data_dir: &Path) -> Result<Client> {
         match token::read(data_dir)? {
             (Some(file), _) => Client::connect_to(&file),
             (None, _) => Err(Error::not_found(format!(
-                "no running Shade: no valid {} in {}",
+                "no running Anchan: no valid {} in {}",
                 token::TOKEN_FILE,
                 data_dir.display()
             ))),
@@ -41,7 +41,7 @@ impl Client {
         let stream = TcpStream::connect_timeout(&addr, PING_TIMEOUT).map_err(|e| {
             Error::new(
                 ErrorCode::Io,
-                format!("cannot reach the running Shade on port {}: {e}", file.port),
+                format!("cannot reach the running Anchan on port {}: {e}", file.port),
             )
         })?;
         let _ = stream.set_nodelay(true);
@@ -53,7 +53,7 @@ impl Client {
         })
     }
 
-    /// Checks the other end is a Shade that knows our token. Returns its process id.
+    /// Checks the other end is an Anchan that knows our token. Returns its process id.
     pub fn ping(&mut self) -> Result<u32> {
         let line = json!({ "token": self.token }).to_string();
         let answer = self.exchange(line.as_bytes(), PING_TIMEOUT)?;
@@ -69,7 +69,7 @@ impl Client {
             .ok_or_else(|| Error::new(ErrorCode::Io, "ping answer has no pid"))
     }
 
-    /// Runs one command in the running Shade and returns its envelope line as JSON text.
+    /// Runs one command in the running Anchan and returns its envelope line as JSON text.
     pub fn request(&mut self, id: &str, params: &Value) -> Result<String> {
         let line = json!({ "token": self.token, "id": id, "params": params }).to_string();
         self.send_line(line.as_bytes())
@@ -92,7 +92,7 @@ impl Client {
             Line::TooLong => Err(Error::new(ErrorCode::Io, "the answer line is too long")),
             Line::Eof => Err(Error::new(
                 ErrorCode::Io,
-                "the running Shade closed the connection without answering",
+                "the running Anchan closed the connection without answering",
             )),
         }
     }

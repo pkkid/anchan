@@ -1,23 +1,23 @@
 //! Settings (docs/architecture.md §8): typed keys with defaults, kept in the `settings`
-//! section of the config file (`shade.json`, see [`crate::config`]).
+//! section of the config file (`anchan.json`, see [`crate::config`]).
 //!
-//! - Every key Shade knows is listed in [`KEYS`] with its type and default. Reading a key that
+//! - Every key Anchan knows is listed in [`KEYS`] with its type and default. Reading a key that
 //!   is not stored, or whose stored value has the wrong type, gives the default.
 //! - A dotted key is a path of nested objects: `snap.after_capture.copy` is
 //!   `{"settings": {"snap": {"after_capture": {"copy": true}}}}`.
-//! - Keys Shade does not know (from a newer version, or added by hand) and their order survive
+//! - Keys Anchan does not know (from a newer version, or added by hand) and their order survive
 //!   a save. Comments cannot: JSON has none.
 //! - Each change goes through [`Config::edit_section`], which re-reads the file, applies one key
-//!   and writes it back atomically with the version it read. A file Shade cannot use is never
+//!   and writes it back atomically with the version it read. A file Anchan cannot use is never
 //!   overwritten: reads fall back to the defaults and changes fail until it is fixed.
 
-use serde_json::{Map, Value, json};
-use shade_color::Format;
-use shade_core::{Error, ErrorCode, Result};
-use shade_doc::AnnotationKind;
-use shade_doc::style::{
+use anchan_color::Format;
+use anchan_core::{Error, ErrorCode, Result};
+use anchan_doc::AnnotationKind;
+use anchan_doc::style::{
     ArrowStyle, HideStyle, LineStyle, NumberStyle, ShapeStyle, StrokeStyle, TextStyle,
 };
+use serde_json::{Map, Value, json};
 
 use crate::config::Config;
 
@@ -60,7 +60,7 @@ pub enum Kind {
         /// The largest coordinate.
         max: i64,
     },
-    /// An annotation tool's style: an object of that kind's style type (`shade_doc::style`),
+    /// An annotation tool's style: an object of that kind's style type (`anchan_doc::style`),
     /// every field given. Stored as the style serializes.
     Style(AnnotationKind),
 }
@@ -110,7 +110,7 @@ pub struct KeySpec {
 const STYLES: &[&str] = &["system", "light", "dark"];
 const CLOSE: &[&str] = &["ask", "copy-close", "close"];
 const AFTER_PICK: &[&str] = &["copy-show", "copy", "show"];
-/// The copy format ids, taken from `shade_color::Format` so settings and the color crate can
+/// The copy format ids, taken from `anchan_color::Format` so settings and the color crate can
 /// never disagree.
 const FORMATS: &[&str] = &format_ids();
 
@@ -398,7 +398,7 @@ impl KeySpec {
                 let want = || bad("a color, such as #3584e4 or rgb(53, 132, 228)".into());
                 let text = value.as_str().ok_or_else(want)?;
                 // The parser refuses text over its own size limit.
-                let parsed = shade_color::parse(text).map_err(|_| want())?;
+                let parsed = anchan_color::parse(text).map_err(|_| want())?;
                 Ok(json!(Format::Hex.write(parsed.color)))
             }
             Kind::Point { min, max } => {
@@ -588,7 +588,7 @@ fn current(section: Option<&Map<String, Value>>, spec: &KeySpec) -> Value {
     stored_in(section, spec).unwrap_or_else(|| spec.default.to_json())
 }
 
-/// Refuses to replace or remove an object at a setting's key: it may hold keys Shade does not
+/// Refuses to replace or remove an object at a setting's key: it may hold keys Anchan does not
 /// know.
 fn not_an_object(value: Option<&Value>, key: &str) -> Result<()> {
     match value {
@@ -687,12 +687,12 @@ fn remove(section: &mut Map<String, Value>, spec: &KeySpec) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_fs::testing::TempDir;
+    use anchan_fs::testing::TempDir;
     use std::path::{Path, PathBuf};
 
     fn temp() -> (TempDir, PathBuf) {
         let dir = TempDir::new("m1.9-settings").unwrap();
-        let path = dir.path().join("config").join("shade.json");
+        let path = dir.path().join("config").join("anchan.json");
         (dir, path)
     }
 
@@ -910,7 +910,7 @@ mod tests {
         let original = r#"{
   "future": {"mode": 3},
   "settings": {
-    "general": {"style": "dark", "from_newer_shade": [1, 2.5, "x", null]},
+    "general": {"style": "dark", "from_newer_anchan": [1, 2.5, "x", null]},
     "snap": {"after_capture": {"copy": false, "flash": true}},
     "plugin": {"z": 1, "a": 2}
   },
@@ -931,7 +931,7 @@ mod tests {
             json!({
                 "future": {"mode": 3},
                 "settings": {
-                    "general": {"style": "light", "from_newer_shade": [1, 2.5, "x", null]},
+                    "general": {"style": "light", "from_newer_anchan": [1, 2.5, "x", null]},
                     "snap": {"after_capture": {"flash": true, "save": true}},
                     "plugin": {"z": 1, "a": 2},
                 },
@@ -943,14 +943,14 @@ mod tests {
         assert_eq!(keys(&back["settings"]), ["general", "snap", "plugin"]);
         assert_eq!(
             keys(&back["settings"]["general"]),
-            ["style", "from_newer_shade"]
+            ["style", "from_newer_anchan"]
         );
         assert_eq!(keys(&back["settings"]["plugin"]), ["z", "a"]);
     }
 
     #[test]
     fn the_retired_remember_default_key_is_unknown_but_kept() {
-        // Shade before "Save as default" stored a `snap.remember_default` switch. An old file
+        // Anchan before "Save as default" stored a `snap.remember_default` switch. An old file
         // still loads, its tool styles still read, and the old key stays as it was.
         let (_dir, path) = temp();
         write(

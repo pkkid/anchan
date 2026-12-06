@@ -1,5 +1,5 @@
 //! The bundled fonts as egui families: Adwaita Sans for text and Adwaita Mono for values (hex,
-//! numbers, CLI lines). The files live in `shade_render::fonts`, so the UI and every render use
+//! numbers, CLI lines). The files live in `anchan_render::fonts`, so the UI and every render use
 //! one font set.
 //!
 //! Adwaita Sans ships as one variable font, so the medium and bold faces are the same file at
@@ -15,7 +15,7 @@ use std::sync::Arc;
 use egui::epaint::text::{FontData, FontDefinitions, FontTweak, VariationCoords};
 use egui::{Context, FontFamily};
 
-pub use shade_render::fonts::{ADWAITA_MONO, ADWAITA_SANS};
+pub use anchan_render::fonts::{ADWAITA_MONO, ADWAITA_SANS};
 
 /// Font data names, as egui knows them: regular, medium and bold Adwaita Sans, and Adwaita Mono.
 pub const SANS: &str = "Adwaita Sans";

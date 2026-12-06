@@ -1,18 +1,18 @@
 //! The Snap Style and Layers tabs: snapshots against the mockups, a width drag as one undo
 //! step, tool styles, choices and colors, and selecting, reordering and deleting in Layers.
 
+use anchan_core::Color;
+use anchan_engine::{Session, Tool};
+use anchan_ui::snap::layers::drop_index;
+use anchan_ui::snap::style::recolor;
+use anchan_ui::{Cx, Dispatcher};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::widgets::Icon;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_engine::{Session, Tool};
-use shade_ui::snap::layers::drop_index;
-use shade_ui::snap::style::recolor;
-use shade_ui::{Cx, Dispatcher};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::widgets::Icon;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::snap_support::{
     TempPng, annotations, drag, press, rect, run, sent_params, setting, snap_state,

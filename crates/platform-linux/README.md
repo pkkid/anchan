@@ -1,6 +1,6 @@
-# shade-platform-linux
+# anchan-platform-linux
 
-Linux backend for `shade-platform`: xdg-desktop-portal services via ashpd, the X11 clipboard,
+Linux backend for `anchan-platform`: xdg-desktop-portal services via ashpd, the X11 clipboard,
 the upload launcher, single instance over D-Bus, and Wayland window effects and monitor layout.
 
 | Module | What it holds |
@@ -14,12 +14,12 @@ the upload launcher, single instance over D-Bus, and Wayland window effects and 
 | `launcher` | `LinuxLauncher` (`Launcher`): `run`, the upload command through `/bin/sh` with a timeout and output cap, and "Open with..." over the `Opener` seam, with `DesktopOpener` (the OpenURI portal) the real one. |
 | `monitors` | `WaylandMonitors` (`Monitors`, Linux only): the monitor layout from `xdg-output`, on a short connection of its own to `WAYLAND_DISPLAY` (never `WAYLAND_SOCKET`, which is winit's). Logical position and size come from `xdg_output`, the physical size from the output's current mode, so the scale is exact under fractional scaling. `layout_of` turns what was heard into a `MonitorLayout` and is the tested part; off Wayland or without `xdg-output` it is `unsupported`. |
 | `effects` | `WaylandEffects` (`WindowEffects`, Linux only): the ruler's blur through `ext-background-effect-v1`, bound on the window's own `wl_display` (winit's) with a separate event queue, the surface taken from the window's borrowed Wayland handle. An effect whose surface is gone is only destroyed, since a blur region on a destroyed surface is a protocol error. The crate is `deny(unsafe_code)` for its two scoped `allow`s here. |
-| `instance` | `DbusInstance` (`Instance` on the session bus name `io.github.pkkid.Shade`) and the checks the primary runs on every forwarded call. |
+| `instance` | `DbusInstance` (`Instance` on the session bus name `io.github.pkkid.Anchan`) and the checks the primary runs on every forwarded call. |
 
 A private `uri` module holds the `file://` URI decoding that the clipboard, Screenshot and
 FileChooser share.
 
-`shade_platform_linux::platform()` builds the Linux `Platform`: the portals (Screenshot,
+`anchan_platform_linux::platform()` builds the Linux `Platform`: the portals (Screenshot,
 PickColor, Settings, FileChooser), the X11 clipboard, the launcher, single instance over D-Bus,
 and the Wayland window effects and monitor layout, with `Fixture` services for what is not
 built yet (shortcuts, tray, notifier). Building it touches no desktop; each service connects
@@ -29,7 +29,7 @@ when first called.
 
 Portal services talk to xdg-desktop-portal through `ashpd` 0.13 on `zbus` 5 with zbus's own
 `async-io` executor: pure Rust, no tokio, and the same zbus AccessKit already brings in. Every
-call goes through the `PortalBackend` seam, so the call Shade builds and the way it handles the
+call goes through the `PortalBackend` seam, so the call Anchan builds and the way it handles the
 answer are tested with a fake portal and no bus (`tests/platform-linux/screenshot.rs` and
 `pick_color.rs`). Only the `Desktop*` backends talk to the portals.
 
@@ -50,13 +50,13 @@ answer are tested with a fake portal and no bus (`tests/platform-linux/screensho
 - `Screen` asks for a non-interactive capture of every monitor (one image of the whole
   desktop; `WaylandMonitors` says which pixels are which monitor). `Area` and `Window` ask for
   an interactive one: GNOME shows its own screenshot UI and the user picks the area or window
-  there; Shade cannot preselect which. With a window, Shade's area capture uses its own
-  selector over a `Screen` capture instead, so `Area` is only asked without one (`shade run`,
+  there; Anchan cannot preselect which. With a window, Anchan's area capture uses its own
+  selector over a `Screen` capture instead, so `Area` is only asked without one (`anchan run`,
   MCP).
 - `pointer` is carried in `ScreenshotCall`, but the portal has no option for it, so
   `DesktopPortal` drops it. GNOME's interactive UI has its own pointer toggle.
-- The portal answers a `file://` URI. Shade decodes `%XX` escapes, refuses any other URI with
-  `io`, and reads the file with `shade_fs::read_limited` capped at `MAX_FILE_BYTES` (a
+- The portal answers a `file://` URI. Anchan decodes `%XX` escapes, refuses any other URI with
+  `io`, and reads the file with `anchan_fs::read_limited` capped at `MAX_FILE_BYTES` (a
   `MAX_PIXELS` image stored raw, plus 1 MiB). A larger file is `bad_params` after reading at
   most one byte past the cap. A file that is not a PNG is `io`.
 - The portal does not report the screen's scale, so a screenshot carries the scale set with
@@ -75,7 +75,7 @@ clamped, a NaN or infinity is `io`. The color is opaque.
 `PortalAppearance` reads `color-scheme` and `accent-color` in `org.freedesktop.appearance`.
 The UI asks every frame, so the bus is only used once:
 
-- **First call.** Subscribes to `SettingChanged` (on a `shade-settings` thread), then reads
+- **First call.** Subscribes to `SettingChanged` (on an `anchan-settings` thread), then reads
   both keys. Every later call answers from the cache.
 - **Changes.** The signal updates the cache from its thread; the UI sees the new value on its
   next call. A key the signal reports while the first read is under way keeps the signalled
@@ -91,7 +91,7 @@ The UI asks every frame, so the bus is only used once:
 
 ### FileChooser
 
-GNOME shows its own dialog; Shade asks for one local file.
+GNOME shows its own dialog; Anchan asks for one local file.
 
 - `open` sends `OpenFile` (one file, no folders); `save` sends `SaveFile` with the suggested
   name as `current_name`. Open drops the suggested name.
@@ -111,15 +111,15 @@ address is set, so `--include-ignored` or a filtered run never reaches the live 
 
 ## Single instance
 
-`DbusInstance` makes Shade single-instance by owning `io.github.pkkid.Shade` on the session
+`DbusInstance` makes Anchan single-instance by owning `io.github.pkkid.Anchan` on the session
 bus.
 
 - **Acquire.** Open a session bus connection of its own with the object at
-  `/io/github/pkkid/Shade` already served on it, then request the name with `DoNotQueue`.
+  `/io/github/pkkid/Anchan` already served on it, then request the name with `DoNotQueue`.
   Getting it (or already owning it) is `Primary`. Finding it taken (zbus answers `NameTaken`)
   is `Secondary`, and the object is taken down again. No session bus is `unsupported`, so the
   caller can fall back to the control channel.
-- **Forward.** A secondary calls `io.github.pkkid.Shade.Run(s id, s params_json) -> s` on the
+- **Forward.** A secondary calls `io.github.pkkid.Anchan.Run(s id, s params_json) -> s` on the
   name and returns the envelope text it answers. It checks the params first, so bad ones fail
   with `bad_params` without a round trip. No answer within 35 seconds, or a primary that is
   gone, is `io`.
@@ -135,7 +135,7 @@ bus.
   argument types or an unknown method are refused by zbus with a D-Bus error. The primary
   keeps serving after any of these.
 - **Envelopes.** This crate sits below the engine, so the primary's own error envelopes are
-  built from `shade_core::Error` in the engine's shape (`{"ok": false, "error": {code,
+  built from `anchan_core::Error` in the engine's shape (`{"ok": false, "error": {code,
   message}}`).
 - **Release.** Dropping a primary `DbusInstance` releases the name and closes its connection.
 - **Why its own connection.** zbus starts an object server added to a built connection on its
@@ -172,7 +172,7 @@ tested with a fake selection and no display (`tests/platform-linux/clipboard.rs`
 - **Caps.** At most `MAX_BYTES` (a `MAX_PIXELS` image stored raw, plus 1 MiB) is read; the size
   is checked before the data is fetched. A PNG over `MAX_PIXELS`, a broken PNG or data that is
   not a PNG fail with `io`.
-- **Errors.** No display to reach (no `$DISPLAY`, no socket, the server refused Shade) is
+- **Errors.** No display to reach (no `$DISPLAY`, no socket, the server refused Anchan) is
   `unsupported`. A connection that breaks or an owner that does not answer within 5 seconds is
   `io`. An owner that refuses a format reads as `None`. Nothing panics.
 
@@ -189,26 +189,26 @@ targets, `windows-sys`. `cargo xtask deps` rejects both here without new allow e
 Apache-2.0, no native code) for the wire format only, so it needs no allow entry.
 
 Each `formats` or `fetch` call opens its own connection. A `write` takes the selection and
-hands it to a background thread (`shade-clipboard`) that answers pastes until another app takes
-the clipboard or Shade exits.
+hands it to a background thread (`anchan-clipboard`) that answers pastes until another app takes
+the clipboard or Anchan exits.
 
-### When Shade exits
+### When Anchan exits
 
 The X11 selection dies with its owner, but Mutter's clipboard manager copies the clipboard as
 soon as an app sets it and serves that copy once the owner is gone. Checked on GNOME Shell 51:
-text and `image/png` (up to a 40 MB test payload) still paste after Shade exits. So in
-on-demand mode a picked color stays on the clipboard and Shade does not need to stay alive.
-Other desktops without a clipboard manager lose the contents when Shade exits.
+text and `image/png` (up to a 40 MB test payload) still paste after Anchan exits. So in
+on-demand mode a picked color stays on the clipboard and Anchan does not need to stay alive.
+Other desktops without a clipboard manager lose the contents when Anchan exits.
 
 Mutter stalls a Wayland paste when an `INCR` chunk arrives while that paste is waiting for data
-(it drops the pending read). With BIG-REQUESTS, Shade uses `INCR` only for data over about
-16 MB, so only a Wayland paste of something that large can still stall while Shade owns the
-clipboard. Mutter's own copy reads every size correctly, and Shade reads `INCR` from Mutter.
+(it drops the pending read). With BIG-REQUESTS, Anchan uses `INCR` only for data over about
+16 MB, so only a Wayland paste of something that large can still stall while Anchan owns the
+clipboard. Mutter's own copy reads every size correctly, and Anchan reads `INCR` from Mutter.
 
 ## Launcher
 
-- **Upload command.** `run(cmdline, file, timeout, max_output)` runs `/bin/sh -c cmdline shade
-  file` with `SHADE_FILE` set, standard input from `/dev/null`, and the shell leading its own
+- **Upload command.** `run(cmdline, file, timeout, max_output)` runs `/bin/sh -c cmdline anchan
+  file` with `ANCHAN_FILE` set, standard input from `/dev/null`, and the shell leading its own
   process group. Standard output comes back as UTF-8 (bad bytes become U+FFFD). A non-zero
   exit or a signal is `io` with up to `MAX_STDERR` (4 KiB) of standard error; the rest is
   drained so a chatty command never blocks. Past the timeout, or once it prints more than the
@@ -224,5 +224,5 @@ clipboard. Mutter's own copy reads every size correctly, and Shade reads `INCR` 
   refused `permission_denied`, no portal `unsupported`, anything else `io`. The tests use a
   fake `Opener` (`tests/platform-linux/launcher.rs`) and run only scripted `sh` commands.
 
-Test it alone with `cargo test -p shade-platform-linux`. No display, session bus or bus daemon
+Test it alone with `cargo test -p anchan-platform-linux`. No display, session bus or bus daemon
 is needed.

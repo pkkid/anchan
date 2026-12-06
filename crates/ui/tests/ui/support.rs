@@ -1,19 +1,19 @@
-//! Shared helpers: a `ShadeApp` on a Fixture session, driven frame by frame in the headless
+//! Shared helpers: an `AnchanApp` on a Fixture session, driven frame by frame in the headless
 //! harness. Nothing here opens a window or touches the desktop.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anchan_engine::{Session, Tool};
+use anchan_ui::{AnchanApp, Run};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::{Scheme, Tokens};
 use egui::{Event, Modifiers, PointerButton, Pos2, Vec2, ViewportCommand};
 use serde_json::{Value, json};
-use shade_engine::{Session, Tool};
-use shade_ui::{Run, ShadeApp};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::{Scheme, Tokens};
 
 /// The app, shared between the harness closure and the test.
-pub type App = Rc<RefCell<ShadeApp>>;
+pub type App = Rc<RefCell<AnchanApp>>;
 
 /// A wide window, above the narrow breakpoint.
 pub const WIDE: Vec2 = Vec2::new(1100.0, 720.0);
@@ -37,7 +37,7 @@ pub fn mini_app(scheme: Scheme, tool: Tool) -> App {
 
 /// An app over `session` with `tool` open, styled `scheme`.
 fn styled(session: Session, scheme: Scheme, tool: Tool) -> App {
-    let mut app = ShadeApp::new(session, tool).unwrap();
+    let mut app = AnchanApp::new(session, tool).unwrap();
     let set = app.run(
         "settings.set",
         json!({ "key": "general.style", "value": scheme.name() }),

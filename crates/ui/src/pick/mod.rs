@@ -10,10 +10,10 @@ pub mod formats;
 pub mod library;
 pub mod stage;
 
+use anchan_engine::{Context, Tool};
+use anchan_ui_kit::widgets::{Button, Icon};
 use egui::Ui;
 use serde_json::json;
-use shade_engine::{Context, Tool};
-use shade_ui_kit::widgets::{Button, Icon};
 
 use crate::dispatch::Cx;
 use crate::palette_tray;

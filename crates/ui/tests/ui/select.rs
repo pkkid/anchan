@@ -5,16 +5,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anchan_core::{PixelRect, RgbaImage};
+use anchan_engine::{Fixture, Monitor, Platform, Session, Tool};
+use anchan_ui::monitor::{self, Found, Probe};
+use anchan_ui::select::{self, LABEL};
+use anchan_ui::{AnchanApp, Cx, Dispatcher, Run, Window};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2};
 use serde_json::{Value, json};
-use shade_core::{PixelRect, RgbaImage};
-use shade_engine::{Fixture, Monitor, Platform, Session, Tool};
-use shade_ui::monitor::{self, Found, Probe};
-use shade_ui::select::{self, LABEL};
-use shade_ui::{Cx, Dispatcher, Run, ShadeApp, Window};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{App, WIDE, harness};
 
@@ -293,7 +293,7 @@ fn fixture_app() -> App {
     let session = Session::new()
         .unwrap()
         .with_platform(Platform::fixture(&fx));
-    let mut app = ShadeApp::new(session, Tool::Snap).unwrap();
+    let mut app = AnchanApp::new(session, Tool::Snap).unwrap();
     app.set_monitor_probe(Probe {
         root: Some("DP-2".into()),
         order: vec!["DP-1".into(), "DP-2".into()],

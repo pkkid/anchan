@@ -1,19 +1,19 @@
-//! The `ruler.*` commands through `Session::execute`: each change lands in `shade.json` and a
+//! The `ruler.*` commands through `Session::execute`: each change lands in `anchan.json` and a
 //! new session reads it back, rotate keeps the length, presets set every style field, drags
 //! coalesce, and bad params change nothing.
 #![cfg(test)]
 
 use std::path::PathBuf;
 
+use anchan_core::ErrorCode;
+use anchan_engine::{Config, Session, Tool, WindowRequest};
+use anchan_fs::AppDirs;
+use anchan_fs::testing::TempDir;
 use serde_json::{Value, json};
-use shade_core::ErrorCode;
-use shade_engine::{Config, Session, Tool, WindowRequest};
-use shade_fs::AppDirs;
-use shade_fs::testing::TempDir;
 
 use crate::support::{fails, run};
 
-/// A config dir in a temp dir, and sessions opened on it as separate runs of Shade would be.
+/// A config dir in a temp dir, and sessions opened on it as separate runs of Anchan would be.
 struct Disk {
     dir: TempDir,
 }
@@ -36,10 +36,10 @@ impl Disk {
     }
 
     fn file(&self) -> PathBuf {
-        self.dir.path().join("config").join("shade.json")
+        self.dir.path().join("config").join("anchan.json")
     }
 
-    /// The `ruler` part of the settings in `shade.json`.
+    /// The `ruler` part of the settings in `anchan.json`.
     fn on_disk(&self) -> Value {
         let text = std::fs::read_to_string(self.file()).unwrap();
         let doc: Value = serde_json::from_str(&text).unwrap();
@@ -140,7 +140,7 @@ fn each_command_is_saved_and_a_new_session_reads_it_back() {
         let stored = disk.on_disk();
         for (field, value) in want.as_object().unwrap() {
             assert_eq!(after[field], *value, "{id}: {field}");
-            assert_eq!(stored[field], *value, "{id}: {field} in shade.json");
+            assert_eq!(stored[field], *value, "{id}: {field} in anchan.json");
         }
     }
 }
@@ -360,7 +360,7 @@ fn rotate_and_flips_read_what_another_session_saved() {
     let disk = Disk::new();
     let mut one = disk.open();
     let mut two = disk.open();
-    // Both sessions read the file before either changed it, as two `shade run` calls might.
+    // Both sessions read the file before either changed it, as two `anchan run` calls might.
     run(&mut one, "ruler.rotate", json!({}));
     let v = run(&mut two, "ruler.rotate", json!({}));
     assert_eq!(v["previous"], json!({"orientation": "vertical"}));
@@ -591,7 +591,7 @@ fn window_commands_queue_one_request_each_with_a_window() {
 fn a_command_with_nothing_to_change_works_on_a_read_only_config() {
     let disk = Disk::new();
     std::fs::create_dir_all(disk.file().parent().unwrap()).unwrap();
-    // A newer Shade's file: readable, but this version will not overwrite it.
+    // A newer Anchan's file: readable, but this version will not overwrite it.
     std::fs::write(
         disk.file(),
         r#"{"version": 99, "settings": {"ruler": {"length": 800}}}"#,

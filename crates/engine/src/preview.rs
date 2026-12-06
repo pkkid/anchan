@@ -12,17 +12,17 @@
 //! - says which rectangle changed since the last preview, so the UI uploads only that.
 //!
 //! The pixels are the premultiplied form of what `snap.render` and `snap.export` give at the
-//! same scale: the same [`shade_render::Renderer`] code draws them. A `draft` (the shape being
+//! same scale: the same [`anchan_render::Renderer`] code draws them. A `draft` (the shape being
 //! drawn) arrives here already added to a copy of the document, so it is drawn and diffed as
 //! any annotation is.
 
 use std::fmt;
 
-use shade_core::Error;
-use shade_core::geometry::PixelRect;
-use shade_doc::Document;
-use shade_render::pipeline::Base;
-use shade_render::{Item, Pixmap, Renderer, Scene};
+use anchan_core::Error;
+use anchan_core::geometry::PixelRect;
+use anchan_doc::Document;
+use anchan_render::pipeline::Base;
+use anchan_render::{Item, Pixmap, Renderer, Scene};
 
 use crate::output;
 
@@ -179,7 +179,7 @@ fn same_base(old: &Document, new: &Document, items: &[Item]) -> bool {
 fn redacts(items: &[Item]) -> impl Iterator<Item = &Item> {
     items
         .iter()
-        .filter(|i| matches!(i, Item::Hide(h) if h.mode == shade_render::hide::Mode::Redact))
+        .filter(|i| matches!(i, Item::Hide(h) if h.mode == anchan_render::hide::Mode::Redact))
 }
 
 /// The bounding box of the pixels that differ between `old` and `new`, or `None` when their

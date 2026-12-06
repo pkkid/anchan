@@ -144,7 +144,7 @@ impl Texture {
 /// Rasterizes `primitives` onto a `size` pixel pixmap filled with `background`.
 ///
 /// Positions are in points and scaled by `pixels_per_point`. Paint callbacks are skipped: no
-/// Shade widget uses them.
+/// Anchan widget uses them.
 pub fn rasterize(
     primitives: &[ClippedPrimitive],
     textures: &Textures,

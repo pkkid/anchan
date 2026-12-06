@@ -1,9 +1,9 @@
 //! `PortalSampler` over the fake portal from `screenshot.rs`: colors and error codes.
 
-use shade_core::{Color, ErrorCode};
-use shade_platform::ColorSampler;
-use shade_platform_linux::pick_color::color_of;
-use shade_platform_linux::{Parent, PortalSampler};
+use anchan_core::{Color, ErrorCode};
+use anchan_platform::ColorSampler;
+use anchan_platform_linux::pick_color::color_of;
+use anchan_platform_linux::{Parent, PortalSampler};
 
 use super::common::failures;
 use super::screenshot::Fake;
@@ -12,14 +12,14 @@ use super::screenshot::Fake;
 fn a_picked_color_comes_back_as_srgb() {
     let fake = Fake::answering_color([1.0, 0.5, 0.0]);
     let mut sampler = PortalSampler::new(fake.clone());
-    sampler.set_parent(Some(Parent::Wayland("shade".into())));
+    sampler.set_parent(Some(Parent::Wayland("anchan".into())));
     let color = sampler.pick().unwrap();
     assert_eq!(color, Color::rgb(1.0, 0.5, 0.0).unwrap());
     assert_eq!(color.a(), 1.0);
 
     let calls = fake.lock().color_calls.clone();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].parent, Some(Parent::Wayland("shade".into())));
+    assert_eq!(calls[0].parent, Some(Parent::Wayland("anchan".into())));
 }
 
 #[test]

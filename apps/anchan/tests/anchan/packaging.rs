@@ -1,4 +1,4 @@
-//! Checks that the Linux packaging files agree with the app identity in `shade_core::app`.
+//! Checks that the Linux packaging files agree with the app identity in `anchan_core::app`.
 //!
 //! The parse checks always run. When `desktop-file-validate` or `appstreamcli` is on `PATH`
 //! the files are also run through it.
@@ -8,7 +8,7 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::process::Command;
 
-use shade_core::app;
+use anchan_core::app;
 
 type TestResult = Result<(), Box<dyn Error>>;
 type Groups = BTreeMap<String, BTreeMap<String, String>>;
@@ -86,7 +86,7 @@ fn desktop_entry_matches_app_identity() -> TestResult {
 }
 
 #[test]
-fn desktop_actions_run_shade_cli_lines() -> TestResult {
+fn desktop_actions_run_anchan_cli_lines() -> TestResult {
     let groups = parse_desktop(&std::fs::read_to_string(desktop_path())?)?;
     let expected = [
         ("capture-area", "Capture Area", "snap --area"),
@@ -174,7 +174,7 @@ fn appstreamcli_validate_passes_when_installed() -> TestResult {
 
 #[test]
 fn parser_rejects_malformed_entries() {
-    assert!(parse_desktop("Name=Shade").is_err());
+    assert!(parse_desktop("Name=Anchan").is_err());
     assert!(parse_desktop("[A]\nno equals sign").is_err());
     assert!(parse_desktop("[A]\n[A]").is_err());
 }

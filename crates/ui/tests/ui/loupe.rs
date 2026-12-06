@@ -5,16 +5,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use anchan_core::{Color, RgbaImage};
+use anchan_engine::{ClipboardData, Fixture, Monitor, Platform, Session, Tool};
+use anchan_ui::loupe::{self, LABEL};
+use anchan_ui::monitor::{self, Found, Probe};
+use anchan_ui::{AnchanApp, Cx, Dispatcher, Run, Window};
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Event, Key, Modifiers, Pos2, Vec2, pos2};
 use serde_json::{Value, json};
-use shade_core::{Color, RgbaImage};
-use shade_engine::{ClipboardData, Fixture, Monitor, Platform, Session, Tool};
-use shade_ui::loupe::{self, LABEL};
-use shade_ui::monitor::{self, Found, Probe};
-use shade_ui::{Cx, Dispatcher, Run, ShadeApp, Window};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{App, WIDE, harness, pick_hex, run};
 
@@ -85,7 +85,7 @@ fn fixture_app() -> (Fixture, App) {
     let session = Session::new()
         .unwrap()
         .with_platform(Platform::fixture(&fx));
-    let app = ShadeApp::new(session, Tool::Pick).unwrap();
+    let app = AnchanApp::new(session, Tool::Pick).unwrap();
     (fx, Rc::new(RefCell::new(app)))
 }
 
@@ -356,7 +356,7 @@ fn snapshot_during_a_multi_pick() {
     {
         let mut guard = alone.session.borrow_mut();
         let s = &mut guard.0;
-        s.execute("palette.create", json!({ "name": "Shade Brand" }))
+        s.execute("palette.create", json!({ "name": "Anchan Brand" }))
             .unwrap();
         for (x, y) in [(160, 300), (400, 300), (640, 300)] {
             s.execute("pick.loupe.commit", json!({ "x": x, "y": y, "add": true }))
@@ -366,7 +366,7 @@ fn snapshot_during_a_multi_pick() {
     let mut ui = alone.ui();
     ui.harness().hover_at(Pos2::new(170.0, 310.0));
     ui.run().unwrap();
-    assert!(ui.has("Adding to Shade Brand, 3 colors, Enter to save"));
+    assert!(ui.has("Adding to Anchan Brand, 3 colors, Enter to save"));
     let image = ui.render().unwrap();
     assert_snapshot!("loupe-multi", &image);
 }
@@ -477,7 +477,7 @@ fn the_app_shows_the_loupe_on_the_monitor_the_window_system_names() {
     let session = Session::new()
         .unwrap()
         .with_platform(Platform::fixture(&fx));
-    let app: App = Rc::new(RefCell::new(ShadeApp::new(session, Tool::Pick).unwrap()));
+    let app: App = Rc::new(RefCell::new(AnchanApp::new(session, Tool::Pick).unwrap()));
     app.borrow_mut().set_monitor_probe(Probe {
         root: Some("DP-2".into()),
         order: vec!["DP-1".into(), "DP-2".into()],

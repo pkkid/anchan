@@ -1,5 +1,5 @@
 [package]
-name = "shade-color"
+name = "anchan-color"
 description = "Color conversions, parsing, formatting, names, contrast and palette file formats."
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shade-core.workspace = true
+anchan-core.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }

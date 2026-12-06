@@ -10,10 +10,10 @@
 //! Every shape (rect, rounded, ellipse) gets a rectangle's handles; hits follow its real
 //! outline ([`crate::hit`]).
 
+use anchan_core::{Point, Rect};
+use anchan_doc::Shape;
+use anchan_doc::style::HideStyle;
 use serde_json::json;
-use shade_core::{Point, Rect};
-use shade_doc::Shape;
-use shade_doc::style::HideStyle;
 
 use crate::display::{DisplayItem, DisplayList};
 use crate::input::Modifiers;

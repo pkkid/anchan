@@ -6,9 +6,9 @@
 use std::io::{self, BufRead, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use anchan_core::{Error, app};
+use anchan_engine::Session;
 use serde_json::{Map, Value, json};
-use shade_core::{Error, app};
-use shade_engine::Session;
 
 use crate::names::{Tool, ToolTable};
 use crate::tools;
@@ -43,7 +43,7 @@ pub const INTERNAL_ERROR: i64 = -32603;
 /// MCP: the request's protocol version is not one the server speaks.
 pub const UNSUPPORTED_VERSION: i64 = -32022;
 
-const INSTRUCTIONS: &str = "Shade's tools are its commands: each command id is a tool with \
+const INSTRUCTIONS: &str = "Anchan's tools are its commands: each command id is a tool with \
 `.` as `_` (palette.add is palette_add). Every result is the envelope {ok, result} or \
 {ok, error: {code, message}}. Destructive tools need \"confirm\": true. command_list lists \
 every command with its params schema; command_batch runs several in order.";
@@ -70,7 +70,7 @@ impl RpcError {
 }
 
 /// One MCP server over one session. The session lives as long as the server, so commands
-/// see each other's state, as in a `shade run` script.
+/// see each other's state, as in an `anchan run` script.
 pub struct Server {
     session: Session,
     tools: ToolTable,
@@ -109,7 +109,7 @@ impl Server {
             let response = match read {
                 Line::End => return Ok(()),
                 Line::TooLong => {
-                    let _ = writeln!(log, "shade mcp: skipped a line over {MAX_LINE} bytes");
+                    let _ = writeln!(log, "anchan mcp: skipped a line over {MAX_LINE} bytes");
                     Some(error_response(
                         Value::Null,
                         RpcError::new(INVALID_REQUEST, "message too large"),
@@ -121,7 +121,7 @@ impl Server {
                 write_message(output, &response)?;
             }
             if self.quit_requested() {
-                let _ = writeln!(log, "shade mcp: app.quit ran, stopping");
+                let _ = writeln!(log, "anchan mcp: app.quit ran, stopping");
                 return Ok(());
             }
         }
@@ -133,7 +133,7 @@ impl Server {
         let text = match std::str::from_utf8(line) {
             Ok(text) => text.trim(),
             Err(_) => {
-                let _ = writeln!(log, "shade mcp: a line was not UTF-8");
+                let _ = writeln!(log, "anchan mcp: a line was not UTF-8");
                 return Some(error_response(
                     Value::Null,
                     RpcError::new(PARSE_ERROR, "not valid UTF-8"),
@@ -146,7 +146,7 @@ impl Server {
         let message: Value = match serde_json::from_str(text) {
             Ok(message) => message,
             Err(e) => {
-                let _ = writeln!(log, "shade mcp: a line was not JSON: {e}");
+                let _ = writeln!(log, "anchan mcp: a line was not JSON: {e}");
                 return Some(error_response(
                     Value::Null,
                     RpcError::new(PARSE_ERROR, format!("not valid JSON: {e}")),
@@ -190,7 +190,7 @@ impl Server {
             other => {
                 // A response from the client (we send no requests) or junk.
                 if id.is_none() || message.contains_key("result") || message.contains_key("error") {
-                    let _ = writeln!(log, "shade mcp: ignored a message without a method");
+                    let _ = writeln!(log, "anchan mcp: ignored a message without a method");
                     return None;
                 }
                 let reason = match other {

@@ -3,11 +3,11 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
+use anchan_control::{Client, ControlInstance, MAX_LINE_BYTES, Server, TokenFile, token};
+use anchan_core::ErrorCode;
+use anchan_fs::testing::TempDir;
+use anchan_platform::{Instance, Role};
 use serde_json::json;
-use shade_control::{Client, ControlInstance, MAX_LINE_BYTES, Server, TokenFile, token};
-use shade_core::ErrorCode;
-use shade_fs::testing::TempDir;
-use shade_platform::{Instance, Role};
 
 use super::{Primary, code, local, parse};
 

@@ -1,4 +1,4 @@
-//! Runs the built `shade` binary in scratch data and config dirs, and runs the same steps on
+//! Runs the built `anchan` binary in scratch data and config dirs, and runs the same steps on
 //! an in-process `Session` to compare against.
 
 use std::error::Error;
@@ -6,10 +6,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use anchan_engine::Session;
+use anchan_fs::testing::TempDir;
+use anchan_fs::{CONFIG_DIR_ENV, DATA_DIR_ENV};
 use serde_json::Value;
-use shade_engine::Session;
-use shade_fs::testing::TempDir;
-use shade_fs::{CONFIG_DIR_ENV, DATA_DIR_ENV};
 
 pub type TestResult = Result<(), Box<dyn Error>>;
 
@@ -45,10 +45,10 @@ impl Run {
     }
 }
 
-/// Runs `shade args` with `stdin`, with its data and config dirs in a fresh temp dir.
-pub fn shade_with_stdin(args: &[&str], stdin: &str) -> Result<Run, Box<dyn Error>> {
+/// Runs `anchan args` with `stdin`, with its data and config dirs in a fresh temp dir.
+pub fn anchan_with_stdin(args: &[&str], stdin: &str) -> Result<Run, Box<dyn Error>> {
     let dirs = TempDir::new("cli-test")?;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_shade"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_anchan"))
         .args(args)
         .env(DATA_DIR_ENV, dirs.path().join("data"))
         .env(CONFIG_DIR_ENV, dirs.path().join("config"))
@@ -62,9 +62,9 @@ pub fn shade_with_stdin(args: &[&str], stdin: &str) -> Result<Run, Box<dyn Error
     Run::from_output(child.wait_with_output()?)
 }
 
-/// Runs `shade args` with empty stdin.
-pub fn shade(args: &[&str]) -> Result<Run, Box<dyn Error>> {
-    shade_with_stdin(args, "")
+/// Runs `anchan args` with empty stdin.
+pub fn anchan(args: &[&str]) -> Result<Run, Box<dyn Error>> {
+    anchan_with_stdin(args, "")
 }
 
 /// The envelopes one fresh `Session` gives for these steps, run in order, as JSON.
@@ -84,8 +84,8 @@ pub fn expected_one(id: &str, params: Value) -> Result<Value, Box<dyn Error>> {
     Ok(expected(&[(id, params)])?.remove(0))
 }
 
-/// A data and config dir pair for processes that share one Shade: the same single instance
-/// (the control channel's token file) and the same `shade.json`.
+/// A data and config dir pair for processes that share one Anchan: the same single instance
+/// (the control channel's token file) and the same `anchan.json`.
 pub struct Home {
     pub dir: TempDir,
 }
@@ -102,7 +102,7 @@ impl Home {
     }
 
     pub fn config_file(&self) -> std::path::PathBuf {
-        self.dir.path().join("config").join(shade_fs::CONFIG_FILE)
+        self.dir.path().join("config").join(anchan_fs::CONFIG_FILE)
     }
 
     /// A PNG `width` × 1 with the given RGB pixels, written into the home dir.
@@ -115,22 +115,25 @@ impl Home {
         let width = u32::try_from(pixels.len())?;
         std::fs::write(
             &path,
-            shade_platform::RgbaImage::new(width, 1, rgba)?.to_png()?,
+            anchan_platform::RgbaImage::new(width, 1, rgba)?.to_png()?,
         )?;
         Ok(path.to_str().ok_or("temp path is not UTF-8")?.to_owned())
     }
 
-    /// `shade args` in this home, with single instance over the control channel and no way
+    /// `anchan args` in this home, with single instance over the control channel and no way
     /// to reach the desktop: no display, and a session bus address that leads nowhere. Every
-    /// test that runs `shade pick` or `shade serve` goes through this.
+    /// test that runs `anchan pick` or `anchan serve` goes through this.
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shade"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_anchan"));
         command
             .args(args)
             .env(DATA_DIR_ENV, self.data_dir())
             .env(CONFIG_DIR_ENV, self.dir.path().join("config"))
-            .env(shade_fs::PICTURES_DIR_ENV, self.dir.path().join("pictures"))
-            .env("SHADE_INSTANCE", "control")
+            .env(
+                anchan_fs::PICTURES_DIR_ENV,
+                self.dir.path().join("pictures"),
+            )
+            .env("ANCHAN_INSTANCE", "control")
             .env(
                 "DBUS_SESSION_BUS_ADDRESS",
                 format!(
@@ -141,7 +144,7 @@ impl Home {
             // No X server, and a Wayland socket name that does not exist in a runtime dir of
             // its own, so nothing can reach the desktop this test runs on.
             .env_remove("DISPLAY")
-            .env("WAYLAND_DISPLAY", "shade-M2.19-no-display")
+            .env("WAYLAND_DISPLAY", "anchan-M2.19-no-display")
             .env("XDG_RUNTIME_DIR", self.dir.path().join("runtime"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -149,12 +152,12 @@ impl Home {
         command
     }
 
-    /// Runs `shade args` in this home to its end.
+    /// Runs `anchan args` in this home to its end.
     pub fn run(&self, args: &[&str]) -> Result<Run, Box<dyn Error>> {
         Run::from_output(self.command(args).output()?)
     }
 
-    /// Starts `shade args` in this home and reads its first stdout line.
+    /// Starts `anchan args` in this home and reads its first stdout line.
     pub fn spawn(&self, args: &[&str]) -> Result<Child, Box<dyn Error>> {
         let mut child = self.command(args).spawn()?;
         let mut stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?);
@@ -172,12 +175,12 @@ impl Home {
 
     /// Sends one request to the running primary through the control channel.
     pub fn request(&self, id: &str, params: Value) -> Result<Value, Box<dyn Error>> {
-        let mut client = shade_control::Client::connect(&self.data_dir())?;
+        let mut client = anchan_control::Client::connect(&self.data_dir())?;
         Ok(serde_json::from_str(&client.request(id, &params)?)?)
     }
 }
 
-/// A running `shade` process; killed when dropped so a failing test leaves nothing behind.
+/// A running `anchan` process; killed when dropped so a failing test leaves nothing behind.
 pub struct Child {
     child: std::process::Child,
     /// Kept open so the process can still write; the tests read only the first line.
@@ -195,7 +198,7 @@ impl Child {
                 return Ok(status.code());
             }
             if Instant::now() > deadline {
-                return Err(format!("shade did not exit; stderr: {}", self.stderr()).into());
+                return Err(format!("anchan did not exit; stderr: {}", self.stderr()).into());
             }
             std::thread::park_timeout(Duration::from_millis(20));
         }

@@ -1,8 +1,8 @@
 //! Small raster helpers the draw modules share: paints, rectangles and paths in `tiny-skia`
 //! terms, and the alpha box blur behind the frame shadow and annotation shadows.
 
-use shade_core::geometry::PixelRect;
-use shade_core::{Color, Error};
+use anchan_core::geometry::PixelRect;
+use anchan_core::{Color, Error};
 use tiny_skia::{Paint, Path, PathBuilder, Rect};
 
 use crate::frame::MAX_SHADOW_PIXELS;
@@ -22,7 +22,7 @@ pub(crate) fn solid(c: Color) -> Paint<'static> {
 }
 
 /// `r` as a `tiny-skia` rect, or `None` when it is empty.
-pub(crate) fn sk_rect(r: shade_core::Rect) -> Option<Rect> {
+pub(crate) fn sk_rect(r: anchan_core::Rect) -> Option<Rect> {
     Rect::from_xywh(
         r.x() as f32,
         r.y() as f32,

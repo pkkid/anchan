@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use shade_core::Error;
+use anchan_core::Error;
 
 use crate::spec::CommandSpec;
 
@@ -187,13 +187,13 @@ mod tests {
         }
         let bad: &'static CommandSpec = Box::leak(Box::new(spec("Bad")));
         let err = Registry::from_specs([bad]).unwrap_err();
-        assert_eq!(err.code, shade_core::ErrorCode::Internal);
+        assert_eq!(err.code, anchan_core::ErrorCode::Internal);
     }
 
     #[test]
     fn duplicates_are_rejected() {
         let err = Registry::from_specs([&SPECS[0], &SPECS[0]]).unwrap_err();
-        assert_eq!(err.code, shade_core::ErrorCode::Internal);
+        assert_eq!(err.code, anchan_core::ErrorCode::Internal);
         assert!(err.message.contains("duplicate"), "{}", err.message);
     }
 

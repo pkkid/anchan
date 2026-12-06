@@ -1,5 +1,5 @@
 [package]
-name = "shade-control"
+name = "anchan-control"
 description = "Loopback JSON-lines control channel used for single-instance hand-off."
 version.workspace = true
 edition.workspace = true
@@ -9,10 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-shade-core.workspace = true
-shade-fs.workspace = true
-shade-platform.workspace = true
-shade-engine.workspace = true
+anchan-core.workspace = true
+anchan-fs.workspace = true
+anchan-platform.workspace = true
+anchan-engine.workspace = true
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true

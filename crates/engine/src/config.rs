@@ -1,6 +1,6 @@
-//! The config store (docs/architecture.md §8): one JSON file, `shade.json` in the config dir,
+//! The config store (docs/architecture.md §8): one JSON file, `anchan.json` in the config dir,
 //! that holds the settings and, later, the palettes. It is read and written only through
-//! `shade-fs`.
+//! `anchan-fs`.
 //!
 //! ```json
 //! {
@@ -14,31 +14,31 @@
 //!   [`crate::settings`], `palettes` by the palette store. A section reads with
 //!   [`Config::section`] and changes with [`Config::edit_section`], so one module never touches
 //!   another's code.
-//! - Keys Shade does not know, at any depth, are kept as they are, in their order (serde_json
+//! - Keys Anchan does not know, at any depth, are kept as they are, in their order (serde_json
 //!   with `preserve_order`). JSON has no comments, so none can survive.
 //! - Each change re-reads the file, edits the one section and writes it back atomically with
-//!   the version it read, so an edit made by hand or by another Shade process is never lost.
+//!   the version it read, so an edit made by hand or by another Anchan process is never lost.
 //! - A file that is not valid JSON, not UTF-8, not an object, or over [`MAX_FILE_BYTES`] is
 //!   never overwritten: reads see an empty config and [`Config::problem`] says why. The same
-//!   holds for a file from a newer Shade (a `version` above [`VERSION`]), which still reads.
+//!   holds for a file from a newer Anchan (a `version` above [`VERSION`]), which still reads.
 //! - A change that would make the file larger than [`MAX_FILE_BYTES`] is refused before
-//!   anything is written, so Shade never saves a file it could not open again.
+//!   anything is written, so Anchan never saves a file it could not open again.
 //! - Before the first change of a session, the file as it was is copied to the rolling
 //!   backups (when the store has them), so a bad session can always be rolled back.
 
 use std::path::{Path, PathBuf};
 
+use anchan_core::{Clock, Error, ErrorCode, Result, SystemClock};
+use anchan_fs::{AppDirs, Backups, Version};
 use serde_json::{Map, Value, json};
-use shade_core::{Clock, Error, ErrorCode, Result, SystemClock};
-use shade_fs::{AppDirs, Backups, Version};
 
-/// The largest config file Shade reads: 8 MiB, room for many palettes.
+/// The largest config file Anchan reads: 8 MiB, room for many palettes.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
-/// The format version Shade writes. A file with a higher one is read but not changed.
+/// The format version Anchan writes. A file with a higher one is read but not changed.
 pub const VERSION: u64 = 1;
 
-/// How many backups of `shade.json` are kept.
+/// How many backups of `anchan.json` are kept.
 pub const BACKUPS_KEPT: usize = 10;
 
 /// The whole config of one session: backed by a JSON file, or in memory only.
@@ -104,7 +104,7 @@ impl Config {
         self.path.as_deref()
     }
 
-    /// Why the file cannot be changed: it is not valid JSON, too large, or from a newer Shade.
+    /// Why the file cannot be changed: it is not valid JSON, too large, or from a newer Anchan.
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
     }
@@ -144,7 +144,10 @@ impl Config {
                 self.problem = Some(e.message.clone());
                 return Err(Error::new(
                     ErrorCode::Io,
-                    format!("{}; fix or move it, Shade will not overwrite it", e.message),
+                    format!(
+                        "{}; fix or move it, Anchan will not overwrite it",
+                        e.message
+                    ),
                 ));
             }
         };
@@ -153,7 +156,7 @@ impl Config {
             self.root = root;
             return Err(Error::new(
                 ErrorCode::Io,
-                format!("{}; Shade will not overwrite it", e.message),
+                format!("{}; Anchan will not overwrite it", e.message),
             ));
         }
         let before = root.clone();
@@ -173,7 +176,7 @@ impl Config {
             return Ok(out);
         }
         if !root.contains_key("version") {
-            // Keep `version` first in a file Shade starts.
+            // Keep `version` first in a file Anchan starts.
             let mut fresh = Map::with_capacity(root.len() + 1);
             fresh.insert("version".into(), json!(VERSION));
             fresh.extend(root);
@@ -182,12 +185,12 @@ impl Config {
         let mut text = serde_json::to_string_pretty(&root)
             .map_err(|e| Error::internal(format!("cannot write the config: {e}")))?;
         text.push('\n');
-        // A file Shade could not read back would lose every section on the next open.
+        // A file Anchan could not read back would lose every section on the next open.
         if text.len() as u64 > MAX_FILE_BYTES {
             return Err(Error::new(
                 ErrorCode::Io,
                 format!(
-                    "the config file would take {} bytes, over the {MAX_FILE_BYTES} Shade reads; \
+                    "the config file would take {} bytes, over the {MAX_FILE_BYTES} Anchan reads; \
                      not saving. Remove some palettes, or keys added to {} by hand",
                     text.len(),
                     path.display()
@@ -195,10 +198,10 @@ impl Config {
             ));
         }
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            shade_fs::create_dir_all(dir)?;
+            anchan_fs::create_dir_all(dir)?;
         }
         self.backup_once(&path, &SystemClock)?;
-        shade_fs::write(&path, text.as_bytes(), &version)?;
+        anchan_fs::write(&path, text.as_bytes(), &version)?;
         self.root = root;
         self.problem = None;
         Ok(out)
@@ -219,7 +222,7 @@ impl Config {
 }
 
 /// The object at `root[name]`, created empty if absent. Refuses to replace anything else: it
-/// may be data Shade does not understand.
+/// may be data Anchan does not understand.
 fn section_mut<'a>(
     root: &'a mut Map<String, Value>,
     name: &str,
@@ -235,7 +238,7 @@ fn section_mut<'a>(
         })
 }
 
-/// Whether Shade may write a file holding `root`: its `version` is absent or one Shade knows.
+/// Whether Anchan may write a file holding `root`: its `version` is absent or one Anchan knows.
 fn writable(root: &Map<String, Value>) -> Result<()> {
     match root.get("version") {
         None => Ok(()),
@@ -244,7 +247,7 @@ fn writable(root: &Map<String, Value>) -> Result<()> {
             Some(n) if n > VERSION => Err(Error::new(
                 ErrorCode::Io,
                 format!(
-                    "the config file is version {n}, from a newer Shade (this one writes {VERSION})"
+                    "the config file is version {n}, from a newer Anchan (this one writes {VERSION})"
                 ),
             )),
             _ => Err(Error::new(
@@ -256,14 +259,14 @@ fn writable(root: &Map<String, Value>) -> Result<()> {
 }
 
 /// Reads and parses `path`. The outer error is an unreadable file; the inner one is a file
-/// Shade cannot use.
+/// Anchan cannot use.
 fn load(path: &Path) -> Result<(Version, Result<Map<String, Value>>)> {
-    let contents = match shade_fs::read_limited(path, MAX_FILE_BYTES) {
+    let contents = match anchan_fs::read_limited(path, MAX_FILE_BYTES) {
         Ok(contents) => contents,
         Err(e) if e.code == ErrorCode::NotFound => return Ok((Version::Absent, Ok(Map::new()))),
-        // Too large: treat it like any file Shade cannot use, and never overwrite it.
+        // Too large: treat it like any file Anchan cannot use, and never overwrite it.
         Err(e) if e.code == ErrorCode::BadParams => {
-            let version = shade_fs::version(path)?;
+            let version = anchan_fs::version(path)?;
             return Ok((version, Err(Error::new(ErrorCode::Io, e.message))));
         }
         Err(e) => return Err(e),
@@ -287,12 +290,12 @@ fn load(path: &Path) -> Result<(Version, Result<Map<String, Value>>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_core::ManualClock;
-    use shade_fs::testing::TempDir;
+    use anchan_core::ManualClock;
+    use anchan_fs::testing::TempDir;
 
     fn temp() -> (TempDir, PathBuf) {
         let dir = TempDir::new("m1.9-fix2-config").unwrap();
-        let path = dir.path().join("config").join("shade.json");
+        let path = dir.path().join("config").join("anchan.json");
         (dir, path)
     }
 
@@ -379,7 +382,7 @@ mod tests {
             (b"{\"settings\": ", "not valid JSON"),
             (b"[1, 2]", "not an object"),
             (&[0xff, 0xfe, b'{', b'}'], "not valid JSON"),
-            (b"{\"version\": 2}", "newer Shade"),
+            (b"{\"version\": 2}", "newer Anchan"),
             (b"{\"version\": \"1\"}", "not a whole number"),
             (b"{\"version\": 0}", "not a whole number"),
         ];
@@ -479,7 +482,7 @@ mod tests {
         let dirs = AppDirs::new(dir.path().join("data"), dir.path().join("config"));
         assert_eq!(
             dirs.config_file(),
-            dir.path().join("config").join("shade.json")
+            dir.path().join("config").join("anchan.json")
         );
         let file = dirs.config_file();
         let backups = Backups::new(dirs.backups_dir(), BACKUPS_KEPT);
@@ -545,7 +548,7 @@ mod tests {
         write(&path, "{\"version\": 7, \"settings\": {\"a\": 2}}");
         let err = c.edit_section("settings", |_| Ok(())).unwrap_err();
         assert!(!err.message.contains("fix"), "{}", err.message);
-        assert!(c.problem().unwrap().contains("newer Shade"));
+        assert!(c.problem().unwrap().contains("newer Anchan"));
         assert_eq!(c.section("settings").unwrap(), &json!({"a": 2}));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
@@ -553,7 +556,7 @@ mod tests {
         );
     }
 
-    /// Adds a hand-written `pad` string to the file so that Shade's own pretty form of it is
+    /// Adds a hand-written `pad` string to the file so that Anchan's own pretty form of it is
     /// `slack` bytes under [`MAX_FILE_BYTES`].
     fn pad_to_cap(path: &Path, slack: usize) {
         let mut root: Map<String, Value> = if path.exists() {

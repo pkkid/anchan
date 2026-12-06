@@ -7,12 +7,12 @@
 //! Like every ui-kit widget it only reports: the response is `changed()` on the frame the color
 //! changed, and the caller sends the command.
 
+use anchan_color::Format;
+use anchan_core::Color;
 use egui::{
     Align, CornerRadius, Id, Key, Layout, Popup, PopupCloseBehavior, Response, Role, Sense, Stroke,
     StrokeKind, Ui, Vec2, Widget, WidgetInfo,
 };
-use shade_color::Format;
-use shade_core::Color;
 
 use super::checker::{color32, paint_checker};
 use super::entry::Entry;
@@ -92,7 +92,7 @@ impl<'a> ColorButton<'a> {
 /// Parses what was typed in the hex entry. Accepts anything the color parser does (hex with or
 /// without `#`, `rgb()`, `hsl()`, ...).
 pub fn parse_hex(text: &str) -> Option<Color> {
-    shade_color::parse(text).ok().map(|p| p.color)
+    anchan_color::parse(text).ok().map(|p| p.color)
 }
 
 impl Widget for ColorButton<'_> {
@@ -195,7 +195,7 @@ fn popover(
         let selected = button.palette.iter().position(|s| s.color == *button.color);
         let out = SwatchGrid::new(t, button.palette, button.columns)
             .selected(selected)
-            .id_salt("shade-color-button-palette")
+            .id_salt("anchan-color-button-palette")
             .show(ui);
         if let Some(i) = out.clicked {
             picked = button.palette.get(i).map(|s| s.color);

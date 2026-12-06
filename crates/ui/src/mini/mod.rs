@@ -20,11 +20,11 @@ pub mod adjust;
 pub mod menu;
 pub mod palettes;
 
+use anchan_ui_kit::widgets::{
+    Button, ButtonLayout, HeaderBar, Icon, Segmented, headerbar, menu as kit_menu, window,
+};
 use egui::{
     Align, Layout, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, ViewportCommand, WindowLevel,
-};
-use shade_ui_kit::widgets::{
-    Button, ButtonLayout, HeaderBar, Icon, Segmented, headerbar, menu as kit_menu, window,
 };
 
 use serde_json::json;
@@ -150,9 +150,9 @@ pub fn show(
     let body = Rect::from_min_max(rect.min + Vec2::new(0.0, header_h), rect.max);
     // The whole window, header included, takes the right-click for the context menu;
     // everything drawn after it sits on top and keeps its own clicks.
-    let background = ui.interact(rect, ui.scope_id().with("shade-mini-body"), Sense::click());
+    let background = ui.interact(rect, ui.scope_id().with("anchan-mini-body"), Sense::click());
     let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
-    let grab = mode::header_grab(ui, header_rect, "shade-mini-header");
+    let grab = mode::header_grab(ui, header_rect, "anchan-mini-header");
 
     let mut header = ui.new_child(
         UiBuilder::new()
@@ -175,7 +175,7 @@ pub fn show(
                 expand = ui
                     .add(Button::icon(&t, Icon::Expand, mode::TO_FULL).flat())
                     .clicked();
-                let tabs = Segmented::new(&t, "shade-mini-tabs", &mut tab, TABS).icons(TAB_ICONS);
+                let tabs = Segmented::new(&t, "anchan-mini-tabs", &mut tab, TABS).icons(TAB_ICONS);
                 let _ = ui.add(tabs);
             },
             |ui| {

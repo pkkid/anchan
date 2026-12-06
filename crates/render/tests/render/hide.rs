@@ -2,11 +2,11 @@
 //! redact at every export scale, the bounded-variance check for a full-strength blur, and that
 //! moving a hide or changing the frame keeps it correct.
 
-use shade_core::geometry::PixelRect;
-use shade_core::{Color, ErrorCode, Rect, RgbaImage};
-use shade_render::frame::{Background, Frame};
-use shade_render::hide::{Hide, Mode, Outline};
-use shade_render::{Item, Renderer, Scene};
+use anchan_core::geometry::PixelRect;
+use anchan_core::{Color, ErrorCode, Rect, RgbaImage};
+use anchan_render::frame::{Background, Frame};
+use anchan_render::hide::{Hide, Mode, Outline};
+use anchan_render::{Item, Renderer, Scene};
 use tiny_skia::Pixmap;
 
 use crate::support::{assert_fingerprint, render_error};

@@ -7,17 +7,17 @@
 //! previews it live and the whole drag is one undo step. Custom colors are parsed by the engine
 //! (`pick.parse`), and an image background goes through `app.choose_file`.
 
+use anchan_core::Color;
+use anchan_ui_kit::Tokens;
+use anchan_ui_kit::widgets::menu::Dropdown;
+use anchan_ui_kit::widgets::segmented;
+use anchan_ui_kit::widgets::{Button, Card, Entry, Row, Segmented, on_fill};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     Align, Color32, CornerRadius, FontId, Id, Key, Layout, Pos2, Rect, Role, Sense, Shape, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_core::Color;
-use shade_ui_kit::Tokens;
-use shade_ui_kit::widgets::menu::Dropdown;
-use shade_ui_kit::widgets::segmented;
-use shade_ui_kit::widgets::{Button, Card, Entry, Row, Segmented, on_fill};
 
 use super::controls::{ColorRow, Slider, caption, drag_key, note};
 use crate::dispatch::{Cx, Run, Ticket};
@@ -169,7 +169,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let t = cx.tokens;
     let region = ui.interact(
         ui.max_rect(),
-        ui.scope_id().with("shade-frame-tab"),
+        ui.scope_id().with("anchan-frame-tab"),
         Sense::hover(),
     );
     region.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Frame tab"));
@@ -264,7 +264,7 @@ fn kind_picker(ui: &mut Ui, t: &Tokens, selected: usize) -> usize {
         );
         let r = ui.interact(
             rect,
-            ui.scope_id().with(("shade-frame-kind", i)),
+            ui.scope_id().with(("anchan-frame-kind", i)),
             Sense::click(),
         );
         let on = i == selected;
@@ -357,7 +357,7 @@ fn card(ui: &mut Ui, t: &Tokens, add: impl FnOnce(&mut Ui)) {
 
 /// The id of the `app.choose_file` in flight for an image background.
 fn image_ticket_id() -> Id {
-    Id::unique("shade-frame-image-ticket")
+    Id::unique("anchan-frame-image-ticket")
 }
 
 /// Opens the file chooser for an image background.
@@ -398,7 +398,7 @@ fn use_image(cx: &mut Cx, chosen: &Value) {
 
 /// The gradient's id for its view state (the selected stop).
 fn stop_id() -> Id {
-    Id::unique("shade-frame-stop")
+    Id::unique("anchan-frame-stop")
 }
 
 /// Sends `snap.frame.background.set`.
@@ -426,7 +426,7 @@ fn gradient_card(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
     let before = TYPES.iter().position(|(_, k)| *k == kind).unwrap_or(0);
     let mut index = before;
     let changed = ui
-        .add(Segmented::new(&t, "shade-frame-type", &mut index, &labels).expand())
+        .add(Segmented::new(&t, "anchan-frame-type", &mut index, &labels).expand())
         .changed();
     if changed
         && index != before
@@ -541,7 +541,7 @@ fn stop_bar(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
     }
 
     // The bar itself: a click adds a stop.
-    let bar_id = ui.scope_id().with("shade-frame-stop-bar");
+    let bar_id = ui.scope_id().with("anchan-frame-stop-bar");
     let bar = ui.interact(rect, bar_id, Sense::click());
     bar.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Gradient stops"));
     let track = Rect::from_min_max(
@@ -577,7 +577,7 @@ fn stop_bar(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
     }
 
     // The knobs.
-    let drag_id = ui.scope_id().with("shade-frame-stop-drag");
+    let drag_id = ui.scope_id().with("anchan-frame-stop-drag");
     let mut drag: Option<(usize, String)> = ui.data(|d| d.get_temp(drag_id));
     for (i, stop) in stops.iter().enumerate() {
         let offset = stop.get("offset").and_then(Value::as_f64).unwrap_or(0.0) as f32;
@@ -698,7 +698,7 @@ fn angle_dial(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
 fn angle_entry(ui: &mut Ui, cx: &mut Cx, gradient: &Value) {
     let t = cx.tokens;
     let angle = gradient.get("angle").and_then(Value::as_f64).unwrap_or(0.0);
-    let id = ui.scope_id().with("shade-frame-angle");
+    let id = ui.scope_id().with("anchan-frame-angle");
     let mut text = ui
         .data(|d| d.get_temp::<String>(id))
         .unwrap_or_else(|| format!("{angle:.0}°"));
@@ -756,7 +756,7 @@ fn color_row(ui: &mut Ui, cx: &mut Cx, label: &str, current: Option<Color>) -> O
     let t = cx.tokens;
     let mut typed = None;
     let picked = ColorRow {
-        id: ui.scope_id().with(("shade-frame-custom", label)),
+        id: ui.scope_id().with(("anchan-frame-custom", label)),
         label,
         current,
         alpha: 1.0,
@@ -861,7 +861,7 @@ fn sliders(ui: &mut Ui, cx: &mut Cx, frame: &Value) {
     slider(ui, cx, RADIUS, radius, |v| format!("{v:.0} px"), None);
     slider(ui, cx, SHADOW, shadow, |v| shadow_text(v, opacity), None);
     let border_color = color_value(frame.pointer("/border/color"));
-    let open_id = ui.scope_id().with("shade-frame-border-color");
+    let open_id = ui.scope_id().with("anchan-frame-border-color");
     let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
     slider(
         ui,
@@ -901,7 +901,7 @@ fn slider(
 ) {
     let t = cx.tokens;
     let c = &t.colors;
-    let id = ui.scope_id().with(("shade-frame-slider", spec.name));
+    let id = ui.scope_id().with(("anchan-frame-slider", spec.name));
     let (send, row) = Slider {
         id,
         name: spec.name,

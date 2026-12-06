@@ -1,4 +1,4 @@
-//! [`ShadeApp`], the eframe app: it owns the [`Session`], opens and closes a window per tool,
+//! [`AnchanApp`], the eframe app: it owns the [`Session`], opens and closes a window per tool,
 //! applies the `app.appearance` tokens every frame, and quits when the last window closes.
 //!
 //! Windows:
@@ -32,12 +32,12 @@
 //! requests commands pushed ([`Session::take_window_requests`]). When no window is left it runs
 //! `app.quit`, and once the session asks to quit it closes the root viewport.
 
+use anchan_engine::{CmdError, Context, Keymap, Mode, Session, Tool, WindowRequest};
+use anchan_ui_kit::tokens::ADWAITA_BLUE;
+use anchan_ui_kit::widgets::{ButtonLayout, WindowButton};
+use anchan_ui_kit::{Scheme, Tokens, apply};
 use egui::{Color32, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
 use serde_json::{Value, json};
-use shade_engine::{CmdError, Context, Keymap, Mode, Session, Tool, WindowRequest};
-use shade_ui_kit::tokens::ADWAITA_BLUE;
-use shade_ui_kit::widgets::{ButtonLayout, WindowButton};
-use shade_ui_kit::{Scheme, Tokens, apply};
 
 use crate::dispatch::{Cx, Dispatcher, Run};
 use crate::mini::{self, MiniState};
@@ -53,10 +53,10 @@ use crate::{grab, keys, loupe, select};
 /// The main window's starting size in points.
 pub const MAIN_SIZE: [f32; 2] = [1280.0, 800.0];
 
-/// The desktop app id (Wayland) of every Shade window.
-pub const APP_ID: &str = "io.github.pkkid.Shade";
+/// The desktop app id (Wayland) of every Anchan window.
+pub const APP_ID: &str = "io.github.pkkid.Anchan";
 
-/// A Shade window.
+/// An Anchan window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Window {
     /// The main window: Snap or Pick, full or mini.
@@ -103,8 +103,8 @@ pub fn next_root(current: Window, open: impl Fn(Window) -> bool) -> Option<Windo
     Window::ALL.into_iter().find(|w| open(*w))
 }
 
-/// The Shade app.
-pub struct ShadeApp {
+/// The Anchan app.
+pub struct AnchanApp {
     session: Session,
     dispatch: Dispatcher,
     keymap: Keymap,
@@ -126,7 +126,7 @@ pub struct ShadeApp {
     /// The window the root viewport hosts.
     root: Window,
     /// What the root viewport was last asked to be, to send it only what changed. `None`
-    /// until the first frame (or [`ShadeApp::native_options`]).
+    /// until the first frame (or [`AnchanApp::native_options`]).
     root_builder: Option<ViewportBuilder>,
     /// The windows are embedded in one context (the headless harness): only the main window
     /// draws straight into the root `Ui`, as egui embeds the others as windows.
@@ -150,13 +150,13 @@ pub struct ShadeApp {
 /// first one, where the map is known.
 const MONITOR_PATIENCE: u32 = 60;
 
-impl ShadeApp {
+impl AnchanApp {
     /// An app over `session` with `tool`'s window open. It attaches to the session as its
     /// window, so `Window` commands work.
-    pub fn new(mut session: Session, tool: Tool) -> Result<ShadeApp, CmdError> {
+    pub fn new(mut session: Session, tool: Tool) -> Result<AnchanApp, CmdError> {
         let keymap = Keymap::builtin()?;
         session.set_has_window(true);
-        let mut app = ShadeApp {
+        let mut app = AnchanApp {
             session,
             dispatch: Dispatcher::new(),
             keymap,
@@ -467,7 +467,7 @@ impl ShadeApp {
     /// once it hosts another window. Only the root has a native handle, so a ruler in a child
     /// viewport is not blurred ([`ruler::blur::note`] says so). The engine asks the platform
     /// only when this changes.
-    pub fn sync_blur(&mut self, ctx: &egui::Context, window: &dyn shade_engine::NativeWindow) {
+    pub fn sync_blur(&mut self, ctx: &egui::Context, window: &dyn anchan_engine::NativeWindow) {
         let ruler_open = self.is_open(Window::Ruler);
         if !ruler_open && !self.session.ruler_blur().on() {
             return;
@@ -560,7 +560,7 @@ impl ShadeApp {
                     .with_resizable(false)
                     .with_transparent(true),
                 None => ViewportBuilder::default()
-                    .with_title("Shade")
+                    .with_title("Anchan")
                     .with_inner_size(self.full_size.unwrap_or(Vec2::from(MAIN_SIZE)))
                     .with_min_inner_size([360.0, 400.0])
                     .with_resizable(true)
@@ -682,7 +682,7 @@ impl ShadeApp {
             .resize
             .map(grab::Kind::Resize)
             .or(out.drag.then_some(grab::Kind::Move));
-        grab::drive(ctx, egui::Id::unique("shade-main-grab"), start);
+        grab::drive(ctx, egui::Id::unique("anchan-main-grab"), start);
         if out.toggle_maximize {
             toggle_maximized(ctx);
         }
@@ -719,10 +719,10 @@ impl ShadeApp {
     /// The viewport `window` has when the root does not host it.
     fn viewport_when_not_root(&self, window: Window) -> ViewportId {
         ViewportId::from_hash_of(match window {
-            Window::Main => "shade-main",
-            Window::Ruler => "shade-ruler",
-            Window::Loupe => "shade-loupe",
-            Window::Select => "shade-select",
+            Window::Main => "anchan-main",
+            Window::Ruler => "anchan-ruler",
+            Window::Loupe => "anchan-loupe",
+            Window::Select => "anchan-select",
         })
     }
 
@@ -734,7 +734,7 @@ impl ShadeApp {
         &mut self,
         window: Window,
         ctx: &egui::Context,
-    ) -> Option<shade_core::PixelRect> {
+    ) -> Option<anchan_core::PixelRect> {
         let (layout, width, height) = match window {
             Window::Loupe => self
                 .session
@@ -824,7 +824,7 @@ impl Reshape {
     const PATIENCE: u32 = 120;
 }
 
-impl eframe::App for ShadeApp {
+impl eframe::App for AnchanApp {
     /// Transparent, for the ruler's translucent surface, the rounded corners of the main
     /// window, and the loupe, which draws only its magnifier over the
     /// live desktop.
@@ -854,7 +854,7 @@ impl eframe::App for ShadeApp {
 /// Whether the root window is a Wayland surface, where the compositor decides the window level
 /// itself (GNOME ignores Always on Top from a client).
 fn is_wayland(frame: &eframe::Frame) -> bool {
-    use shade_engine::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use anchan_engine::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     frame
         .window_handle()
         .is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Wayland(_)))
@@ -905,13 +905,13 @@ fn overlays(dispatch: &mut Dispatcher, tokens: &Tokens, busy_pill: bool, ui: &mu
     let _ = dispatch.show_toasts(tokens, ui);
 }
 
-/// Runs Shade's UI over `session`, starting with `tool`'s window, until the last window
+/// Runs Anchan's UI over `session`, starting with `tool`'s window, until the last window
 /// closes.
 pub fn run(session: Session, tool: Tool) -> Result<(), eframe::Error> {
     let mut app =
-        ShadeApp::new(session, tool).map_err(|e| eframe::Error::AppCreation(Box::new(e)))?;
+        AnchanApp::new(session, tool).map_err(|e| eframe::Error::AppCreation(Box::new(e)))?;
     let options = app.native_options();
-    eframe::run_native("Shade", options, Box::new(move |_cc| Ok(Box::new(app))))
+    eframe::run_native("Anchan", options, Box::new(move |_cc| Ok(Box::new(app))))
 }
 
 /// Whether the compositor asked this viewport to close. Embedded viewports (the headless
@@ -953,7 +953,7 @@ mod tests {
     fn taking_over_unmaximizes_the_root_only_when_it_is_maximized() {
         // A needless unmaximize makes GNOME forget where the window was.
         let ctx = egui::Context::default();
-        let from = ViewportId::from_hash_of("shade-test");
+        let from = ViewportId::from_hash_of("anchan-test");
         let mini = ViewportBuilder::default().with_inner_size(mini::SIZE);
         let mut raw = egui::RawInput::default();
         let maximized = egui::ViewportInfo {
@@ -973,7 +973,7 @@ mod tests {
     #[test]
     fn taking_over_a_window_sizes_and_focuses_the_root() {
         let ctx = egui::Context::default();
-        let from = ViewportId::from_hash_of("shade-test");
+        let from = ViewportId::from_hash_of("anchan-test");
         let mini = ViewportBuilder::default().with_inner_size(mini::SIZE);
         // A window the compositor told us nothing about (Wayland gives no position): its
         // builder size, and no place.

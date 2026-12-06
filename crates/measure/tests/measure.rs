@@ -1,4 +1,4 @@
-//! Integration tests for shade-measure. Each area is a module in `tests/measure/`.
+//! Integration tests for anchan-measure. Each area is a module in `tests/measure/`.
 
 // Test helpers build known-good fixtures; a failure there is a test bug, so they may unwrap.
 #![allow(clippy::unwrap_used)]

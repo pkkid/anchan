@@ -1,4 +1,4 @@
-//! Shade JSON (`.json`): the store's own format, lossless.
+//! Anchan JSON (`.json`): the store's own format, lossless.
 //!
 //! ```json
 //! {
@@ -10,7 +10,7 @@
 //! }
 //! ```
 //!
-//! Colors keep full f64 precision. Fields Shade does not know, on the palette or on a color,
+//! Colors keep full f64 precision. Fields Anchan does not know, on the palette or on a color,
 //! are kept in `extra` and written back. A missing `version` reads as 1; a newer version
 //! fails, since its fields may mean something else. The writer pretty-prints with two-space
 //! indents, known fields first and unknown ones after in sorted order, and ends with a newline.

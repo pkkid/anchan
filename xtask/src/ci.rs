@@ -17,10 +17,10 @@ pub enum Mode {
     /// Skip heavy tests (those marked `#[ignore = "heavy: ..."]`); property tests use their
     /// small count unless the caller's environment says otherwise.
     Quick,
-    /// Heavy tests too, and `SHADE_FULL_TESTS=1` (256 cases per property test).
+    /// Heavy tests too, and `ANCHAN_FULL_TESTS=1` (256 cases per property test).
     #[default]
     Full,
-    /// Heavy tests and `SHADE_DEEP_TESTS=1` too (1024 cases per property test).
+    /// Heavy tests and `ANCHAN_DEEP_TESTS=1` too (1024 cases per property test).
     Deep,
 }
 
@@ -225,10 +225,10 @@ pub enum Runner {
 pub const NEXTEST_HINT: &str = "test: cargo-nextest not found, so the test binaries run one at a time; \
      `cargo install cargo-nextest --locked` runs them in parallel (docs/development.md)";
 
-/// Whether `cargo nextest` is installed. `SHADE_NO_NEXTEST=1` answers no, to try the
+/// Whether `cargo nextest` is installed. `ANCHAN_NO_NEXTEST=1` answers no, to try the
 /// fallback.
 fn has_nextest(ctx: &Ctx) -> bool {
-    if std::env::var_os("SHADE_NO_NEXTEST").is_some_and(|v| v == "1") {
+    if std::env::var_os("ANCHAN_NO_NEXTEST").is_some_and(|v| v == "1") {
         return false;
     }
     let mut cmd = ctx.cargo();
@@ -263,7 +263,7 @@ impl Sandbox {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
-        let dir = std::env::temp_dir().join(format!("shade-gate-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anchan-gate-{}-{nanos}", std::process::id()));
         // `create_dir` fails on a leftover folder, so a stale one is never reused or removed.
         std::fs::create_dir(&dir)
             .map_err(|err| format!("could not make the test sandbox: {err}"))?;
@@ -350,8 +350,8 @@ pub fn sandbox_env(
 }
 
 /// The test step's command. The full gate also runs heavy tests and sets
-/// `SHADE_FULL_TESTS=1`, so property tests use their larger case count; the deep gate sets
-/// `SHADE_DEEP_TESTS=1` too. The workspace has no doc-tests, so neither runner looks for them
+/// `ANCHAN_FULL_TESTS=1`, so property tests use their larger case count; the deep gate sets
+/// `ANCHAN_DEEP_TESTS=1` too. The workspace has no doc-tests, so neither runner looks for them
 /// (nextest never does, and `cargo test` is limited to `--lib --bins --tests`).
 fn test_command(ctx: &Ctx, runner: Runner) -> (String, Command) {
     let mut cmd = ctx.cargo();
@@ -386,8 +386,8 @@ fn test_command(ctx: &Ctx, runner: Runner) -> (String, Command) {
     let mut label = format!("cargo {}", words.join(" "));
     let vars: &[&str] = match ctx.mode {
         Mode::Quick => &[],
-        Mode::Full => &["SHADE_FULL_TESTS"],
-        Mode::Deep => &["SHADE_FULL_TESTS", "SHADE_DEEP_TESTS"],
+        Mode::Full => &["ANCHAN_FULL_TESTS"],
+        Mode::Deep => &["ANCHAN_FULL_TESTS", "ANCHAN_DEEP_TESTS"],
     };
     for var in vars.iter().rev() {
         cmd.env(var, "1");
@@ -466,12 +466,12 @@ mod tests {
             for (mode, full, deep, prefix) in [
                 // Quick runs leave the case count to the caller's environment.
                 (Mode::Quick, None, None, ""),
-                (Mode::Full, one.clone(), None, "SHADE_FULL_TESTS=1 "),
+                (Mode::Full, one.clone(), None, "ANCHAN_FULL_TESTS=1 "),
                 (
                     Mode::Deep,
                     one.clone(),
                     one.clone(),
-                    "SHADE_FULL_TESTS=1 SHADE_DEEP_TESTS=1 ",
+                    "ANCHAN_FULL_TESTS=1 ANCHAN_DEEP_TESTS=1 ",
                 ),
             ] {
                 let ctx = Ctx {
@@ -479,8 +479,8 @@ mod tests {
                     ..quiet(".".into())
                 };
                 let (label, cmd) = test_command(&ctx, runner);
-                assert_eq!(env_of(&cmd, "SHADE_FULL_TESTS"), full, "{label}");
-                assert_eq!(env_of(&cmd, "SHADE_DEEP_TESTS"), deep, "{label}");
+                assert_eq!(env_of(&cmd, "ANCHAN_FULL_TESTS"), full, "{label}");
+                assert_eq!(env_of(&cmd, "ANCHAN_DEEP_TESTS"), deep, "{label}");
                 let args = args_of(&cmd);
                 assert_eq!(label, format!("{prefix}cargo {}", args.join(" ")));
                 assert_eq!(args[..start.len()], *start, "{label}");
@@ -523,7 +523,7 @@ mod tests {
         env.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
 
-    const SANDBOX: &str = "/tmp/shade-gate-sandbox";
+    const SANDBOX: &str = "/tmp/anchan-gate-sandbox";
 
     #[test]
     fn no_live_session_variable_passes_through_the_sandbox() {

@@ -1,20 +1,20 @@
-//! `shade mcp` run as a subprocess and driven by the scripted MCP client.
+//! `anchan mcp` run as a subprocess and driven by the scripted MCP client.
 
 use std::process::Command;
 
+use anchan_engine::Session;
+use anchan_fs::testing::TempDir;
+use anchan_fs::{CONFIG_DIR_ENV, DATA_DIR_ENV};
+use anchan_mcp::testing::{Spawned, spawn};
+use anchan_mcp::tool_name;
 use serde_json::json;
-use shade_engine::Session;
-use shade_fs::testing::TempDir;
-use shade_fs::{CONFIG_DIR_ENV, DATA_DIR_ENV};
-use shade_mcp::testing::{Spawned, spawn};
-use shade_mcp::tool_name;
 
-use crate::support::{TestResult, shade};
+use crate::support::{TestResult, anchan};
 
-/// Starts `shade mcp` with its data and config dirs in `dirs`.
+/// Starts `anchan mcp` with its data and config dirs in `dirs`.
 fn start(dirs: &TempDir) -> Result<Spawned, Box<dyn std::error::Error + Send + Sync>> {
     spawn(
-        Command::new(env!("CARGO_BIN_EXE_shade"))
+        Command::new(env!("CARGO_BIN_EXE_anchan"))
             .arg("mcp")
             .env(DATA_DIR_ENV, dirs.path().join("data"))
             .env(CONFIG_DIR_ENV, dirs.path().join("config")),
@@ -27,7 +27,7 @@ fn mcp_serves_every_command_over_stdio() -> TestResult {
     let mut server = start(&dirs).map_err(|e| e.to_string())?;
     let client = &mut server.client;
     let init = client.initialize().map_err(|e| e.to_string())?;
-    assert_eq!(init["serverInfo"]["name"], "shade");
+    assert_eq!(init["serverInfo"]["name"], "anchan");
 
     let tools = client.tools().map_err(|e| e.to_string())?;
     let session = Session::new().map_err(|e| e.message)?;
@@ -64,7 +64,7 @@ fn mcp_serves_every_command_over_stdio() -> TestResult {
 
 #[test]
 fn mcp_with_no_input_exits_cleanly() -> TestResult {
-    let run = shade(&["mcp"])?;
+    let run = anchan(&["mcp"])?;
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(run.stdout, "");
     Ok(())
@@ -72,11 +72,11 @@ fn mcp_with_no_input_exits_cleanly() -> TestResult {
 
 #[test]
 fn mcp_usage_errors() -> TestResult {
-    let run = shade(&["mcp", "--bogus"])?;
+    let run = anchan(&["mcp", "--bogus"])?;
     assert_eq!(run.code, Some(2));
     assert_eq!(run.stdout, "");
     assert!(run.stderr.contains("unknown option '--bogus' for mcp"));
-    let run = shade(&["mcp", "--screen", "/nonexistent/shade-m1-14.png"])?;
+    let run = anchan(&["mcp", "--screen", "/nonexistent/anchan-m1-14.png"])?;
     assert_eq!(run.code, Some(2));
     assert_eq!(run.stdout, "");
     Ok(())

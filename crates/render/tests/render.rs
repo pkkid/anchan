@@ -1,4 +1,4 @@
-//! Integration tests for shade-render. Each area is a module in `tests/render/`.
+//! Integration tests for anchan-render. Each area is a module in `tests/render/`.
 // Helpers outside `#[test]` fns (the fingerprint harness, fixtures) may unwrap and panic too.
 #![allow(clippy::unwrap_used, clippy::panic)]
 

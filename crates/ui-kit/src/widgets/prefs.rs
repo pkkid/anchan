@@ -31,7 +31,7 @@ use super::segmented::Segmented;
 use super::swatch::SwatchItem;
 use super::switch::Switch;
 use super::{card, enabled_color, floating_frame, focus_ring, lock_arrows, paint_knob};
-use shade_core::Color;
+use anchan_core::Color;
 
 use crate::Tokens;
 use crate::tokens::label_style;
@@ -258,7 +258,7 @@ struct SpinState {
 impl Widget for SpinEntry<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let m = metrics(self.tokens);
-        let id = ui.next_auto_id().with("shade-spin");
+        let id = ui.next_auto_id().with("anchan-spin");
         let mut state = ui
             .ctx()
             .data(|d| d.get_temp::<SpinState>(id))
@@ -635,7 +635,7 @@ impl GroupUi<'_, '_> {
         let content = rect.shrink2(Vec2::new(cm.padding_x, 0.0));
         let mut trailing = ui.new_child(
             UiBuilder::new()
-                .id_salt(("shade-pref-row", &row.title))
+                .id_salt(("anchan-pref-row", &row.title))
                 .max_rect(content)
                 .layout(Layout::right_to_left(Align::Center)),
         );
@@ -714,7 +714,7 @@ impl PrefsDialog {
         title: impl Into<String>,
     ) -> PrefsDialog {
         PrefsDialog {
-            id: Id::unique(("shade-prefs-dialog", id_source)),
+            id: Id::unique(("anchan-prefs-dialog", id_source)),
             title: title.into(),
             pages: Vec::new(),
             height: None,

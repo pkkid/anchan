@@ -17,11 +17,11 @@
 //! than [`DRAG_THRESHOLD_PX`](crate::input::DRAG_THRESHOLD_PX)) adds nothing. The wheel
 //! changes the tool's width ([`wheel_width`]) through `snap.tool.style.set`.
 
+use anchan_core::Point;
+use anchan_doc::annotation::MAX_POINTS;
+use anchan_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
+use anchan_doc::{Points, Shape};
 use serde_json::{Value, json};
-use shade_core::Point;
-use shade_doc::annotation::MAX_POINTS;
-use shade_doc::style::{ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
-use shade_doc::{Points, Shape};
 
 use crate::display::{DisplayItem, DisplayList};
 use crate::input::Modifiers;

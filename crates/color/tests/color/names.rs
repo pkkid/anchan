@@ -1,10 +1,10 @@
 //! The color-name list and nearest-name lookup.
 
+use anchan_color::Oklab;
+use anchan_color::names::{self, distance_sq, nearest};
+use anchan_core::Color;
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
-use shade_color::Oklab;
-use shade_color::names::{self, distance_sq, nearest};
-use shade_core::Color;
-use shade_core::testing::proptest_cases;
 
 use crate::support::color;
 

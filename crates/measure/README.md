@@ -1,4 +1,4 @@
-# shade-measure
+# anchan-measure
 
 Ruler math: tick layout, scale factors and snapping on images. Everything is a pure function
 of a checked `Ruler`, and all output is in ruler-local physical pixels (origin at the top-left
@@ -21,4 +21,4 @@ corner).
 - Label and readout boxes are sized from the font size with a fixed digit advance (0.6 em),
   since the ruler font uses tabular digits. Labels that would cross an end are left out.
 
-Test it alone with `cargo test -p shade-measure`.
+Test it alone with `cargo test -p anchan-measure`.

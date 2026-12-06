@@ -22,11 +22,11 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use anchan_core::{AnnotationId, Point};
+use anchan_doc::Shape;
+use anchan_doc::annotation::MAX_TEXT_LEN;
+use anchan_doc::style::{FontSize, TextStyle};
 use serde_json::json;
-use shade_core::{AnnotationId, Point};
-use shade_doc::Shape;
-use shade_doc::annotation::MAX_TEXT_LEN;
-use shade_doc::style::{FontSize, TextStyle};
 
 use crate::display::{DisplayItem, DisplayList, TextEdit};
 use crate::input::{Key, Modifiers};

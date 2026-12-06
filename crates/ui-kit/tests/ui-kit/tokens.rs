@@ -1,10 +1,10 @@
 //! Tokens: the swatch sheet snapshot in dark and light, the accent derivation and the egui
 //! style mapping.
 
+use anchan_ui_kit::testing::TestUi;
+use anchan_ui_kit::tokens::{ADWAITA_BLUE, accent_fg, label_style, title_large_style};
+use anchan_ui_kit::{Scheme, Tokens, assert_snapshot};
 use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
-use shade_ui_kit::testing::TestUi;
-use shade_ui_kit::tokens::{ADWAITA_BLUE, accent_fg, label_style, title_large_style};
-use shade_ui_kit::{Scheme, Tokens, assert_snapshot};
 
 use crate::support::{SCHEMES, tokens};
 
@@ -79,7 +79,7 @@ fn accent_is_an_input() {
 
 /// OKLab lightness of an opaque color.
 fn lightness(c: Color32) -> f64 {
-    shade_color::Oklab::from(shade_core::Color::from_rgba8(c.r(), c.g(), c.b(), 255)).l
+    anchan_color::Oklab::from(anchan_core::Color::from_rgba8(c.r(), c.g(), c.b(), 255)).l
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn style_reads_the_tokens() {
 fn apply_sets_the_scheme_and_fonts() {
     let ctx = egui::Context::default();
     let t = tokens(Scheme::Light);
-    shade_ui_kit::apply(&ctx, &t);
+    anchan_ui_kit::apply(&ctx, &t);
     ctx.run_ui(Default::default(), |_| {})
         .textures_delta
         .clear();
@@ -144,7 +144,7 @@ fn apply_sets_the_scheme_and_fonts() {
     assert_eq!(ctx.global_style().visuals.panel_fill, t.colors.window_bg);
     let families = ctx.fonts(|f| f.families());
     assert!(
-        families.contains(&shade_ui_kit::fonts::bold()),
+        families.contains(&anchan_ui_kit::fonts::bold()),
         "{families:?}"
     );
 }

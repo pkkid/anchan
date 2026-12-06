@@ -1,17 +1,17 @@
 //! How long a Snap drag takes per frame through the real UI path, headless: the canvas, the
 //! commands, the stage's preview render and texture upload, and the overlay, on a 2560 x 1440
-//! capture in a 1920 x 1080 window. Prints the numbers (`cargo test -p shade-ui --release
+//! capture in a 1920 x 1080 window. Prints the numbers (`cargo test -p anchan-ui --release
 //! --test ui snap_perf -- --nocapture`); a release build also checks the 16 ms budget.
 
 use std::time::{Duration, Instant};
 
+use anchan_core::RgbaImage;
+use anchan_engine::Tool;
+use anchan_ui::snap::stage::IMAGE_LABEL;
+use anchan_ui_kit::Scheme;
+use anchan_ui_kit::testing::TestUi;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 use serde_json::json;
-use shade_core::RgbaImage;
-use shade_engine::Tool;
-use shade_ui::snap::stage::IMAGE_LABEL;
-use shade_ui_kit::Scheme;
-use shade_ui_kit::testing::TestUi;
 
 use crate::snap_support::{TempPng, annotations, run};
 use crate::support::{App, app, harness};

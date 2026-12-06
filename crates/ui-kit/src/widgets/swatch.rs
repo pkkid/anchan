@@ -6,11 +6,11 @@
 //! Like every ui-kit widget, swatches only report: a click, or a color dropped on them.
 //! Translucent colors sit over the checkerboard.
 
+use anchan_color::Format;
+use anchan_core::Color;
 use egui::{
     CornerRadius, Id, IdSalt, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
-use shade_color::Format;
-use shade_core::Color;
 
 use crate::tokens::Tokens;
 use crate::widgets::checker::{color32, paint_checker};
@@ -317,7 +317,7 @@ impl<'a> SwatchStrip<'a> {
     /// A strip of `items`, 30 pt rounded swatches by default.
     pub fn new(tokens: &'a Tokens, items: &'a [SwatchItem<'a>]) -> Self {
         SwatchStrip {
-            set: Set::new(tokens, items, "shade-swatch-strip"),
+            set: Set::new(tokens, items, "anchan-swatch-strip"),
         }
     }
 
@@ -333,7 +333,7 @@ impl<'a> SwatchGrid<'a> {
     /// A grid of `items` in rows of `columns`, 30 pt rounded swatches by default.
     pub fn new(tokens: &'a Tokens, items: &'a [SwatchItem<'a>], columns: usize) -> Self {
         SwatchGrid {
-            set: Set::new(tokens, items, "shade-swatch-grid"),
+            set: Set::new(tokens, items, "anchan-swatch-grid"),
             columns,
         }
     }
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn describe_names_and_hex() {
         let c = Color::from_rgba8(0x35, 0x84, 0xe4, 255);
-        assert_eq!(describe(c, Some("Shade Blue")), "Shade Blue\n#3584E4");
+        assert_eq!(describe(c, Some("Anchan Blue")), "Anchan Blue\n#3584E4");
         assert_eq!(describe(c, None), "#3584E4");
         assert_eq!(describe(c, Some("")), "#3584E4");
     }

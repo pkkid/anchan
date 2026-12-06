@@ -11,8 +11,8 @@
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
-use shade_core::{Error, ErrorCode};
-use shade_platform::{Monitor, MonitorLayout, Monitors};
+use anchan_core::{Error, ErrorCode};
+use anchan_platform::{Monitor, MonitorLayout, Monitors};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_output::{self, Transform, WlOutput};
 use wayland_client::protocol::wl_registry::WlRegistry;
@@ -91,7 +91,7 @@ pub fn layout_of(outputs: &[OutputInfo]) -> MonitorLayout {
 fn socket_path() -> Result<PathBuf, Error> {
     let display = std::env::var_os("WAYLAND_DISPLAY")
         .filter(|d| !d.is_empty())
-        .ok_or_else(|| unsupported("Shade is not running on Wayland"))?;
+        .ok_or_else(|| unsupported("Anchan is not running on Wayland"))?;
     let display = PathBuf::from(display);
     if display.is_absolute() {
         return Ok(display);

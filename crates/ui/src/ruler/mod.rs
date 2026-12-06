@@ -24,12 +24,12 @@ pub mod draw;
 pub mod menu;
 pub mod settings;
 
+use anchan_engine::Session;
 use egui::{
     Color32, CursorIcon, Id, PointerButton, Rect, ResizeDirection, Response, Role, Sense, Ui, Vec2,
     ViewportBuilder, ViewportCommand, WidgetInfo,
 };
 use serde_json::{Value, json};
-use shade_engine::Session;
 
 use crate::dispatch::Cx;
 use crate::grab;
@@ -46,7 +46,7 @@ pub const MIN_PX: f32 = 16.0;
 /// The longest ruler, in px: the `ruler.length` maximum.
 pub const MAX_PX: f32 = 16384.0;
 
-/// The clear color behind every Shade window. It shows through the ruler's translucent surface
+/// The clear color behind every Anchan window. It shows through the ruler's translucent surface
 /// and the rounded corners of the main window and the mini picker.
 pub const CLEAR: Color32 = Color32::TRANSPARENT;
 
@@ -258,15 +258,15 @@ pub fn size_sync(geometry: &Geometry, state: &mut SizeState, frame: SizeFrame) -
 }
 
 fn size_id() -> Id {
-    Id::unique("shade-ruler-size")
+    Id::unique("anchan-ruler-size")
 }
 
 fn grab_id() -> Id {
-    Id::unique("shade-ruler-grab")
+    Id::unique("anchan-ruler-grab")
 }
 
 fn rect_id() -> Id {
-    Id::unique("shade-ruler-rect")
+    Id::unique("anchan-ruler-rect")
 }
 
 /// Forgets the window size the ruler saw last, so the size of the window it lands in is

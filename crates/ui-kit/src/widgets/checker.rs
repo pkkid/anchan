@@ -69,21 +69,21 @@ pub fn cached_texture(
     image: ColorImage,
     options: TextureOptions,
 ) -> TextureHandle {
-    let key = id.with("shade-texture");
+    let key = id.with("anchan-texture");
     let handle = match ctx.data(|d| d.get_temp::<(ColorImage, TextureHandle)>(key)) {
         Some((old, handle)) if old == image => return handle,
         Some((_, mut handle)) => {
             handle.set(image.clone(), options);
             handle
         }
-        None => ctx.load_texture(format!("shade-{key:?}"), image.clone(), options),
+        None => ctx.load_texture(format!("anchan-{key:?}"), image.clone(), options),
     };
     ctx.data_mut(|d| d.insert_temp(key, (image, handle.clone())));
     handle
 }
 
-/// A Shade color as an egui color (straight alpha in, premultiplied out).
-pub fn color32(c: shade_core::Color) -> Color32 {
+/// An Anchan color as an egui color (straight alpha in, premultiplied out).
+pub fn color32(c: anchan_core::Color) -> Color32 {
     let [r, g, b, a] = c.to_rgba8();
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }

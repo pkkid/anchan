@@ -6,7 +6,7 @@
 //! writer always writes plain RGB, which every reader accepts, so alpha is dropped.
 
 use super::{MAX_COLORS, Palette, PaletteEntry, PaletteError, PaletteFormat, one_line, strip_bom};
-use shade_core::Color;
+use anchan_core::Color;
 
 /// The first line of every `.gpl` file.
 pub(super) const HEADER: &str = "GIMP Palette";

@@ -3,11 +3,11 @@
 //! translucent source pixels and redacts included. A renderer kept across those edits reuses
 //! the patches of hides that did not change, with the same pixels.
 
-use shade_core::{Color, Point, Rect, RgbaImage};
-use shade_render::frame::{Background, Frame, Shadow};
-use shade_render::hide::{Hide, Mode, Outline};
-use shade_render::shapes::Shape;
-use shade_render::{Item, Pixmap, Renderer, Scene};
+use anchan_core::{Color, Point, Rect, RgbaImage};
+use anchan_render::frame::{Background, Frame, Shadow};
+use anchan_render::hide::{Hide, Mode, Outline};
+use anchan_render::shapes::Shape;
+use anchan_render::{Item, Pixmap, Renderer, Scene};
 
 use crate::support::scene;
 

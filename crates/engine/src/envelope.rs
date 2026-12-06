@@ -4,14 +4,14 @@
 //! Failure: `{"ok": false, "error": {"code": "...", "message": "...", "suggestions": [...]}}`,
 //! where `suggestions` (nearest ids) appears only for `unknown_command`.
 //!
-//! The CLI's `shade run` prints exactly this, and MCP returns it as the tool result, so one
+//! The CLI's `anchan run` prints exactly this, and MCP returns it as the tool result, so one
 //! command gives the same answer on every surface. It is output only: surfaces compare
 //! envelopes as JSON values and never decode one back.
 
+use anchan_core::{Error, ErrorCode};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
-use shade_core::{Error, ErrorCode};
 
 /// The outcome of one command.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]

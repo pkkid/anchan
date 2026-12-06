@@ -19,8 +19,8 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use anchan_core::Error;
 use serde_json::Value;
-use shade_core::Error;
 
 use crate::session::Session;
 use crate::spec::{CmdError, CommandSpec, Disabled, History};
@@ -411,10 +411,10 @@ mod tests {
     use super::*;
     use crate::registry::Registry;
     use crate::spec::{Effect, NoParams, parse};
+    use anchan_core::ErrorCode;
     use schemars::JsonSchema;
     use serde::Deserialize;
     use serde_json::json;
-    use shade_core::ErrorCode;
     use std::cell::{Cell, RefCell};
 
     // Test state lives in thread locals: each test runs on its own thread.

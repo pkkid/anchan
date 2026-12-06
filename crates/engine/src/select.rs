@@ -8,9 +8,9 @@
 //! Either way it sends `snap.select.commit` with the rectangle, which crops the frozen image
 //! into a new document as a capture does; `snap.select.cancel` drops it and changes nothing.
 
+use anchan_core::{Error, PixelRect, ScaleFactor};
+use anchan_platform::{MonitorLayout, RgbaImage, Screenshot};
 use serde_json::{Value, json};
-use shade_core::{Error, PixelRect, ScaleFactor};
-use shade_platform::{MonitorLayout, RgbaImage, Screenshot};
 
 use crate::session::Session;
 
@@ -134,7 +134,7 @@ pub(crate) fn monitors_json(layout: &MonitorLayout, image: &RgbaImage) -> Value 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_platform::Monitor;
+    use anchan_platform::Monitor;
 
     fn selection(monitors: MonitorLayout) -> Selection {
         let image = RgbaImage::new(4, 2, vec![7; 32]).unwrap();
@@ -169,7 +169,7 @@ mod tests {
         ] {
             assert_eq!(
                 s.crop(bad).unwrap_err().code,
-                shade_core::ErrorCode::BadParams,
+                anchan_core::ErrorCode::BadParams,
                 "{bad:?}"
             );
         }

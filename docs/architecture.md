@@ -1,12 +1,12 @@
 # Architecture
 
-Shade is an engine-first Rust application. A pure-Rust core owns every behaviour. Thin
+Anchan is an engine-first Rust application. A pure-Rust core owns every behaviour. Thin
 surfaces (the desktop UI, the CLI, the MCP server and a local control channel) all reach it
 through one function, `Session::execute`. A person in the window, a shell script and an AI
 agent can therefore do exactly the same things, and they get the same pixels out.
 
 ```text
-surfaces   ui (egui, all platforms) · shade CLI · MCP · control channel
+surfaces   ui (egui, all platforms) · anchan CLI · MCP · control channel
 engine     Session, command registry, undo history, keymap, jobs, settings, palette store
 core       doc (markup model) · render · canvas (editor behaviour) · color · measure
 platform   traits: ScreenSource, Monitors, ColorSampler, Clipboard, Shortcuts, Tray, Notifier,
@@ -17,13 +17,13 @@ backends   linux (portals via ashpd) · windows · macos · fixture (tests, head
 ## 1. Workspace
 
 ```text
-shade/
+anchan/
   Cargo.toml            workspace, edition 2024, resolver 3, [workspace.dependencies]
   rust-toolchain.toml   pinned stable toolchain
   rustfmt.toml          formatting rules
   clippy.toml           unwrap/expect/panic allowed in tests only
   LICENSE-MIT           MIT
-  crates/               each package is named shade-<folder>, e.g. shade-core
+  crates/               each package is named anchan-<folder>, e.g. anchan-core
     core                ids, geometry (f64, physical px + scale factor), color types, errors
     fs                  the only crate that writes files: atomic writes, data/config dirs, trash
     color               conversions (sRGB, HSL, HSV, CMYK, OKLab/OKLCH), parsing, formatting,
@@ -49,7 +49,7 @@ shade/
     ui-kit              egui tokens and widgets (Adwaita, Fluent and macOS token sets)
     ui                  the egui/eframe frontend for every platform
   apps/
-    shade               the desktop binary and the CLI in one executable
+    anchan               the desktop binary and the CLI in one executable
   xtask/                ci, layers, deps, test-layout, flatpak, appimage
   packaging/            flatpak, appimage, later msi and dmg
   docs/                 this spec
@@ -73,7 +73,7 @@ depends on no workspace crate.
 | L4 | `engine` |
 | L5 | `mcp`, `control`, `ui-kit` |
 | L6 | `ui` |
-| app | `apps/shade` |
+| app | `apps/anchan` |
 
 - Only `ui-kit` and `ui` may use egui, eframe, winit or wgpu.
 - Only `platform-*` crates may talk to the OS desktop APIs (the `platform` traits crate
@@ -83,7 +83,7 @@ depends on no workspace crate.
 
 ## 2. UI toolkit: egui, pure Rust
 
-Decided 2026-11-29: Shade is **pure Rust**, with one **egui/eframe** frontend for Linux, Windows
+Decided 2026-11-29: Anchan is **pure Rust**, with one **egui/eframe** frontend for Linux, Windows
 and macOS.
 
 - **One UI codebase.** Windows and macOS ship soon after v1 without a second frontend. The look
@@ -104,7 +104,7 @@ and macOS.
   `objc2`) are allowed in `platform-*`, and in `ui` and `ui-kit` because eframe and winit use
   them. The Linux window system and GPU loaders that eframe brings (`wayland-sys`, `x11-dl`,
   `khronos-egl` and friends) load their libraries at run time and compile no C; their entries
-  pin the features that keep it so. Crates for targets Shade never builds (Android, wasm) are
+  pin the features that keep it so. Crates for targets Anchan never builds (Android, wasm) are
   listed with that reason.
 - **The stack.** `eframe` with the wgpu renderer (no glow), Wayland, X11 and AccessKit, and no
   default fonts or system clipboard; `ui-kit` bundles Adwaita Sans and Adwaita Mono instead.
@@ -184,7 +184,7 @@ pub struct CommandSpec {
 ### Execute contract
 
 `Session::execute(id, params) -> Result<Value, CmdError>` is the only way state changes.
-`CmdError` is `shade_core::Error`. It stops at the first failing step:
+`CmdError` is `anchan_core::Error`. It stops at the first failing step:
 1. looks up the id (`unknown_command`);
 2. validates the params against the params struct, `null` meaning `{}` (`bad_params`);
 3. checks the session can serve the command's `needs`, so `Window` commands fail headless
@@ -220,20 +220,20 @@ Error codes:
 | Surface | How it reaches `execute` |
 |---|---|
 | UI | Every button, menu item, key and gesture maps to a command id. `canvas` turns pointer events into commands. |
-| CLI | `shade commands [--filter]` lists the registry with its schemas (it runs `app.commands`). `shade run <id> --params '{...}' [--confirm]` runs one command and prints its envelope as one JSON line. `shade run script.jsonl` (or `-` for stdin) runs one `{ "id", "params" }` per line on one session and prints one envelope line each, stopping at the first failure unless `--keep-going`. `--screen <png>` gives the session a Fixture screen. Exit codes: 0 all steps succeeded, 1 a command failed, 2 usage error. Shortcut lines like `shade snap --area` are sugar for `run`. |
-| MCP | `shade mcp [--screen <png>]` (stdio, one JSON-RPC message per line, logs on stderr), on one session. Speaks MCP 2026-07-28 (`server/discover`, version in each request's `_meta`) and the `initialize` handshake of 2025-11-25 and 2025-06-18. Helpers are `command_list`, `command_run`, `command_batch`, `doc_inspect` (runs `snap.inspect`) and `render_preview` (runs `snap.render` scaled so the longest side is at most `max_size`, default 1024, at most 2048, and returns the PNG as MCP image content), plus one tool per command, named from its id with `.` as `_` (`palette_add`), with its params schema as `inputSchema`. Hints come from `effect`: `Query` is read-only and idempotent, `Destructive` is destructive and its schema requires `confirm`. Each result carries the execute envelope as `structuredContent` and as text (for `render_preview`, without the base64 `png`). See `crates/mcp/README.md`. |
+| CLI | `anchan commands [--filter]` lists the registry with its schemas (it runs `app.commands`). `anchan run <id> --params '{...}' [--confirm]` runs one command and prints its envelope as one JSON line. `anchan run script.jsonl` (or `-` for stdin) runs one `{ "id", "params" }` per line on one session and prints one envelope line each, stopping at the first failure unless `--keep-going`. `--screen <png>` gives the session a Fixture screen. Exit codes: 0 all steps succeeded, 1 a command failed, 2 usage error. Shortcut lines like `anchan snap --area` are sugar for `run`. |
+| MCP | `anchan mcp [--screen <png>]` (stdio, one JSON-RPC message per line, logs on stderr), on one session. Speaks MCP 2026-07-28 (`server/discover`, version in each request's `_meta`) and the `initialize` handshake of 2025-11-25 and 2025-06-18. Helpers are `command_list`, `command_run`, `command_batch`, `doc_inspect` (runs `snap.inspect`) and `render_preview` (runs `snap.render` scaled so the longest side is at most `max_size`, default 1024, at most 2048, and returns the PNG as MCP image content), plus one tool per command, named from its id with `.` as `_` (`palette_add`), with its params schema as `inputSchema`. Hints come from `effect`: `Query` is read-only and idempotent, `Destructive` is destructive and its schema requires `confirm`. Each result carries the execute envelope as `structuredContent` and as text (for `render_preview`, without the base64 `png`). See `crates/mcp/README.md`. |
 | Control channel | A loopback socket with a token file, used for single-instance hand-off and for driving a running app from tests or agents. |
 
 ### Windows
 
-Shade's windows are the main window (Snap or Pick, in its full or mini size), the ruler, the
+Anchan's windows are the main window (Snap or Pick, in its full or mini size), the ruler, the
 loupe and the area selector. They are egui viewports of one eframe app (`crates/ui/src/app.rs`). eframe's root
 viewport is always one of these real windows, never a hidden helper: Wayland cannot hide a
 window, so a hidden root would still show as an empty toplevel (and in the overview and
 Alt+Tab).
 
-- The root hosts the window the process starts with: `shade pick --mini` makes the main window
-  the root in its mini size, `shade ruler` the ruler, `shade pick` the loupe.
+- The root hosts the window the process starts with: `anchan pick --mini` makes the main window
+  the root in its mini size, `anchan ruler` the ruler, `anchan pick` the loupe.
 - Full and mini are sizes of the main window, not windows of their own. The tool's mode setting
   (`snap.mode`, `pick.mode`, set by `app.mode`) picks the size: the main window's viewport
   builder follows it, so a swap goes out as a resize (and the resizable flag) of the same
@@ -251,7 +251,7 @@ Alt+Tab).
   the compositor places it again.
 - A launch that opens no window (a capture that only copies or saves) starts no UI at all.
 
-The remaining limit: when the person covers the root with another app's window, Shade's other
+The remaining limit: when the person covers the root with another app's window, Anchan's other
 windows stop updating until it is uncovered (eframe gives them no frames). Fixing that needs
 deferred viewports.
 
@@ -260,7 +260,7 @@ deferred viewports.
 
 ### Window grabs
 
-Shade's windows are undecorated, so they move and resize by handing the pointer to the
+Anchan's windows are undecorated, so they move and resize by handing the pointer to the
 compositor: a drag on the header bar or the ruler's body sends `ViewportCommand::StartDrag`, a
 press on a resize edge or a drag on a ruler end sends `BeginResize`. Both go through
 `crates/ui/src/grab.rs`, never straight to egui:
@@ -288,11 +288,11 @@ menu is open.
 
 ### Single instance and launch
 
-`apps/shade` is both the GUI and the CLI.
-- On Linux, owning the D-Bus name `io.github.pkkid.Shade` (via `zbus`) gives single instance.
-- A second `shade snap --area` forwards its command to the running instance and exits at once.
+`apps/anchan` is both the GUI and the CLI.
+- On Linux, owning the D-Bus name `io.github.pkkid.Anchan` (via `zbus`) gives single instance.
+- A second `anchan snap --area` forwards its command to the running instance and exits at once.
   This is what makes GNOME custom shortcuts feel instant.
-- With no instance running, Shade starts only the requested tool.
+- With no instance running, Anchan starts only the requested tool.
 - It exits when the last window closes, unless background mode is on.
 - Background mode uses the Background portal on Flatpak and an optional StatusNotifierItem
   tray icon.
@@ -301,9 +301,9 @@ menu is open.
 
 | Need | Linux (GNOME Wayland) | Windows | macOS |
 |---|---|---|---|
-| Capture | Non-interactive Screenshot portal capture of the whole desktop, cut to the current monitor (screen) or chosen in Shade's own area selector (area); the portal's interactive UI for window, and for area without a window | Graphics Capture | ScreenCaptureKit |
+| Capture | Non-interactive Screenshot portal capture of the whole desktop, cut to the current monitor (screen) or chosen in Anchan's own area selector (area); the portal's interactive UI for window, and for area without a window | Graphics Capture | ScreenCaptureKit |
 | Monitor layout | `xdg-output` on a short Wayland connection | Later | Later |
-| Eyedropper source | Non-interactive portal screenshot, frozen, shown under and in the magnifier of Shade's full-screen loupe; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
+| Eyedropper source | Non-interactive portal screenshot, frozen, shown under and in the magnifier of Anchan's full-screen loupe; PickColor portal as fallback | Screen capture | ScreenCaptureKit |
 | Clipboard | X11 `CLIPBOARD` selection over Xwayland, bridged to Wayland by Mutter (text, image and files) | Win32 | NSPasteboard |
 | Global keys | User-bound GNOME shortcuts calling the CLI; GlobalShortcuts portal optional | RegisterHotKey | Carbon or event tap |
 | Tray | StatusNotifierItem (needs AppIndicator on GNOME) | Shell notify icon | NSStatusItem |
@@ -315,7 +315,7 @@ menu is open.
 
 On Linux, the portals go through `ashpd` on `zbus` (pure Rust, no tokio) behind a
 `PortalBackend` seam, so tests run with a fake portal and no bus
-(crates/platform-linux/README.md). `shade_platform_linux::platform()` builds the Linux
+(crates/platform-linux/README.md). `anchan_platform_linux::platform()` builds the Linux
 `Platform` from the services built so far and fills the rest with Fixture services.
 
 The traits live in `platform` (crates/platform/README.md has the details):
@@ -333,7 +333,7 @@ The traits live in `platform` (crates/platform/README.md has the details):
 | `FileChooser` | `open(FileRequest)` and `save(FileRequest)` return the chosen path, or `cancelled` |
 | `Instance` | `acquire()` returns `Primary` or `Secondary`; `forward(InstanceRequest)` from a secondary, `take_requests()` in the primary |
 | `Launcher` | `run_command(cmdline, file)` runs the upload command and returns its output; `open_with(file)` hands a file to another app |
-| `WindowEffects` | `set_background_blur(window, region \| None)` blurs what is behind a region of one of Shade's windows, or drops it; `unsupported` where the compositor cannot |
+| `WindowEffects` | `set_background_blur(window, region \| None)` blurs what is behind a region of one of Anchan's windows, or drops it; `unsupported` where the compositor cannot |
 
 The `Session` holds one `Platform`, a boxed service per trait, set with
 `Session::with_platform`.
@@ -342,7 +342,7 @@ The `Session` holds one `Platform`, a boxed service per trait, set with
 `HasWindowHandle` and `HasDisplayHandle`, which `eframe::Frame` is). eframe hands those out for
 the root viewport only, so the ruler is blurred while the root hosts it (the process started
 with it, or it is the last window left open), and not as a child viewport beside the main
-window. Each frame `ShadeApp::sync_blur` passes the root's `Frame` and the
+window. Each frame `AnchanApp::sync_blur` passes the root's `Frame` and the
 ruler's shape (or none when the root hosts another window) to `Session::sync_ruler_blur`, which
 asks the platform only when the region changes. While the compositor moves the ruler,
 `Session::hold_ruler_blur` asks for no blur and the region comes back when the move ends: the
@@ -363,7 +363,7 @@ own. Wayland gives no pointer position, but the compositor puts a new full-scree
 the current monitor, so "current" is wherever that window lands: the UI asks winit which
 monitor the root viewport's window is on, and matches a child viewport by its monitor's size
 and scale (a tie moves the window to the chosen monitor with `SetMonitor`). The window then
-maps 1:1 onto that monitor's pixels (`shade_ui::monitor`).
+maps 1:1 onto that monitor's pixels (`anchan_ui::monitor`).
 
 The Fixture backend implements every trait from files and in-memory state, for tests and
 headless runs. A new session starts on a fixture with no screen, so capture and pick answer
@@ -406,7 +406,7 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   | Codecs | `image` and `png` |
   | Blur and pixelate | our own code in `render` |
 
-- File format: a `.shade` JSON document that references or embeds the source image. Exports are
+- File format: an `.anchan` JSON document that references or embeds the source image. Exports are
   plain images. Optional: embed the document in a PNG chunk so a saved image can be re-edited.
 
 ## 7. Colors and palettes
@@ -414,11 +414,11 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
 - `color` stores colors as f64 sRGB with alpha, and converts to other models on demand.
   Editing in a model keeps that model's values, so hue survives zero saturation.
 - Formatting and parsing are shared by the UI, the CLI and MCP.
-- Palettes live in the `palettes` section of the one config file, `shade.json` (§8), written
+- Palettes live in the `palettes` section of the one config file, `anchan.json` (§8), written
   atomically by `fs`. Import and export use the palette file formats in `color`.
   - The config file keeps rolling local backups (§8).
   - Unknown fields are preserved on save.
-- The section is owned by the palette store, `shade_engine::palettes`:
+- The section is owned by the palette store, `anchan_engine::palettes`:
 
   ```json
   "palettes": {
@@ -431,21 +431,21 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   }
   ```
 
-  - `items` is the library in order. Each item is a `shade_color::Palette` (name, colors,
-    unknown fields) plus its `PaletteId` (a `shade-core` id, at most 2^53 - 1). `next_id`
+  - `items` is the library in order. Each item is an `anchan_color::Palette` (name, colors,
+    unknown fields) plus its `PaletteId` (an `anchan-core` id, at most 2^53 - 1). `next_id`
     only grows, so an id is never reused, even after an undone create.
   - `active` is the active palette's id, absent when there is none. `auto: "picked_today"`
     marks the automatic palette of the last 24 hours of picks (at most 64).
-  - An item Shade cannot read is reported and skipped by reads, and blocks every palette
+  - An item Anchan cannot read is reported and skipped by reads, and blocks every palette
     edit (`io`) so it is never overwritten.
   - Each edit is a list of reversible ops applied in one write and recorded on the Palette
     undo stack. Ops find palettes by id and colors by index and value.
 
 ## 8. Settings
 
-- One JSON config file holds the settings and the palettes: `shade.json` in the platform config
-  dir (`$XDG_CONFIG_HOME/shade/shade.json`, so `~/.config/shade/shade.json`, on Linux; the
-  config dirs in crates/fs/README.md elsewhere). `SHADE_CONFIG_DIR` moves it. Settings are
+- One JSON config file holds the settings and the palettes: `anchan.json` in the platform config
+  dir (`$XDG_CONFIG_HOME/anchan/anchan.json`, so `~/.config/anchan/anchan.json`, on Linux; the
+  config dirs in crates/fs/README.md elsewhere). `ANCHAN_CONFIG_DIR` moves it. Settings are
   read and written only through `settings.*` commands, so every preference is scriptable.
 
   ```json
@@ -457,31 +457,31 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   }
   ```
 
-  `version` is the file format; a file with a higher one (from a newer Shade) is read but never
+  `version` is the file format; a file with a higher one (from a newer Anchan) is read but never
   written. Each other top level key is a section owned by one module (`settings` by
-  `shade_engine::settings`, `palettes` by the palette store, `looks` by
-  `shade_engine::looks`), all going through
-  `shade_engine::config::Config`, which reads a section and edits and saves one. The file is
+  `anchan_engine::settings`, `palettes` by the palette store, `looks` by
+  `anchan_engine::looks`), all going through
+  `anchan_engine::config::Config`, which reads a section and edits and saves one. The file is
   pretty-printed with a trailing newline so people can edit it.
 - Per-tool defaults (each annotation tool's last style, the default Look, the ruler's colors,
   length and orientation) are settings too.
 - A Look is a name and a whole `FrameSettings`. Looks have no undo stack: replacing one needs
-  `confirm` and deleting one is destructive. A Look Shade cannot read is reported and skipped,
+  `confirm` and deleting one is destructive. A Look Anchan cannot read is reported and skipped,
   never dropped from the file. `snap.default_look` names the Look a capture, paste or opened
-  image starts with; it is part of that document's first undo step, and an opened or pasted `.shade`
+  image starts with; it is part of that document's first undo step, and an opened or pasted `.anchan`
   keeps its own frame.
-- Keys are typed, with defaults, in `shade_engine::settings::KEYS` (listed in commands.md).
+- Keys are typed, with defaults, in `anchan_engine::settings::KEYS` (listed in commands.md).
   A missing or ill-typed value reads as the default.
-- Keys Shade does not know, at any depth, survive a save with their values and order (serde_json
+- Keys Anchan does not know, at any depth, survive a save with their values and order (serde_json
   with `preserve_order`). JSON has no comments, so a hand-written comment cannot survive;
   whitespace is rewritten, and a number is kept by value (a float round-trips exactly, but an
   integer past the 64-bit range becomes a float). A change that changes nothing writes nothing.
   If a hand edit repeats a key, only the last copy is read and kept. Each change re-reads
-  the file and writes it atomically through `shade-fs` with the version it read, so a hand edit
+  the file and writes it atomically through `anchan-fs` with the version it read, so a hand edit
   is never lost. A file that is not valid JSON, not UTF-8, not an object or over 8 MiB is never
   overwritten: reads fall back to the defaults and `settings.get` reports a `problem`.
 - Backups: the first change of each session copies the file as it was into
-  `<config dir>/backups/` (`shade.json.<unix-ms, 20 digits>.bak`, newest 10 kept, skipped when identical
+  `<config dir>/backups/` (`anchan.json.<unix-ms, 20 digits>.bak`, newest 10 kept, skipped when identical
   to the newest copy). A backup is the state a session started from, so one bad session can be
   rolled back; a change whose backup fails is not written.
 - Settings have no undo stack. `settings.set` and `settings.reset` return the previous value,
@@ -493,15 +493,15 @@ headless runs. A new session starts on a fixture with no screen, so capture and 
   `Result`.
 - Input numbers are hostile, whether they come from command params, files or image headers:
   checked arithmetic, capped allocations, `get()` instead of indexing.
-- Never overwrite a file Shade did not just read; atomic writes only; deletes go to the trash.
+- Never overwrite a file Anchan did not just read; atomic writes only; deletes go to the trash.
 
 ## 10. Testing
 
 - New behaviour comes with a test at the lowest crate that fits. Each behaviour is tested once.
 - Each crate has at most one integration test binary, `tests/<crate>.rs`, with one module per
   area. Test files are named after what they test, never after a milestone.
-- Property tests take their case count from `shade_core::testing::proptest_cases()` (small by
-  default, 256 under `SHADE_FULL_TESTS=1`, 1024 under `SHADE_DEEP_TESTS=1`) and never write a
+- Property tests take their case count from `anchan_core::testing::proptest_cases()` (small by
+  default, 256 under `ANCHAN_FULL_TESTS=1`, 1024 under `ANCHAN_DEEP_TESTS=1`) and never write a
   literal above 32.
   `cargo xtask test-layout` checks all three rules.
 - Command contract tests that run over the whole registry (`crates/engine/tests/engine/contract.rs`).

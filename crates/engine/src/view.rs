@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A Shade window.
+/// An Anchan window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum Tool {
     /// The Snap editor.
@@ -84,7 +84,7 @@ pub enum WindowRequest {
         /// Which window.
         tool: Tool,
     },
-    /// Show a short message in the focused Shade window.
+    /// Show a short message in the focused Anchan window.
     Toast {
         /// The text shown.
         message: String,

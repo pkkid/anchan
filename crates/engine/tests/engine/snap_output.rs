@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use anchan_core::{ErrorCode, ManualClock};
+use anchan_engine::Session;
+use anchan_fs::testing::TempDir;
+use anchan_platform::{ClipboardData, Fixture, Platform, RgbaImage, Service};
 use base64::Engine as _;
 use serde_json::json;
-use shade_core::{ErrorCode, ManualClock};
-use shade_engine::Session;
-use shade_fs::testing::TempDir;
-use shade_platform::{ClipboardData, Fixture, Platform, RgbaImage, Service};
 
 use crate::support::{fails, run};
 
@@ -161,17 +161,17 @@ fn save_never_replaces_a_file_another_app_changed() {
 }
 
 #[test]
-fn a_shade_document_saves_as_a_document() {
-    let tmp = TempDir::new("m3.12-save-shade").unwrap();
+fn a_anchan_document_saves_as_a_document() {
+    let tmp = TempDir::new("m3.12-save-anchan").unwrap();
     let (mut s, _) = session();
-    let path = tmp.path().join("doc.shade");
-    let doc = shade_doc::Document::new(screen()).unwrap();
-    std::fs::write(&path, doc.to_shade().unwrap()).unwrap();
+    let path = tmp.path().join("doc.anchan");
+    let doc = anchan_doc::Document::new(screen()).unwrap();
+    std::fs::write(&path, doc.to_anchan().unwrap()).unwrap();
     run(&mut s, "snap.open", json!({ "path": path }));
     run(&mut s, "snap.frame.padding.set", json!({ "percent": 10 }));
     let saved = run(&mut s, "snap.save", json!({}));
-    assert_eq!(saved["saved"]["format"], "shade");
-    let back = shade_doc::Document::from_shade(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["saved"]["format"], "anchan");
+    let back = anchan_doc::Document::from_anchan(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(back.frame().padding.get(), 10.0);
 }
 
@@ -325,7 +325,7 @@ fn render_returns_or_writes_a_png() {
         .unwrap();
     assert_eq!(RgbaImage::from_png(&png).unwrap(), export_px);
     assert_eq!(r["width"], export_px.width());
-    let place = shade_engine::output::placement(s.snap().document().unwrap(), 1.0).unwrap();
+    let place = anchan_engine::output::placement(s.snap().document().unwrap(), 1.0).unwrap();
     assert_eq!(r["transform"], json!(place.source_to_output));
     assert_eq!(r["transform"].as_array().map(Vec::len), Some(6));
 

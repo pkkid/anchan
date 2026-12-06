@@ -1,9 +1,9 @@
 //! OKLCH to sRGB gamut mapping.
 
+use anchan_color::gamut::GAMUT_EPS;
+use anchan_color::{Model, ModelColor, Oklch, map_oklch};
+use anchan_core::testing::proptest_cases;
 use proptest::prelude::*;
-use shade_color::gamut::GAMUT_EPS;
-use shade_color::{Model, ModelColor, Oklch, map_oklch};
-use shade_core::testing::proptest_cases;
 
 use crate::support::{ROUND_TRIP, color, distance, grid};
 
@@ -87,7 +87,7 @@ fn chroma_past_a_primary_maps_back_to_it() {
         (1.0, 0.0, 1.0),
     ];
     for (r, g, b) in vertices {
-        let Ok(vertex) = shade_core::Color::rgb(r, g, b) else {
+        let Ok(vertex) = anchan_core::Color::rgb(r, g, b) else {
             continue;
         };
         let lch = Oklch::from(vertex);

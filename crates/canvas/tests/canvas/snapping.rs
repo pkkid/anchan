@@ -1,14 +1,14 @@
 //! Snapping: Shift to 15 degree steps, squares, from the center, and image edges.
 #![cfg(test)]
 
-use proptest::prelude::*;
-use shade_canvas::display::GuideKind;
-use shade_canvas::snapping::{
+use anchan_canvas::display::GuideKind;
+use anchan_canvas::snapping::{
     ANGLE_STEP_DEGREES, drag_rect, snap_angle, snap_point_to_edges, snap_rect_to_edges, snap_square,
 };
-use shade_core::geometry::MAX_COORD;
-use shade_core::testing::proptest_cases;
-use shade_core::{Point, Rect};
+use anchan_core::geometry::MAX_COORD;
+use anchan_core::testing::proptest_cases;
+use anchan_core::{Point, Rect};
+use proptest::prelude::*;
 
 use crate::support::pt;
 

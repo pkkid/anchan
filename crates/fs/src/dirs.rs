@@ -1,45 +1,45 @@
-//! Where Shade keeps its data and config.
+//! Where Anchan keeps its data and config.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use shade_core::app::{APP_ID, APP_NAME, BIN_NAME};
-use shade_core::{Error, ErrorCode, Result};
+use anchan_core::app::{APP_ID, APP_NAME, BIN_NAME};
+use anchan_core::{Error, ErrorCode, Result};
 
 use crate::utc::Utc;
 
 /// Overrides the data dir when set to an absolute path. For tests and portable installs.
-pub const DATA_DIR_ENV: &str = "SHADE_DATA_DIR";
+pub const DATA_DIR_ENV: &str = "ANCHAN_DATA_DIR";
 
 /// Overrides the config dir when set to an absolute path. For tests and portable installs.
-pub const CONFIG_DIR_ENV: &str = "SHADE_CONFIG_DIR";
+pub const CONFIG_DIR_ENV: &str = "ANCHAN_CONFIG_DIR";
 
 /// Overrides the Pictures dir when set to an absolute path. For tests and portable installs.
-pub const PICTURES_DIR_ENV: &str = "SHADE_PICTURES_DIR";
+pub const PICTURES_DIR_ENV: &str = "ANCHAN_PICTURES_DIR";
 
 /// The folder inside the Pictures dir that Snap saves into.
 pub const SCREENSHOTS_FOLDER: &str = "Screenshots";
 
 /// The config file's name, the same on every platform.
-pub const CONFIG_FILE: &str = "shade.json";
+pub const CONFIG_FILE: &str = "anchan.json";
 
-/// The data dir (user files) and config dir (`shade.json` and its backups) Shade uses.
+/// The data dir (user files) and config dir (`anchan.json` and its backups) Anchan uses.
 ///
 /// [`AppDirs::from_env`] finds the platform dirs; [`AppDirs::new`] points them anywhere, which
 /// is what tests do so they never touch the real user dirs.
 ///
 /// | Platform | Data | Config |
 /// |---|---|---|
-/// | Linux | `$XDG_DATA_HOME/shade` (`~/.local/share/shade`) | `$XDG_CONFIG_HOME/shade` (`~/.config/shade`) |
-/// | macOS | `~/Library/Application Support/io.github.pkkid.Shade` | the same |
-/// | Windows | `%APPDATA%\Shade\data` | `%APPDATA%\Shade\config` |
+/// | Linux | `$XDG_DATA_HOME/anchan` (`~/.local/share/anchan`) | `$XDG_CONFIG_HOME/anchan` (`~/.config/anchan`) |
+/// | macOS | `~/Library/Application Support/io.github.pkkid.Anchan` | the same |
+/// | Windows | `%APPDATA%\Anchan\data` | `%APPDATA%\Anchan\config` |
 ///
-/// `SHADE_DATA_DIR` and `SHADE_CONFIG_DIR` win over all of these.
+/// `ANCHAN_DATA_DIR` and `ANCHAN_CONFIG_DIR` win over all of these.
 ///
 /// The user's Pictures dir, where Snap saves, is found by [`AppDirs::from_env`] too:
 /// `XDG_PICTURES_DIR` from `user-dirs.dirs` on Linux (else `~/Pictures`), `~/Pictures` on
-/// macOS and `%USERPROFILE%\Pictures` on Windows; `SHADE_PICTURES_DIR` wins. [`AppDirs::new`]
+/// macOS and `%USERPROFILE%\Pictures` on Windows; `ANCHAN_PICTURES_DIR` wins. [`AppDirs::new`]
 /// has none until [`AppDirs::with_pictures_dir`] sets one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppDirs {
@@ -140,7 +140,7 @@ impl AppDirs {
         &self.data
     }
 
-    /// Where `shade.json` and its backups live.
+    /// Where `anchan.json` and its backups live.
     pub fn config_dir(&self) -> &Path {
         &self.config
     }
@@ -270,8 +270,8 @@ mod tests {
     #[test]
     fn linux_follows_xdg() {
         let dirs = resolve(Platform::Linux, &[("HOME", "/home/u")]).unwrap();
-        assert_eq!(dirs.data_dir(), Path::new("/home/u/.local/share/shade"));
-        assert_eq!(dirs.config_dir(), Path::new("/home/u/.config/shade"));
+        assert_eq!(dirs.data_dir(), Path::new("/home/u/.local/share/anchan"));
+        assert_eq!(dirs.config_dir(), Path::new("/home/u/.config/anchan"));
 
         let dirs = resolve(
             Platform::Linux,
@@ -282,9 +282,9 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!(dirs.data_dir(), Path::new("/d/shade"));
-        assert_eq!(dirs.config_file(), Path::new("/c/shade/shade.json"));
-        assert_eq!(dirs.backups_dir(), Path::new("/c/shade/backups"));
+        assert_eq!(dirs.data_dir(), Path::new("/d/anchan"));
+        assert_eq!(dirs.config_file(), Path::new("/c/anchan/anchan.json"));
+        assert_eq!(dirs.backups_dir(), Path::new("/c/anchan/backups"));
     }
 
     #[cfg(unix)]
@@ -295,17 +295,17 @@ mod tests {
             &[("HOME", "/home/u"), ("XDG_DATA_HOME", "rel")],
         )
         .unwrap();
-        assert_eq!(dirs.data_dir(), Path::new("/home/u/.local/share/shade"));
+        assert_eq!(dirs.data_dir(), Path::new("/home/u/.local/share/anchan"));
     }
 
     #[cfg(unix)]
     #[test]
     fn macos_uses_application_support() {
         let dirs = resolve(Platform::MacOs, &[("HOME", "/Users/u")]).unwrap();
-        let want = Path::new("/Users/u/Library/Application Support/io.github.pkkid.Shade");
+        let want = Path::new("/Users/u/Library/Application Support/io.github.pkkid.Anchan");
         assert_eq!(dirs.data_dir(), want);
         assert_eq!(dirs.config_dir(), want);
-        assert_eq!(dirs.config_file(), want.join("shade.json"));
+        assert_eq!(dirs.config_file(), want.join("anchan.json"));
     }
 
     #[cfg(windows)]
@@ -318,15 +318,15 @@ mod tests {
         .unwrap();
         assert_eq!(
             dirs.data_dir(),
-            Path::new(r"C:\Users\u\AppData\Roaming\Shade\data")
+            Path::new(r"C:\Users\u\AppData\Roaming\Anchan\data")
         );
         assert_eq!(
             dirs.config_dir(),
-            Path::new(r"C:\Users\u\AppData\Roaming\Shade\config")
+            Path::new(r"C:\Users\u\AppData\Roaming\Anchan\config")
         );
         assert_eq!(
             dirs.config_file(),
-            Path::new(r"C:\Users\u\AppData\Roaming\Shade\config\shade.json")
+            Path::new(r"C:\Users\u\AppData\Roaming\Anchan\config\anchan.json")
         );
     }
 

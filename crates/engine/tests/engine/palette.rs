@@ -2,11 +2,11 @@
 //! confirm for delete and overwriting exports, and import and export through every format.
 #![cfg(test)]
 
+use anchan_core::ErrorCode;
+use anchan_engine::{Config, History, Session};
+use anchan_fs::AppDirs;
+use anchan_fs::testing::TempDir;
 use serde_json::{Value, json};
-use shade_core::ErrorCode;
-use shade_engine::{Config, History, Session};
-use shade_fs::AppDirs;
-use shade_fs::testing::TempDir;
 
 use crate::support::{fails, run};
 
@@ -504,7 +504,7 @@ fn color_move_within_and_between_palettes() {
     );
 }
 
-/// Each format's file, and what Shade reads back from it.
+/// Each format's file, and what Anchan reads back from it.
 const READABLE: [(&str, &str); 4] = [
     ("gpl", "gpl"),
     ("ase", "ase"),
@@ -763,7 +763,7 @@ fn palettes_persist_in_the_config_file_with_unknown_fields() {
     assert_eq!(on_disk["palettes"]["items"][0]["name"], "Brand");
     assert_eq!(on_disk["palettes"]["items"][0]["colors"][0]["name"], "Red");
 
-    // Hand edits Shade does not know survive the next change.
+    // Hand edits Anchan does not know survive the next change.
     let mut edited = on_disk.clone();
     edited["palettes"]["note"] = json!("mine");
     edited["palettes"]["items"][0]["tags"] = json!(["work"]);
@@ -789,7 +789,7 @@ fn palettes_persist_in_the_config_file_with_unknown_fields() {
 }
 
 #[test]
-fn a_palette_shade_cannot_read_is_reported_and_never_overwritten() {
+fn a_palette_anchan_cannot_read_is_reported_and_never_overwritten() {
     let dir = TempDir::new("m1.10-palette-bad").unwrap();
     let dirs = AppDirs::new(dir.path().join("data"), dir.path().join("config"));
     let file = dirs.config_file();

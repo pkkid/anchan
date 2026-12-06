@@ -9,7 +9,7 @@
 //! side by side, mixed scales (a 1x monitor is upscaled in a 2x image), fractional scales and
 //! monitors left of or above the origin.
 
-use shade_core::PixelRect;
+use anchan_core::PixelRect;
 
 /// One monitor, in the desktop's logical coordinates (what a window of that size in points
 /// covers).

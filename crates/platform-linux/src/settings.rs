@@ -8,12 +8,12 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use shade_core::{Color, Error};
-use shade_platform::{Appearance, ColorScheme};
+use anchan_core::{Color, Error};
+use anchan_platform::{Appearance, ColorScheme};
 
 use crate::portal::{Failure, answer, block_on, connection, failure_of};
 
-/// The namespace Shade reads.
+/// The namespace Anchan reads.
 pub const NAMESPACE: &str = "org.freedesktop.appearance";
 /// The light or dark preference key.
 pub const COLOR_SCHEME_KEY: &str = "color-scheme";
@@ -88,7 +88,7 @@ impl SettingsBackend for DesktopSettings {
         // falls between the two.
         let (ready, subscribed) = std::sync::mpsc::sync_channel::<Result<(), Failure>>(1);
         std::thread::Builder::new()
-            .name("shade-settings".into())
+            .name("anchan-settings".into())
             .spawn(move || {
                 block_on(async move {
                     let mut stream = match settings.receive_setting_changed().await {
@@ -115,7 +115,7 @@ impl SettingsBackend for DesktopSettings {
     }
 }
 
-/// The [`Change`] one `SettingChanged` signal carries, if it is one Shade reads.
+/// The [`Change`] one `SettingChanged` signal carries, if it is one Anchan reads.
 fn change_of(setting: &ashpd::desktop::settings::Setting) -> Option<Change> {
     if setting.namespace() != NAMESPACE {
         return None;

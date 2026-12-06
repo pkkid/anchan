@@ -10,8 +10,8 @@
 //! (docs/architecture.md §6). Screen sizes such as the 10 px handle are converted with the
 //! [`View`] zoom, so a handle stays 10 screen pixels at every zoom.
 
-use shade_core::Point;
-use shade_core::geometry::MAX_COORD;
+use anchan_core::Point;
+use anchan_core::geometry::MAX_COORD;
 
 /// A position in document coordinates, unchecked.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

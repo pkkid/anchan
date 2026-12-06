@@ -51,7 +51,7 @@ def ruler_menu(px, py):
                      ("Settings…", "Ctrl+,", None), ("Close", "Esc", None)], w=268)
     sub = popover(d, 664, 250, 220, 190, name="Background submenu")
     text(sub, 14, 12, "Background", 12, DIM, "Bold")
-    for i, (nm, c) in enumerate([("Paper", "#ffffff"), ("Ink", "#1e1e1e"), ("Highlighter", "#f6d32d"), ("Shade Blue", "#3584e4"), ("Glass", "#ffffff40")]):
+    for i, (nm, c) in enumerate([("Paper", "#ffffff"), ("Ink", "#1e1e1e"), ("Highlighter", "#f6d32d"), ("Anchan Blue", "#3584e4"), ("Glass", "#ffffff40")]):
         yy = 36 + (i // 3) * 64; xx = 14 + (i % 3) * 66
         rect(sub, xx, yy, 56, 36, fill=c, r=8, stroke=FG if i == 0 else "#ffffff33", sw=2 if i == 0 else 1)
         ctext(sub, xx - 6, yy + 38, 68, 16, nm, 10, DIM)

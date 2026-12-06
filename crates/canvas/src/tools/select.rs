@@ -22,10 +22,10 @@
 //! Moves and resizes start only once the pointer passes
 //! [`DRAG_THRESHOLD_PX`](crate::input::DRAG_THRESHOLD_PX), so a click never nudges anything.
 
+use anchan_core::{AnnotationId, Point, Rect};
+use anchan_doc::Shape;
+use anchan_doc::style::ArrowPath;
 use serde_json::{Value, json};
-use shade_core::{AnnotationId, Point, Rect};
-use shade_doc::Shape;
-use shade_doc::style::ArrowPath;
 
 use crate::display::{DisplayItem, DisplayList, Outline, OutlinePath, OutlineRole};
 use crate::handles::{HandleId, outline_path};

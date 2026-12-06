@@ -12,9 +12,9 @@
 //! [`PickChange`] holding the state before and after, so `pick.undo` puts back the color, the
 //! model and the "Was" value together.
 
+use anchan_color::{Format, Model, ModelColor, names};
+use anchan_core::Color;
 use serde_json::{Value, json};
-use shade_color::{Format, Model, ModelColor, names};
-use shade_core::Color;
 
 use crate::history::Change;
 use crate::session::Session;

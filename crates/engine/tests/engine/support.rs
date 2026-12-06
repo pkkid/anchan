@@ -1,9 +1,9 @@
 //! Helpers the area tests share: running commands, reading results and checking undo steps.
 #![cfg(test)]
 
+use anchan_core::{ErrorCode, PixelRect};
+use anchan_engine::{History, Session, SnapState};
 use serde_json::{Value, json};
-use shade_core::{ErrorCode, PixelRect};
-use shade_engine::{History, Session, SnapState};
 
 /// Runs `id`, panicking with its error if it fails.
 pub fn run(s: &mut Session, id: &str, params: Value) -> Value {

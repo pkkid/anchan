@@ -1,15 +1,15 @@
 //! What a command is: [`CommandSpec`] and the enums it is described with
 //! (docs/architecture.md §3).
 
+use anchan_core::Error;
 use schemars::{JsonSchema, Schema};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use shade_core::Error;
 
 use crate::session::Session;
 
-/// The error a command returns. It is the shared [`shade_core::Error`], so every surface sees
+/// The error a command returns. It is the shared [`anchan_core::Error`], so every surface sees
 /// the same codes.
 pub type CmdError = Error;
 
@@ -140,7 +140,7 @@ impl Disabled {
 
 impl From<Disabled> for Error {
     fn from(d: Disabled) -> Self {
-        Error::new(shade_core::ErrorCode::Disabled, d.0)
+        Error::new(anchan_core::ErrorCode::Disabled, d.0)
     }
 }
 
@@ -278,8 +278,8 @@ pub struct NoParams {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anchan_core::ErrorCode;
     use serde_json::json;
-    use shade_core::ErrorCode;
 
     #[derive(Deserialize, JsonSchema)]
     #[serde(deny_unknown_fields)]

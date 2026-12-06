@@ -4,19 +4,19 @@
 
 use std::sync::LazyLock;
 
-use proptest::prelude::*;
-use shade_canvas::display::DisplayItem;
-use shade_canvas::handles::{HandleId, handle_at, handles_of};
-use shade_canvas::hit::{Estimate, Part, arrow_path, bounds, hit_annotation, hit_test, in_area};
-use shade_canvas::{Context, Controller, ToolId, View};
-use shade_core::geometry::MAX_COORD;
-use shade_core::testing::proptest_cases;
-use shade_core::{Color, Point, Rect, RgbaImage};
-use shade_doc::style::{
+use anchan_canvas::display::DisplayItem;
+use anchan_canvas::handles::{HandleId, handle_at, handles_of};
+use anchan_canvas::hit::{Estimate, Part, arrow_path, bounds, hit_annotation, hit_test, in_area};
+use anchan_canvas::{Context, Controller, ToolId, View};
+use anchan_core::geometry::MAX_COORD;
+use anchan_core::testing::proptest_cases;
+use anchan_core::{Color, Point, Rect, RgbaImage};
+use anchan_doc::style::{
     ArrowHeads, ArrowPath, ArrowStyle, HideShape, HideStyle, LineStyle, NumberStyle, Px,
     ShapeStyle, StrokeStyle, StrokeWidth, TextStyle,
 };
-use shade_doc::{Document, Points, Shape, Text};
+use anchan_doc::{Document, Points, Shape, Text};
+use proptest::prelude::*;
 
 use crate::support::{filled, id, pt, rect, with_shapes};
 
@@ -337,12 +337,12 @@ fn handles_are_hit_within_ten_screen_pixels_and_only_for_one_selection() {
     let d = doc();
     let rect_id = [id(5)];
     // 5 px radius plus 2 px slop at 1x: 6 px off the corner still grabs it, 8 px does not.
-    let reach = shade_canvas::handles::reach(View::default());
+    let reach = anchan_canvas::handles::reach(View::default());
     let h = handle_at(&d, &rect_id, pt(16.0, 150.0), reach).unwrap();
     assert_eq!((h.id, h.handle), (id(5), HandleId::TopLeft));
     assert!(handle_at(&d, &rect_id, pt(18.0, 150.0), reach).is_none());
     // At 4x zoom the same handle reaches only 1.75 document pixels.
-    let zoomed = shade_canvas::handles::reach(View::new(4.0));
+    let zoomed = anchan_canvas::handles::reach(View::new(4.0));
     assert!(handle_at(&d, &rect_id, pt(12.0, 150.0), zoomed).is_none());
     assert!(handle_at(&d, &rect_id, pt(11.5, 150.0), zoomed).is_some());
     // Edge midpoints and the arrow's bend point.

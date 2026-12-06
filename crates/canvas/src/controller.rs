@@ -15,7 +15,7 @@
 //! - **Hostile input**: positions that are not finite are dropped, the rest are clamped (see
 //!   [`Pos::to_point`](crate::input::Pos::to_point)); a non-finite wheel delta is dropped.
 
-use shade_core::Point;
+use anchan_core::Point;
 
 use crate::display::DisplayList;
 use crate::handles::selection_display;
@@ -301,12 +301,12 @@ impl Controller {
 
 #[cfg(test)]
 mod tests {
+    use anchan_core::testing::proptest_cases;
+    use anchan_core::{AnnotationId, Color, RgbaImage};
+    use anchan_doc::style::ShapeStyle;
+    use anchan_doc::{Annotation, Document, Op, Shape};
     use proptest::prelude::*;
     use serde_json::{Value, json};
-    use shade_core::testing::proptest_cases;
-    use shade_core::{AnnotationId, Color, RgbaImage};
-    use shade_doc::style::ShapeStyle;
-    use shade_doc::{Annotation, Document, Op, Shape};
 
     use super::*;
     use crate::display::{DisplayItem, Guide};
@@ -408,7 +408,7 @@ mod tests {
 
     fn make_doc() -> Document {
         let mut doc = Document::new(RgbaImage::filled(400, 300, Color::BLACK).unwrap()).unwrap();
-        let rect = shade_core::Rect::new(100.0, 100.0, 50.0, 50.0).unwrap();
+        let rect = anchan_core::Rect::new(100.0, 100.0, 50.0, 50.0).unwrap();
         let annotation = Annotation {
             id: AnnotationId::FIRST,
             shape: Shape::Rect {

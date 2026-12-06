@@ -1,13 +1,13 @@
 //! Copying the color: the Formats tab, the "Copy as" menu and list, the stars and Ctrl+1..3,
 //! driven through the harness on a Fixture session.
 
+use anchan_engine::Tool;
+use anchan_ui::kit::testing::TestUi;
+use anchan_ui::{Run, egui};
+use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
-use shade_engine::Tool;
-use shade_ui::kit::testing::TestUi;
-use shade_ui::{Run, egui};
-use shade_ui_kit::{Scheme, assert_snapshot};
 
 use crate::support::{App, WIDE, app, harness, run, sent, settle};
 

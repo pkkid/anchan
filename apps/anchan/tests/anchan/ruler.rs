@@ -1,7 +1,7 @@
 //! The M4 exit check: the ruler's settings survive a restart. One process sets the length,
 //! orientation, preset and lock; a second process reads the same state back through
-//! `settings.get` and `ruler.*`; and a forwarded `shade ruler` reaches a running `shade serve`
-//! that reads the same `shade.json`.
+//! `settings.get` and `ruler.*`; and a forwarded `anchan ruler` reaches a running `anchan serve`
+//! that reads the same `anchan.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +29,7 @@ fn text(path: &Path) -> Result<&str, Box<dyn std::error::Error>> {
     Ok(path.to_str().ok_or("temp path is not UTF-8")?)
 }
 
-/// Runs `steps` as a `shade run` script in a process of its own, and returns each result.
+/// Runs `steps` as an `anchan run` script in a process of its own, and returns each result.
 fn run_steps(
     home: &Home,
     name: &str,
@@ -121,7 +121,7 @@ fn ruler_settings_set_in_one_process_are_read_back_by_the_next_and_by_serve() ->
     assert_eq!(read[keys + 1]["ruler"]["lock"], false, "{}", read[keys + 1]);
     assert_eq!(read[keys + 1]["previous"], json!({"lock": true}));
 
-    // A running `shade serve` reads the same shade.json, and a forwarded `shade ruler`
+    // A running `anchan serve` reads the same anchan.json, and a forwarded `anchan ruler`
     // reaches it: `ruler.show` needs the UI, so the headless primary answers `unsupported`
     // exactly as it does to the same request sent straight to it, and changes nothing.
     let screen = home.screen(&[[0, 0, 0]])?;

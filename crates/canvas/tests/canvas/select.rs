@@ -3,14 +3,14 @@
 //! the exact commands sent and the display list shown.
 #![cfg(test)]
 
+use anchan_canvas::display::{Outline, OutlinePath, OutlineRole};
+use anchan_canvas::handles::HandleId;
+use anchan_canvas::snapping::{ANGLE_STEP_DEGREES, snap_angle};
+use anchan_canvas::tools::select::resize_box;
+use anchan_canvas::{Input, Key, ToolId, View};
+use anchan_doc::style::{ArrowPath, ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
+use anchan_doc::{Annotation, Document, Op, Points, Shape};
 use serde_json::{Value, json};
-use shade_canvas::display::{Outline, OutlinePath, OutlineRole};
-use shade_canvas::handles::HandleId;
-use shade_canvas::snapping::{ANGLE_STEP_DEGREES, snap_angle};
-use shade_canvas::tools::select::resize_box;
-use shade_canvas::{Input, Key, ToolId, View};
-use shade_doc::style::{ArrowPath, ArrowStyle, LineStyle, ShapeStyle, StrokeStyle, StrokeWidth};
-use shade_doc::{Annotation, Document, Op, Points, Shape};
 
 use crate::support::{ALT, CTRL, NONE, Rig, SHIFT, doc_of, filled, id, p, pt, r, rect};
 

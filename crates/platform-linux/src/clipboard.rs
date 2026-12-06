@@ -1,7 +1,7 @@
 //! The Linux clipboard: text, images and files through the X11 `CLIPBOARD` selection.
 //!
 //! [`LinuxClipboard`] implements [`Clipboard`] over a [`Selection`], the small seam that moves
-//! named formats and their bytes. Everything between Shade's [`ClipboardData`] and those bytes
+//! named formats and their bytes. Everything between Anchan's [`ClipboardData`] and those bytes
 //! (which format to read, PNG encoding and decoding, size caps, error codes) lives here and is
 //! tested with a fake selection, no display needed.
 //!
@@ -11,25 +11,25 @@
 //! pulls in no native code (README.md has why not `arboard` or `x11rb`).
 //!
 //! A write hands the data to a background thread that owns the selection and answers paste
-//! requests until another app takes the clipboard or Shade exits.
+//! requests until another app takes the clipboard or Anchan exits.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use shade_core::{Error, ErrorCode};
-use shade_platform::image::MAX_PIXELS;
-use shade_platform::{Clipboard, ClipboardData, RgbaImage};
+use anchan_core::{Error, ErrorCode};
+use anchan_platform::image::MAX_PIXELS;
+use anchan_platform::{Clipboard, ClipboardData, RgbaImage};
 
 use crate::uri;
 
 #[cfg(unix)]
 pub use x11::X11Selection;
 
-/// The most bytes Shade takes from another app's clipboard: a [`MAX_PIXELS`] image stored raw,
+/// The most bytes Anchan takes from another app's clipboard: a [`MAX_PIXELS`] image stored raw,
 /// plus room for PNG overhead. More fails with `io` before it is all read.
 pub const MAX_BYTES: usize = (MAX_PIXELS * 4 + (1 << 20)) as usize;
 
-/// Format names Shade reads and writes. X11 calls them targets; most are MIME types.
+/// Format names Anchan reads and writes. X11 calls them targets; most are MIME types.
 pub mod format {
     /// A PNG image.
     pub const PNG: &str = "image/png";
@@ -37,9 +37,9 @@ pub mod format {
     pub const UTF8_STRING: &str = "UTF8_STRING";
     /// UTF-8 text, the MIME name.
     pub const TEXT_UTF8: &str = "text/plain;charset=utf-8";
-    /// Text in an unnamed charset; Shade offers it only for ASCII.
+    /// Text in an unnamed charset; Anchan offers it only for ASCII.
     pub const TEXT_PLAIN: &str = "text/plain";
-    /// Latin-1 text, the X11 name; Shade offers it only for ASCII.
+    /// Latin-1 text, the X11 name; Anchan offers it only for ASCII.
     pub const STRING: &str = "STRING";
     /// Files copied in a GNOME file manager: `copy` or `cut`, then one `file://` URI per line.
     pub const GNOME_FILES: &str = "x-special/gnome-copied-files";
@@ -144,7 +144,7 @@ impl<S: Selection> Clipboard for LinuxClipboard<S> {
             return Err(too_big());
         }
         match decode(format, &bytes)? {
-            // A file copy of only remote files holds nothing Shade reads.
+            // A file copy of only remote files holds nothing Anchan reads.
             ClipboardData::Files(files) if files.is_empty() => Ok(None),
             data => Ok(Some(data)),
         }
@@ -269,7 +269,7 @@ pub fn decode(format: &str, bytes: &[u8]) -> Result<ClipboardData, Error> {
         )),
         other => Err(Error::new(
             ErrorCode::Unsupported,
-            format!("Shade does not read `{other}` from the clipboard"),
+            format!("Anchan does not read `{other}` from the clipboard"),
         )),
     }
 }
@@ -298,7 +298,7 @@ mod x11 {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use shade_core::{Error, ErrorCode};
+    use anchan_core::{Error, ErrorCode};
     use x11rb_protocol::DiscardMode;
     use x11rb_protocol::connect::Connect;
     use x11rb_protocol::connection::{Connection, ReplyFdKind};
@@ -330,8 +330,8 @@ mod x11 {
     /// stalls a Wayland paste when an `INCR` chunk arrives while the paste is waiting for
     /// data, which small chunks hit every time.
     const MAX_CHUNK: usize = 16 << 20;
-    /// The property Shade's requests land in.
-    const PROPERTY: &str = "SHADE_CLIPBOARD";
+    /// The property Anchan's requests land in.
+    const PROPERTY: &str = "ANCHAN_CLIPBOARD";
     const NONE: Atom = 0;
     const CURRENT_TIME: u32 = 0;
 
@@ -434,7 +434,7 @@ mod x11 {
                 transfers: Vec::new(),
             };
             std::thread::Builder::new()
-                .name("shade-clipboard".into())
+                .name("anchan-clipboard".into())
                 .spawn(move || serve(conn, owner))
                 .map(|_| ())
                 .map_err(|e| io(format!("cannot start the clipboard thread: {e}")))
@@ -754,7 +754,7 @@ mod x11 {
             }
             let setup = connect
                 .into_setup()
-                .map_err(|e| unsupported(format!("the X11 server refused Shade: {e}")))?;
+                .map_err(|e| unsupported(format!("the X11 server refused Anchan: {e}")))?;
             let ids = IdAllocator::new(setup.resource_id_base, setup.resource_id_mask)
                 .map_err(|e| io(format!("X11 setup: {e}")))?;
             let root = setup

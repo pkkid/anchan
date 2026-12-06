@@ -19,10 +19,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use anchan_core::{AnnotationId, Color, Point};
+use anchan_doc::{AnnotationKind, Shape};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_core::{AnnotationId, Color, Point};
-use shade_doc::{AnnotationKind, Shape};
 
 use crate::input::Modifiers;
 use crate::tool::{Command, Context, Tool, ToolCx, ToolId};
@@ -94,7 +94,7 @@ fn style_alpha(style: &Value) -> Option<f64> {
 /// The alpha a tool's built-in style gives its color.
 fn default_alpha(tool: ToolId) -> f64 {
     if tool == ToolId::Highlighter {
-        shade_doc::style::StrokeStyle::highlighter().color.a()
+        anchan_doc::style::StrokeStyle::highlighter().color.a()
     } else {
         1.0
     }

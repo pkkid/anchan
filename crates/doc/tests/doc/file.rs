@@ -1,10 +1,10 @@
-//! The `.shade` file: byte-for-byte round trips, and hostile files refused without panics.
+//! The `.anchan` file: byte-for-byte round trips, and hostile files refused without panics.
 #![cfg(test)]
 
+use anchan_core::testing::proptest_cases;
+use anchan_core::{Color, ErrorCode, RgbaImage};
+use anchan_doc::{Document, EmbeddedImage, Op};
 use proptest::prelude::*;
-use shade_core::testing::proptest_cases;
-use shade_core::{Color, ErrorCode, RgbaImage};
-use shade_doc::{Document, EmbeddedImage, Op};
 
 use crate::support::{badge, document};
 
@@ -12,11 +12,11 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(proptest_cases()))]
 
     #[test]
-    fn shade_files_round_trip_byte_for_byte(doc in document()) {
-        let bytes = doc.to_shade().unwrap();
-        let back = Document::from_shade(&bytes).unwrap();
+    fn anchan_files_round_trip_byte_for_byte(doc in document()) {
+        let bytes = doc.to_anchan().unwrap();
+        let back = Document::from_anchan(&bytes).unwrap();
         prop_assert_eq!(&back, &doc);
-        prop_assert_eq!(back.to_shade().unwrap(), bytes);
+        prop_assert_eq!(back.to_anchan().unwrap(), bytes);
     }
 
     #[test]
@@ -25,17 +25,17 @@ proptest! {
         cut in any::<prop::sample::Index>(),
         flips in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..8),
     ) {
-        let mut bytes = doc.to_shade().unwrap();
+        let mut bytes = doc.to_anchan().unwrap();
         for (at, b) in flips {
             let i = at.index(bytes.len());
             bytes[i] = b;
         }
         // Either it still reads (a harmless byte), or it fails as bad params.
-        if let Err(e) = Document::from_shade(&bytes) {
+        if let Err(e) = Document::from_anchan(&bytes) {
             prop_assert_eq!(e.code, ErrorCode::BadParams);
         }
         let short = &bytes[..cut.index(bytes.len())];
-        prop_assert_eq!(Document::from_shade(short).unwrap_err().code, ErrorCode::BadParams);
+        prop_assert_eq!(Document::from_anchan(short).unwrap_err().code, ErrorCode::BadParams);
     }
 }
 
@@ -51,14 +51,14 @@ fn sample() -> Document {
 }
 
 fn text() -> String {
-    String::from_utf8(sample().to_shade().unwrap()).unwrap()
+    String::from_utf8(sample().to_anchan().unwrap()).unwrap()
 }
 
 #[test]
 fn the_format_is_tagged_and_versioned() {
     let t = text();
     assert!(
-        t.starts_with(r#"{"format":"shade","version":1,"source":"iVBORw0KGgo"#),
+        t.starts_with(r#"{"format":"anchan","version":1,"source":"iVBORw0KGgo"#),
         "{t}"
     );
     assert!(
@@ -73,7 +73,7 @@ fn hostile_files_are_refused() {
     let swaps = [
         (r#""version":1"#, r#""version":2"#),
         (r#""version":1"#, r#""version":-1"#),
-        (r#""format":"shade""#, r#""format":"other""#),
+        (r#""format":"anchan""#, r#""format":"other""#),
         (r#""rotation":0"#, r#""rotation":4"#),
         (r#""rotation":0"#, r#""rotation":0,"extra":true"#),
         (r#""id":7"#, r#""id":9007199254740992"#),
@@ -97,7 +97,7 @@ fn hostile_files_are_refused() {
     for (from, to) in swaps {
         assert!(t.contains(from), "{from}");
         let bad = t.replacen(from, to, 1);
-        let err = Document::from_shade(bad.as_bytes()).unwrap_err();
+        let err = Document::from_anchan(bad.as_bytes()).unwrap_err();
         assert_eq!(err.code, ErrorCode::BadParams, "{to}: {err}");
     }
     // Duplicate ids.
@@ -106,23 +106,23 @@ fn hostile_files_are_refused() {
     let end = t[i..].find("}}}").unwrap() + i + 3;
     let one = &t[i..end];
     let twice = t.replacen(one, &format!("{one},{one}"), 1);
-    assert!(Document::from_shade(twice.as_bytes()).is_err());
+    assert!(Document::from_anchan(twice.as_bytes()).is_err());
     let thrice_other = t.replacen(
         one,
         &format!("{one},{}", one.replacen("\"id\":7", "\"id\":8", 1)),
         1,
     );
-    assert!(Document::from_shade(thrice_other.as_bytes()).is_ok());
+    assert!(Document::from_anchan(thrice_other.as_bytes()).is_ok());
     for junk in [
         &b""[..],
         b"null",
         b"[]",
         b"{}",
         b"\xff\xfe",
-        b"{\"format\":\"shade\"",
+        b"{\"format\":\"anchan\"",
     ] {
         assert_eq!(
-            Document::from_shade(junk).unwrap_err().code,
+            Document::from_anchan(junk).unwrap_err().code,
             ErrorCode::BadParams
         );
     }
@@ -132,14 +132,14 @@ fn hostile_files_are_refused() {
 fn deep_nesting_is_refused_not_overflowed() {
     let deep = "[".repeat(100_000);
     assert_eq!(
-        Document::from_shade(deep.as_bytes()).unwrap_err().code,
+        Document::from_anchan(deep.as_bytes()).unwrap_err().code,
         ErrorCode::BadParams
     );
 }
 
 #[test]
 fn foreign_png_bytes_are_kept_exactly() {
-    // A grayscale PNG that Shade's own encoder would never write.
+    // A grayscale PNG that Anchan's own encoder would never write.
     let mut png_bytes = Vec::new();
     {
         let mut e = png::Encoder::new(&mut png_bytes, 2, 1);
@@ -155,9 +155,9 @@ fn foreign_png_bytes_are_kept_exactly() {
         [200, 200, 200, 255]
     );
     let doc = Document::from_source(source);
-    let bytes = doc.to_shade().unwrap();
-    let back = Document::from_shade(&bytes).unwrap();
+    let bytes = doc.to_anchan().unwrap();
+    let back = Document::from_anchan(&bytes).unwrap();
     assert_eq!(back.source().png(), &png_bytes[..]);
-    assert_eq!(back.to_shade().unwrap(), bytes);
+    assert_eq!(back.to_anchan().unwrap(), bytes);
     assert!(EmbeddedImage::from_png(b"nope".to_vec()).is_err());
 }

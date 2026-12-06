@@ -8,13 +8,13 @@
 
 use std::path::Path;
 
+use anchan_color::palette::{self as formats, MAX_BYTES};
+use anchan_color::{Palette, PaletteEntry, PaletteFormat, parse};
+use anchan_core::{Color, Error, ErrorCode, PaletteId};
+use anchan_fs::Version;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shade_color::palette::{self as formats, MAX_BYTES};
-use shade_color::{Palette, PaletteEntry, PaletteFormat, parse};
-use shade_core::{Color, Error, ErrorCode, PaletteId};
-use shade_fs::Version;
 
 use crate::history;
 use crate::palettes::{
@@ -590,7 +590,7 @@ fn file_format(path: &Path) -> Option<PaletteFormat> {
 fn import(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let p: ImportParams = parse_params(params)?;
     let path = Path::new(&p.path);
-    let bytes = shade_fs::read_limited(path, MAX_BYTES as u64)?.bytes;
+    let bytes = anchan_fs::read_limited(path, MAX_BYTES as u64)?.bytes;
     let format = p
         .format
         .or_else(|| file_format(path))
@@ -643,7 +643,7 @@ fn export(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
     let (store, _) = read_store(session);
     let palette = store.named(&p.name)?;
     let bytes = formats::write(format, &palette.palette)?;
-    let version = shade_fs::version(path)?;
+    let version = anchan_fs::version(path)?;
     if version != Version::Absent && !p.confirm {
         return Err(Error::new(
             ErrorCode::NeedsConfirm,
@@ -653,7 +653,7 @@ fn export(session: &mut Session, params: &Value) -> Result<Value, CmdError> {
             ),
         ));
     }
-    shade_fs::write(path, &bytes, &version)?;
+    anchan_fs::write(path, &bytes, &version)?;
     Ok(json!({
         "path": p.path,
         "format": format,
@@ -669,7 +669,7 @@ history::undo_redo_commands!(TARGET);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_core::ErrorCode;
+    use anchan_core::ErrorCode;
 
     #[test]
     fn undo_and_redo_are_disabled_with_empty_history() {

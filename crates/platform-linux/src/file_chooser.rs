@@ -1,12 +1,12 @@
 //! [`PortalFileChooser`]: [`FileChooser`] on the FileChooser portal.
 //!
-//! GNOME shows its own file dialog. Shade asks for one local file, with its filters (the first
+//! GNOME shows its own file dialog. Anchan asks for one local file, with its filters (the first
 //! one selected) and, when saving, a suggested name. The portal answers `file://` URIs.
 
 use std::path::PathBuf;
 
-use shade_core::{Error, ErrorCode};
-use shade_platform::{FileChooser, FileFilter, FileRequest};
+use anchan_core::{Error, ErrorCode};
+use anchan_platform::{FileChooser, FileFilter, FileRequest};
 
 use crate::portal::{Failure, Parent, answer, connection};
 use crate::screenshot::path_of;
@@ -20,7 +20,7 @@ pub enum Mode {
     Save,
 }
 
-/// One FileChooser portal call, as Shade builds it.
+/// One FileChooser portal call, as Anchan builds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileChooserCall {
     /// Open or save.
