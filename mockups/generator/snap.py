@@ -80,12 +80,12 @@ def snap_main(px, py):
     button(hd, W - 168, 7, 34, 34, ic="save", style="raised")
     b = button(hd, 290, 7, 34, 34, ic="camera", style="raised")
     button(hd, 330, 7, 34, 34, ic="folder")
-    rail(stage, SNAP_TOOLS, "arrow")
-    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR) / 2 - 12)
+    ins = tool_grid(ins, SNAP_TOOLS, "arrow")
+    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2, (H - HDR) / 2 - 12)
     annotations(comp, a, "arrow")
     # blur effect on email: draw blurred copy
-    osd(stage, STAGE_W / 2 + 26, H - HDR - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
-    toast(win, W / 2, H - 24, "Copied", "check")
+    osd(stage, STAGE_W / 2, H - HDR - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
+    toast(win, INS + STAGE_W / 2, H - 24, "Copied", "check")
     palette_tray(tray, "snap", active=3)
     # inspector: tabs
     segmented(ins, 16, 14, ["Style", "Frame", "Layers"], 0, h=34, w=INS - 32)
@@ -127,10 +127,10 @@ def snap_header(hd):
 def snap_base(name, px, py, tool, sel):
     win, hd, stage, ins, tray = shell(name, px, py, "snap", "Screenshot 2026-11-29 10.42.17", "1920 × 1080  ·  framed 2304 × 1440")
     snap_header(hd)
-    rail(stage, SNAP_TOOLS, tool)
-    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR) / 2 - 12)
+    ins = tool_grid(ins, SNAP_TOOLS, tool)
+    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2, (H - HDR) / 2 - 12)
     annotations(comp, a, sel)
-    osd(stage, STAGE_W / 2 + 26, H - HDR - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
+    osd(stage, STAGE_W / 2, H - HDR - 60, [["undo", "~redo"], ["zoomout", "%84%", "zoomin", "fit"], ["ocr", "trash"]])
     return win, hd, stage, ins, tray, comp
 
 
@@ -281,8 +281,8 @@ def snap_layers_panel(px, py):
 def snap_crop(px, py):
     win, hd, stage, ins, tray = shell("Snap / Crop", px, py, "snap", "Screenshot 2026-11-29 10.42.17", "Cropping  ·  1480 × 920")
     snap_header(hd)
-    rail(stage, SNAP_TOOLS, "crop")
-    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2 + 26, (H - HDR) / 2 - 12)
+    ins = tool_grid(ins, SNAP_TOOLS, "crop")
+    comp, a, c, c2, em, cw = composite(stage, STAGE_W / 2, (H - HDR) / 2 - 12)
     annotations(comp, a, None)
     # dim outside crop
     cx, cy, cw2, ch = 150, 40, 480, 330
@@ -293,8 +293,8 @@ def snap_crop(px, py):
         rect(comp, cx + cw2 * i / 3, cy, 1, ch, fill="#ffffff55"); rect(comp, cx, cy + ch * i / 3, cw2, 1, fill="#ffffff55")
     for (hx, hy) in [(cx, cy), (cx + cw2, cy), (cx, cy + ch), (cx + cw2, cy + ch)]:
         vec(comp, f"M{hx + (14 if hx == cx else -14)} {hy} L{hx} {hy} L{hx} {hy + (14 if hy == cy else -14)}", 0, 0, stroke="#ffffff", sw=5, cap="square")
-    osd(stage, STAGE_W / 2 + 26, H - HDR - 60, [["aspect"], ["rotate"], ["%Reset"]])
-    b = button(stage, STAGE_W / 2 + 26 + 120, H - HDR - 58, 96, 40, "Apply", "check", style="accent", r=12)
+    osd(stage, STAGE_W / 2, H - HDR - 60, [["aspect"], ["rotate"], ["%Reset"]])
+    b = button(stage, STAGE_W / 2 + 120, H - HDR - 58, 96, 40, "Apply", "check", style="accent", r=12)
     palette_tray(tray, "snap")
     segmented(ins, 16, 14, ["Style", "Frame", "Layers"], 0, h=34, w=INS - 32)
     ins_title(ins, 66, "crop", "Crop")
@@ -396,7 +396,7 @@ def snap_close_dialog(px, py):
 
 def snap_area_select(px, py):
     """Anchan's own area selector over the frozen screen of the current monitor."""
-    from pick import desktop, fake_browser, loupe_image
+    from pick import desktop, fake_browser
     W, H = 1440, 900
     d = desktop("Snap / Area selector (frozen screen)", px, py, W, H)
     fake_browser(d, 160, 90, 1000, 640)
@@ -413,14 +413,6 @@ def snap_area_select(px, py):
         rect(d, sx + sw_ * hx_ - k / 2, sy + sh * hy_ - k / 2, k, k, fill="#ffffff", stroke=ACC, sw=1, name="Handle")
     pill = frame(d, sx + sw_ / 2 - 64, sy + sh + 8, 128, 28, name="Size pill", fill="#1e1e22f2", r=14, fx=SOFT)
     ctext(pill, 0, 0, 128, 28, "1120 × 460", 12, FG, "Bold", font=MONO)
-    # The magnifier below and right of the pointer (at the dragged corner).
-    L = 120
-    cx, cy = sx + sw_ + 24 + L / 2 + 4, sy + sh + 24 + L / 2 + 4
-    lo = rect(d, cx - L / 2, cy - L / 2, L, L, name="Magnifier", fill="#000000", stroke="#ffffff", sw=4, fx=SHADOW, align="outside", r=20)
-    fill_image(lo, loupe_image(), mode="fill")
-    z = L / 15
-    rect(d, cx - z / 2, cy - z / 2, z, z, fill="none", stroke="#ffffff", sw=2, name="Target outer", align="outside")
-    rect(d, cx - z / 2, cy - z / 2, z, z, fill="none", stroke="#000000", sw=1, name="Target inner", align="inside")
     # The hint bar.
     hints = [("Drag", "select"), ("Arrows", "move"), ("Enter", "capture"), ("Esc", "cancel")]
     width = 20 + sum(len(k_) * 7.5 + 24 + len(v) * 6.6 + 22 for k_, v in hints)

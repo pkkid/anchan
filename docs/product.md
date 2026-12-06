@@ -78,7 +78,7 @@ still runs in the background, and shortcuts and the CLI still work. The tray men
   the desktop puts Anchan's full-screen capture window.
 - **Area** uses Anchan's own selector: a screenshot is taken at once and frozen full screen on
   the current monitor, and the user drags a rectangle with a thin outline and small square
-  handles, a dimmed outside, a live size in pixels and a magnifier beside the pointer. Arrows
+  handles, a dimmed outside and a live size in pixels (no magnifier). Arrows
   nudge it (Shift for 10 px), Enter or a double-click captures, Esc cancels. The result is cut
   from the frozen screenshot, so it is exactly what was shown.
 - **Window** uses GNOME's own screenshot UI, since Wayland gives apps no list of windows.

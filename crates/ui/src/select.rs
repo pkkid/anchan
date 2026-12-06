@@ -12,8 +12,8 @@
 //!   on its corners and sides resize it. A click outside clears it.
 //! - Arrows move it 1 px, Shift+arrows 10 px, kept on the monitor.
 //! - Enter, or a double-click inside it, runs `snap.select.commit { rect }`.
-//! - The outside is dimmed, the selection has a 1 px accent outline, a pill reads its size in
-//!   pixels, and a small magnifier beside the pointer shows the pixels under it.
+//! - The outside is dimmed, the selection has a 1 px accent outline and a pill reads its size
+//!   in pixels. There is no magnifier: the crosshair and the size pill are enough to aim.
 //!
 //! In `screen` mode nothing is chosen: as soon as the monitor is known the selector commits
 //! its whole area, so a full-screen capture is the current monitor only.
@@ -32,7 +32,6 @@ use egui::{
 use serde_json::json;
 
 use crate::dispatch::Cx;
-use crate::magnifier::{self, Lens, RING};
 use crate::monitor::{Backdrop, Mapping};
 
 /// The accessible name of the selector surface (it takes the drags).
@@ -41,15 +40,9 @@ pub const LABEL: &str = "Select area";
 pub const BIG_NUDGE: i64 = 10;
 /// Side of a handle square, in points.
 pub const HANDLE: f32 = 7.0;
-/// Diameter of the magnifier beside the pointer.
-pub const LENS: f32 = 120.0;
-/// Pixels across that magnifier.
-pub const LENS_CELLS: usize = 15;
 
 /// How near a handle a press grabs it, in points (half the side of its hit square).
 const HIT: f32 = 8.0;
-/// Gap from the pointer to the magnifier's edge.
-const LENS_GAP: f32 = 24.0;
 /// Gap between the selection and its size pill.
 const GAP: f32 = 8.0;
 /// Margin of the hint bar from the window's edges.
@@ -369,18 +362,6 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &mut Cx, area: Option<PixelRect>) {
     if state.drag.is_none() {
         hint_bar(ui, &t, rect, state.sel.is_some());
     }
-    if let Some(pos) = hover.filter(|_| holding != Some(Some(Grip::Move)))
-        && let Some(selection) = cx.session().selection()
-    {
-        let lens = Lens {
-            image: selection.image(),
-            clip: area,
-            pixel: map.pixel(map.pixel_at(pos)),
-            cells: LENS_CELLS,
-            size: LENS,
-        };
-        magnifier::paint(ui, &t, id, lens_center(rect, pos), lens);
-    }
 }
 
 /// The parts of `screen` outside `inner`: above, below, left and right of it. The crop's dim
@@ -399,23 +380,6 @@ pub(crate) fn around(screen: Rect, inner: Rect) -> [Rect; 4] {
             pos2(screen.right(), inner.bottom()),
         ),
     ]
-}
-
-/// Where the magnifier goes for a pointer at `pos`: below and right of it, flipped to the
-/// other side of the pointer near the right and bottom edges.
-fn lens_center(screen: Rect, pos: Pos2) -> Pos2 {
-    let off = LENS_GAP + LENS / 2.0 + RING;
-    let x = if pos.x + off + LENS / 2.0 + RING > screen.right() {
-        pos.x - off
-    } else {
-        pos.x + off
-    };
-    let y = if pos.y + off + LENS / 2.0 + RING > screen.bottom() {
-        pos.y - off
-    } else {
-        pos.y + off
-    };
-    pos2(x, y)
 }
 
 /// The pixel edge nearest a window point, kept on the monitor.
@@ -611,15 +575,6 @@ mod tests {
         // A small selection has no side handles; its corners still grab.
         let small = Rect::from_min_size(pos2(0.0, 0.0), vec2(10.0, 10.0));
         assert_eq!(grip_at(Some(small), pos2(5.0, 0.0)), Some(Grip::NorthWest));
-    }
-
-    #[test]
-    fn the_magnifier_flips_beside_the_pointer_near_edges() {
-        let screen = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
-        let c = lens_center(screen, pos2(100.0, 100.0));
-        assert!(c.x > 100.0 && c.y > 100.0);
-        let c = lens_center(screen, pos2(790.0, 590.0));
-        assert!(c.x < 790.0 && c.y < 590.0);
     }
 
     #[test]

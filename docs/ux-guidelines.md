@@ -26,14 +26,14 @@ This file holds the rules behind them.
 ```text
 +-----------------------------------------------------------------------------+
 | [Snap|Pick|Ruler]  [tool actions]       Title / subtitle     [Primary] [≡][x]|  header 48
-+------+--------------------------------------------------------+-------------+
-| rail |                                                        |  Inspector  |
-| (OSD)|                     Stage                              |  tabs       |
-|      |                                                        |  sections   |
-|      |                [floating OSD pill]                     |  340 px     |
-+------+--------------------------------------------------------+             |
-| Palette tray (Pick): [palette ▾] swatches ... | Recent ... [action] |      |  64
-+-------------------------------------------------------------------+-------------+
++-------------+------+--------------------------------------------------------+
+|  Tool grid  | rail |                                                        |
+|  (Snap)     | (OSD)|                     Stage                              |
+|  Inspector  |      |                                                        |
+|  tabs       |      |                [floating OSD pill]                     |
+|  sections   +------+--------------------------------------------------------+
+|  340 px     | Palette tray (Pick): [palette ▾] swatches ... | Recent ... [+] |  64
++-------------+---------------------------------------------------------------+
 ```
 
 - **Header bar** (48 px):
@@ -43,15 +43,19 @@ This file holds the rules behind them.
     name and palette.
   - At the end: the primary action (accent: Copy in Snap, Pick color in Pick), secondary icon
     buttons, the mini-window button (§3), the main menu and the close button.
-- **Tool rail:**
-  - A floating vertical pill on the left of the stage, with 40 px buttons and 16 px icons. The
-    active tool gets an accent fill. A separator splits drawing tools from utility tools.
-  - Each tool has a tooltip with its name and key.
+- **Tools:**
+  - Snap's tools sit at the top of the inspector, above its tabs, in two rows of six: 40 px
+    tall buttons sharing the inspector's width, 4 px apart, with 16 px icons, then a rule.
+    The rows read in rail order, so crop and the eyedropper end the second row.
+  - Pick's two views (Editor, Palettes) float as a vertical pill on the left of the stage,
+    with 40 px buttons. A narrow window shows Snap's tools that way too, with a separator
+    between the drawing tools and the utility tools.
+  - The active tool gets an accent fill. Each tool has a tooltip with its name and key.
 - **Stage:**
   - The work area, in the view background color. Content is centered with generous margins.
   - Zoom, undo, redo and delete live in a floating OSD pill at the bottom center. With the crop
     tool active it adds the crop target toggle, Apply and Reset (§7).
-- **Inspector:** 340 px wide, in the sidebar color.
+- **Inspector:** 340 px wide, on the left of the window, in the sidebar color.
   - It opens with a segmented tab row: Snap has Style, Frame and Layers; Pick has Adjust,
     Formats and Mix.
   - Content is grouped under small caps labels or inside cards of rows (title, optional
@@ -65,8 +69,9 @@ This file holds the rules behind them.
     the inspector: a dropdown above the first color row (Basic, Recent colors, then every
     palette, remembered in `snap.colors`) chooses what every color row and the fill row
     offer. A swatch recolors the selection or sets the tool color.
-- **Narrow windows** (under 900 px): the inspector becomes an overlay sidebar toggled by an
-  "Inspector" button in the header, and the tray collapses to the active palette only.
+- **Narrow windows** (under 900 px): the inspector becomes an overlay sidebar on the left,
+  toggled by an "Inspector" button in the header. Snap's tools float as the rail, and the
+  tray collapses to the active palette only.
 - **Switching tools:** Snap and Pick share the main window, so the switcher swaps the screen in
   place. Ruler opens its own window and the switcher stays on the current tool.
 - **Busy and errors:** while a command waits on a desktop dialog (the file chooser), the header
@@ -259,8 +264,7 @@ mockups:
     edge; the side handles hide on a small selection).
   - A value pill reads the size in pixels (`640 × 360`) under the selection, or above it
     when there is no room.
-  - A 120 px magnifier (15 × 15 pixels, the loupe's look) sits below and right of the
-    pointer, flipping to the other side near edges, and hides while the selection is moved.
+  - There is no magnifier; the crosshair and the size pill are enough to aim.
   - Drag inside moves, handles resize, a click outside clears. Arrows move 1 px and
     Shift+arrows 10 px; Enter or a double-click captures, Esc cancels. The hint bar lists
     these and hides during a drag.

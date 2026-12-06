@@ -131,7 +131,7 @@ def pick_editor(px, py, model="RGB", menu=False):
     palette_tray(tray, "pick", active=2)
     pick_inspector(ins, model)
     if menu:
-        pop = popover(win, STAGE_W + 12, HDR + 64 + 58 + 42, 320, 330, name="Popover / Copy as (live values)")
+        pop = popover(win, 12, HDR + 64 + 58 + 42, 320, 330, name="Popover / Copy as (live values)")
         menu_items(pop, [("Copy as", None, "header"), ("#3584E4", "Ctrl+1", "radioed"), ("rgb(53, 132, 228)", "Ctrl+2", "radio"),
                          ("rgb(21%, 52%, 89%)", None, "radio"), ("rgb(0.21, 0.52, 0.89)", None, "radio"), ("hsl(213, 76%, 55%)", "Ctrl+3", "hover"),
                          ("hsv(213, 77%, 89%)", None, "radio"), ("oklch(61.3% 0.159 254.6)", None, "radio"), "sep", ("Edit formats…", None, None)], w=308)

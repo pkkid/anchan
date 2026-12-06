@@ -1,9 +1,10 @@
 //! The [`Screen`] trait: what a tool puts into the shared shell (docs/ux-guidelines.md §2).
 //!
 //! The shell ([`crate::shell`]) owns the layout: the header bar with the tool switcher, the
-//! floating rail, the stage, the inspector with its tab row, and the palette tray. A screen
-//! only fills those slots, so the Pick and Snap screens grow without touching the shell. Every
-//! slot gets a [`Cx`], whose only way to change anything is [`Cx::run`].
+//! floating rail (or the inspector's tool grid), the stage, the inspector with its tab row,
+//! and the palette tray. A screen only fills those slots, so the Pick and Snap screens grow
+//! without touching the shell. Every slot gets a [`Cx`], whose only way to change anything is
+//! [`Cx::run`].
 
 use anchan_engine::{Context, Tool};
 use anchan_ui_kit::widgets::{Icon, Menu};
@@ -58,6 +59,12 @@ pub trait Screen {
     /// The rail buttons, top to bottom. No items means no rail.
     fn rail(&self, _cx: &mut Cx) -> Vec<RailItem> {
         Vec::new()
+    }
+
+    /// Whether the wide layout shows the rail items as a grid at the top of the inspector
+    /// instead of the floating rail (Snap's tools). The narrow layout always floats them.
+    fn tool_grid(&self) -> bool {
+        false
     }
 
     /// The rail button at `index` was clicked.

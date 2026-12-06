@@ -203,7 +203,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         note(
             ui,
             &t,
-            "No annotations yet. Draw on the image with a tool from the rail.",
+            "No annotations yet. Draw on the image with one of the tools above.",
         );
     }
     let size = match (

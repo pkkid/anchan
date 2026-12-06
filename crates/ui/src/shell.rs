@@ -1,17 +1,23 @@
 //! The shared Snap and Pick shell (docs/ux-guidelines.md §2).
 //!
 //! ```text
-//! +--------------------------------------------------------------+-------------+
+//! +-------------+--------------------------------------------------------------+
 //! | [Snap|Pick|Ruler] [start actions]   Title / subtitle  [end] [⤡] [≡] [x]     |  header 48
-//! +------+-------------------------------------------------------+-------------+
-//! | rail |                     stage                             |  inspector  |
-//! +------+-------------------------------------------------------+  340 px     |
-//! | palette tray (Pick only)                                64 px |             |
-//! +--------------------------------------------------------------+-------------+
+//! +-------------+------+-------------------------------------------------------+
+//! | tool grid   | rail |                     stage                             |
+//! | inspector   |      |                                                       |
+//! |  340 px     +------+-------------------------------------------------------+
+//! |             | palette tray (Pick only)                                64 px |
+//! +-------------+--------------------------------------------------------------+
 //! ```
 //!
-//! Under [`NARROW_BELOW`] points wide, the inspector becomes an overlay sidebar toggled by the
-//! "Inspector" header button, and the tray shows the active palette only. A screen without a
+//! The inspector is on the left. A screen whose tools belong in it ([`Screen::tool_grid`],
+//! Snap) shows its rail items there as a grid of [`GRID_COLUMNS`] columns above the tabs;
+//! otherwise they float over the stage's left edge as the rail.
+//!
+//! Under [`NARROW_BELOW`] points wide, the inspector becomes an overlay sidebar on the left
+//! toggled by the "Inspector" header button, the tools float as the rail, and the tray shows
+//! the active palette only. A screen without a
 //! tray ([`Screen::has_tray`], Snap) gives its height to the stage. The shell draws the
 //! layout, the switcher and the mini-window button ([`mode::button`]); a [`Screen`] fills each
 //! slot.
@@ -40,8 +46,10 @@ pub const INSPECTOR_WIDTH: f32 = 340.0;
 pub const TRAY_HEIGHT: f32 = 64.0;
 /// Windows narrower than this use the narrow layout.
 pub const NARROW_BELOW: f32 = 900.0;
-/// A rail button's size.
+/// A rail button's size, and the height of a tool grid button.
 pub const RAIL_BUTTON: f32 = 40.0;
+/// Columns of the inspector's tool grid.
+pub const GRID_COLUMNS: usize = 6;
 
 /// The tool switcher's segments, in order.
 pub const SWITCHER: [(&str, Tool); 3] = [
@@ -133,10 +141,10 @@ pub fn show(
     let (main, inspector_rect) = if narrow {
         (body, None)
     } else {
-        let split = (body.max.x - INSPECTOR_WIDTH).max(body.min.x);
+        let split = (body.min.x + INSPECTOR_WIDTH).min(body.max.x);
         (
-            Rect::from_min_max(body.min, Pos2::new(split, body.max.y)),
-            Some(Rect::from_min_max(Pos2::new(split, body.min.y), body.max)),
+            Rect::from_min_max(Pos2::new(split, body.min.y), body.max),
+            Some(Rect::from_min_max(body.min, Pos2::new(split, body.max.y))),
         )
     };
     let has_tray = screen.has_tray();
@@ -148,16 +156,18 @@ pub fn show(
     let stage_rect = Rect::from_min_max(main.min, Pos2::new(main.max.x, tray_top));
     let tray_rect = Rect::from_min_max(Pos2::new(main.min.x, tray_top), main.max);
     let bottom_corners = CornerRadius {
-        sw: r,
-        se: if narrow { r } else { 0 },
+        sw: if narrow { r } else { 0 },
+        se: r,
         ..CornerRadius::ZERO
     };
 
+    let in_grid = !narrow && screen.tool_grid();
     stage(
         ui,
         stage_rect,
         cx,
         screen,
+        !in_grid,
         if has_tray {
             CornerRadius::ZERO
         } else {
@@ -172,16 +182,16 @@ pub fn show(
     if has_tray {
         tray(ui, tray_rect, cx, screen, narrow, bottom_corners);
     }
-    let bottom_right = CornerRadius {
-        se: r,
+    let bottom_left = CornerRadius {
+        sw: r,
         ..CornerRadius::ZERO
     };
     match inspector_rect {
         Some(side) => {
             let painter = ui.painter();
-            painter.rect_filled(side, bottom_right, t.colors.sidebar_bg);
+            painter.rect_filled(side, bottom_left, t.colors.sidebar_bg);
             painter.vline(
-                side.min.x + 0.5,
+                side.max.x - 0.5,
                 side.y_range(),
                 Stroke::new(1.0, t.colors.border),
             );
@@ -190,28 +200,34 @@ pub fn show(
                     .max_rect(side.shrink(t.spacing.panel))
                     .layout(Layout::top_down(Align::Min)),
             );
+            if in_grid {
+                let items = screen.rail(cx);
+                if let Some(index) = tool_grid(&mut inner, &t, &items) {
+                    screen.rail_clicked(index, cx);
+                }
+            }
             inspector(&mut inner, cx, screen, state);
         }
         None if state.inspector_open => {
             let width = INSPECTOR_WIDTH.min(body.width());
             Area::new(Id::unique("anchan-shell-inspector"))
                 .order(Order::Foreground)
-                .fixed_pos(Pos2::new(body.max.x - width, body.min.y))
+                .fixed_pos(body.min)
                 .show(ui.ctx(), |ui| {
                     // The shadow stops short of the bottom corner, which stays transparent
                     // when the window is rounded.
                     let panel =
-                        Rect::from_min_max(Pos2::new(body.max.x - width, body.min.y), body.max);
+                        Rect::from_min_max(body.min, Pos2::new(body.min.x + width, body.max.y));
                     let clip = Rect::from_min_max(
                         Pos2::new(rect.min.x, rect.min.y),
                         Pos2::new(rect.max.x, rect.max.y - f32::from(r)),
                     );
                     ui.painter()
                         .with_clip_rect(clip)
-                        .add(t.shadows.large.as_shape(panel, bottom_right));
+                        .add(t.shadows.large.as_shape(panel, bottom_left));
                     Frame::new()
                         .fill(t.colors.sidebar_bg)
-                        .corner_radius(bottom_right)
+                        .corner_radius(bottom_left)
                         .inner_margin(t.spacing.panel)
                         .show(ui, |ui| {
                             let inner = Vec2::new(
@@ -320,9 +336,16 @@ fn switcher(ui: &mut Ui, cx: &mut Cx, current: Tool) {
     }
 }
 
-/// The stage in the view color, with generous margins, and the floating rail over its left
-/// edge.
-fn stage(ui: &mut Ui, rect: Rect, cx: &mut Cx, screen: &mut dyn Screen, corners: CornerRadius) {
+/// The stage in the view color, with generous margins, and (when `with_rail`) the floating
+/// rail over its left edge.
+fn stage(
+    ui: &mut Ui,
+    rect: Rect,
+    cx: &mut Cx,
+    screen: &mut dyn Screen,
+    with_rail: bool,
+    corners: CornerRadius,
+) {
     let t = cx.tokens;
     ui.painter().rect_filled(rect, corners, t.colors.view_bg);
     let margin = 2.0 * t.spacing.panel;
@@ -334,6 +357,9 @@ fn stage(ui: &mut Ui, rect: Rect, cx: &mut Cx, screen: &mut dyn Screen, corners:
     inner.set_clip_rect(rect);
     screen.stage(&mut inner, cx);
 
+    if !with_rail {
+        return;
+    }
     let items = screen.rail(cx);
     if let Some(index) = rail(ui, rect, &t, &items) {
         screen.rail_clicked(index, cx);
@@ -382,6 +408,36 @@ fn rail(ui: &mut Ui, stage: Rect, t: &Tokens, items: &[RailItem]) -> Option<usiz
         }
         y += RAIL_BUTTON;
     }
+    clicked
+}
+
+/// The rail items as a grid of [`GRID_COLUMNS`] equal buttons across the inspector, then a
+/// rule. Separators are dropped: the rows already group the tools. Returns the index of the
+/// clicked item.
+fn tool_grid(ui: &mut Ui, t: &Tokens, items: &[RailItem]) -> Option<usize> {
+    if items.is_empty() {
+        return None;
+    }
+    let g = t.spacing.grid;
+    let rows = items.len().div_ceil(GRID_COLUMNS);
+    let width = ui.available_width();
+    let cell = (width - (GRID_COLUMNS - 1) as f32 * g) / GRID_COLUMNS as f32;
+    let height = rows as f32 * RAIL_BUTTON + (rows - 1) as f32 * g;
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let mut clicked = None;
+    for (i, item) in items.iter().enumerate() {
+        let (row, col) = (i / GRID_COLUMNS, i % GRID_COLUMNS);
+        let min = area.min + Vec2::new(col as f32 * (cell + g), row as f32 * (RAIL_BUTTON + g));
+        let r = Rect::from_min_size(min, Vec2::new(cell, RAIL_BUTTON));
+        if rail_button(ui, t, item, r).clicked() {
+            clicked = Some(i);
+        }
+    }
+    ui.add_space(t.spacing.panel / 2.0);
+    let y = ui.cursor().min.y;
+    ui.painter()
+        .hline(area.x_range(), y + 0.5, Stroke::new(1.0, t.colors.border));
+    ui.add_space(t.spacing.panel / 2.0 + 1.0);
     clicked
 }
 

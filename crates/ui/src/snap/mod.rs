@@ -1,9 +1,9 @@
 //! The Snap screen in the shared shell (docs/ux-guidelines.md §7 Snap).
 //!
 //! With no image it shows the [`start`] screen: the capture cards and options on the stage and
-//! the defaults for new screenshots in the inspector, with no rail and no tab row. Once a
+//! the defaults for new screenshots in the inspector, with no tools and no tab row. Once a
 //! document is open it is the editor: "New capture" and "Open" in the header, the Copy split
-//! button slot, the tool rail, and the Style, Frame and Layers tabs.
+//! button slot, the tools (a grid atop the inspector), and the Style, Frame and Layers tabs.
 //!
 //! Each editor slot is one module:
 //!
@@ -50,7 +50,7 @@ pub const FRAME_TAB: usize = 1;
 /// The Layers tab's index in [`TABS`].
 pub const LAYERS_TAB: usize = 2;
 
-/// One tool of the rail: its `snap.tool` value, name, icon and key.
+/// One Snap tool: its `snap.tool` value, name, icon and key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RailTool {
     /// The `snap.tool.set` value.
@@ -59,11 +59,12 @@ pub struct RailTool {
     pub name: &'static str,
     /// The key that picks it while the canvas has focus (docs/ux-guidelines.md §6).
     pub key: &'static str,
-    /// The rail button's icon, also the Layers tile of its annotations.
+    /// The tool button's icon, also the Layers tile of its annotations.
     pub icon: Icon,
 }
 
-/// The rail's tools, top to bottom. The utility tools (crop, eyedropper) follow a separator.
+/// The tools, in order: the inspector's grid row by row, or the floating rail (narrow window)
+/// top to bottom, where the utility tools (crop, eyedropper) follow a separator.
 pub const RAIL: [RailTool; 12] = [
     RailTool {
         id: "select",
@@ -282,6 +283,11 @@ impl Screen for SnapScreen {
                 separator_before: tool.id == FIRST_UTILITY,
             })
             .collect()
+    }
+
+    /// The tools sit in two rows of six at the top of the inspector.
+    fn tool_grid(&self) -> bool {
+        true
     }
 
     fn rail_clicked(&mut self, index: usize, cx: &mut Cx) {

@@ -17,7 +17,7 @@ def shell(name, x, y, tool="snap", title="", subtitle="", right=None):
     # stage
     # Snap has no palette tray: its colors are in the inspector, so the stage runs to the bottom.
     stage_h = H - HDR if tool == "snap" else H - HDR - TRAY
-    stage = frame(win, 0, HDR, STAGE_W, stage_h, name="Stage", fill=VIEW)
+    stage = frame(win, INS, HDR, STAGE_W, stage_h, name="Stage", fill=VIEW)
     # header
     hd = frame(win, 0, 0, W, HDR, name="Header", fill=HEAD)
     sep(hd, 0, HDR - 1, W, "#00000066")
@@ -31,12 +31,12 @@ def shell(name, x, y, tool="snap", title="", subtitle="", right=None):
     button(hd, W - 76, 7, 34, 34, ic="menu")
     button(hd, W - 116, 7, 34, 34, ic="collapse")  # swap to the mini window
     # inspector
-    ins = frame(win, STAGE_W, HDR, INS, H - HDR, name="Inspector", fill=SIDE)
-    rect(ins, 0, 0, 1, H - HDR, fill="#00000066")
+    ins = frame(win, 0, HDR, INS, H - HDR, name="Inspector", fill=SIDE)
+    rect(ins, INS - 1, 0, 1, H - HDR, fill="#00000066")
     # tray (Pick only)
     tray = None
     if tool != "snap":
-        tray = frame(win, 0, H - TRAY, STAGE_W, TRAY, name="Palette tray", fill=HEAD)
+        tray = frame(win, INS, H - TRAY, STAGE_W, TRAY, name="Palette tray", fill=HEAD)
         rect(tray, 0, 0, STAGE_W, 1, fill="#00000066")
     return win, hd, stage, ins, tray
 
@@ -85,6 +85,24 @@ def rail(stage, items, active, y=None, x=16):
         icon(r, it, 18, cy + 12, 16, FG)
         cy += 40
     return r
+
+GRID_COLS = 6
+GRID_TOP = 117     # where the inspector's content starts under Snap's tool grid
+
+def tool_grid(ins, items, active):
+    """Snap's tools in rows of six across the top of the inspector, then a rule. Returns the
+    inspector's content frame below them. items: icon names ('sep' is dropped)."""
+    items = [i for i in items if i != "sep"]
+    gap = 4
+    cw = (INS - 32 - (GRID_COLS - 1) * gap) / GRID_COLS
+    for n, it in enumerate(items):
+        x = 16 + (n % GRID_COLS) * (cw + gap)
+        y = 16 + (n // GRID_COLS) * (40 + gap)
+        if it == active:
+            rect(ins, x, y, cw, 40, fill=ACC, r=11, name="Active tool")
+        icon(ins, it, x + cw / 2 - 8, y + 12, 16, FG)
+    sep(ins, 16, GRID_TOP - 9, INS - 32)
+    return frame(ins, 0, GRID_TOP, INS - 1, H - HDR - GRID_TOP, name="Inspector content", fill="#00000000")
 
 def osd(stage, x, y, groups):
     """Floating pill of icon buttons; groups list of lists; strings starting with '%' are labels."""

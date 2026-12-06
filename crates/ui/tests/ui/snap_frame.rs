@@ -32,8 +32,8 @@ fn frame(app: &App) -> Value {
     snap_state(app)["frame"].clone()
 }
 
-/// Tall enough to show the whole Frame tab without scrolling, as the mockup does.
-const TALL: Vec2 = Vec2::new(WIDE.x, 1100.0);
+/// Tall enough to show the tool grid and the whole Frame tab without scrolling.
+const TALL: Vec2 = Vec2::new(WIDE.x, 1200.0);
 
 /// The harness on the Frame tab.
 fn frame_tab(app: &App) -> TestUi<'static> {

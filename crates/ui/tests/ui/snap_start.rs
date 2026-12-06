@@ -4,14 +4,15 @@
 
 use anchan_core::Color;
 use anchan_engine::Tool;
+use anchan_ui::shell::GRID_COLUMNS;
 use anchan_ui::snap::{RAIL, open_dialog};
 use anchan_ui_kit::{Scheme, assert_snapshot};
 use egui::ViewportCommand;
 use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
 
-use crate::snap_support::{TempPng, click_frames, root_commands, run, sent_params, setting};
-use crate::support::{App, WIDE, app, harness, sent};
+use crate::snap_support::{TempPng, click_frames, rect, root_commands, run, sent_params, setting};
+use crate::support::{App, NARROW, WIDE, app, harness, sent};
 
 /// The last `snap.capture` params sent.
 fn last_capture(app: &App) -> Option<Value> {
@@ -271,6 +272,51 @@ fn an_open_document_shows_the_editor_slots() {
     assert!(sent(&app, "snap.new", None));
     assert!(ui.has("Take a screenshot"), "back on the start screen");
     assert!(!ui.has("Style"));
+}
+
+#[test]
+fn the_tools_sit_in_two_rows_of_six_in_the_left_inspector() {
+    let app = app(Scheme::Dark, Tool::Snap);
+    let png = png("grid");
+    run(&app, "snap.open", json!({ "path": png.path() }));
+    let ui = harness(&app, Scheme::Dark, WIDE);
+    let tabs = rect(&ui, "Style");
+    let stage = rect(&ui, "Snap image");
+    assert!(
+        tabs.max.x < stage.min.x,
+        "the inspector is left of the stage"
+    );
+    let cells: Vec<_> = RAIL.iter().map(|t| rect(&ui, t.name)).collect();
+    for (i, cell) in cells.iter().enumerate() {
+        let (row, col) = (i / GRID_COLUMNS, i % GRID_COLUMNS);
+        assert!(
+            cell.max.y < tabs.min.y,
+            "{} is above the tabs",
+            RAIL[i].name
+        );
+        assert!(
+            cell.max.x < stage.min.x,
+            "{} is in the inspector",
+            RAIL[i].name
+        );
+        let first = cells[row * GRID_COLUMNS];
+        let top = cells[col];
+        assert_eq!(cell.min.y, first.min.y, "{} is on row {row}", RAIL[i].name);
+        assert_eq!(cell.min.x, top.min.x, "{} is in column {col}", RAIL[i].name);
+    }
+    assert!(cells[GRID_COLUMNS].min.y > cells[0].max.y, "two rows");
+}
+
+#[test]
+fn a_narrow_window_floats_the_tools_over_the_stage() {
+    let app = app(Scheme::Dark, Tool::Snap);
+    let png = png("narrow-rail");
+    run(&app, "snap.open", json!({ "path": png.path() }));
+    let ui = harness(&app, Scheme::Dark, NARROW);
+    let select = rect(&ui, "Select");
+    let pen = rect(&ui, "Pen");
+    assert_eq!(select.min.x, pen.min.x, "one column: the floating rail");
+    assert!(pen.min.y >= select.max.y, "Pen is under Select");
 }
 
 #[test]

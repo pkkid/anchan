@@ -1,5 +1,5 @@
-//! The magnifier of the eyedropper loupe and the area selector: a rounded square crop of the
-//! frozen desktop around one pixel, drawn large with a pixel grid and the two-tone target on
+//! The magnifier of the eyedropper loupe: a rounded square crop of the frozen desktop around
+//! one pixel, drawn large with a pixel grid and the two-tone target on
 //! the middle pixel (docs/ux-guidelines.md §7). Its cells are whole screen pixels and its
 //! corner sits on a pixel boundary, so every cell is the same size and every grid line is one
 //! sharp pixel.

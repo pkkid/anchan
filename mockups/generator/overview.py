@@ -16,7 +16,7 @@ def cover(px, py):
         text(k, 88, 34, t, 24, FG, "Bold")
         text(k, 24, 92, d, 14, DIM, w=348, lh="150%")
     text(c, 60, 420, "One shell, three tools", 18, FG, "Bold")
-    pts = ["Snap and Pick share one window layout: a tool switcher in the header, a floating tool rail, the stage in the middle, an inspector on the right.",
+    pts = ["Snap and Pick share one window layout: a tool switcher in the header, an inspector on the left (Snap's tools in a grid at its top), the stage, and Pick's floating rail.",
            "Palettes are shared too: the tray along the bottom of Pick, and the colors dropdown in Snap's inspector, so palettes made in Pick are one click away when coloring arrows and text.",
            "Every button is a command, so `anchan run snap.annot.add …` or the MCP server can do anything the window can.",
            "Each tool opens on its own from a shortcut or the tray: a capture opens only Snap, a pick opens only the loupe."]

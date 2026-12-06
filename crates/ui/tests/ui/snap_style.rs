@@ -35,12 +35,20 @@ fn open(tag: &str) -> (App, TempPng) {
 
 /// An app with the mockup's arrow (see [`arrow`]) open and selected, and its harness.
 fn arrow_selected(tag: &str) -> (App, TempPng, TestUi<'static>, Value) {
+    arrow_selected_in(tag, WIDE)
+}
+
+/// [`arrow_selected`] in a harness of `size`.
+fn arrow_selected_in(tag: &str, size: Vec2) -> (App, TempPng, TestUi<'static>, Value) {
     let (app, png) = open(tag);
     let id = arrow(&app);
     run(&app, "snap.annot.select", json!({ "ids": [id.clone()] }));
-    let ui = harness(&app, Scheme::Dark, WIDE);
+    let ui = harness(&app, Scheme::Dark, size);
     (app, png, ui, id)
 }
+
+/// Tall enough to show the tool grid and the whole Style or Layers tab without scrolling.
+const TALL: Vec2 = Vec2::new(WIDE.x, 1000.0);
 
 /// Where the Width slider's knob sits at `width` (of 1..=40).
 fn width_knob(ui: &TestUi<'_>, width: f32) -> Pos2 {
@@ -101,7 +109,7 @@ fn save_as_default_makes_the_selection_style_the_tool_default_once() {
         json!({ "kind": "rect", "geometry": { "rect": { "x": 40, "y": 40, "width": 200, "height": 120 } } }),
     );
     run(&app, "snap.annot.select", json!({ "ids": [id.clone()] }));
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let mut ui = harness(&app, Scheme::Dark, TALL);
     let disabled = |ui: &TestUi<'static>| {
         ui.get("Save as default")
             .unwrap()
@@ -195,7 +203,7 @@ fn with_nothing_selected_the_tab_edits_the_tool_and_saves_a_drag_once() {
 
 #[test]
 fn choices_switches_and_colors_restyle_the_selection() {
-    let (app, _png, mut ui, _) = arrow_selected("choices");
+    let (app, _png, mut ui, _) = arrow_selected_in("choices", TALL);
     ui.click("Both").unwrap();
     ui.click("Elbow").unwrap();
     ui.click("Contrast outline").unwrap();
@@ -358,7 +366,7 @@ fn dragging_a_layer_sends_reorder() {
 #[test]
 fn layers_select_bring_forward_and_delete() {
     let (app, _png, ids) = layered("layers-select");
-    let mut ui = harness(&app, Scheme::Dark, WIDE);
+    let mut ui = harness(&app, Scheme::Dark, TALL);
     ui.click("Layers").unwrap();
     ui.click("Step 1, Badge").unwrap();
     assert!(sent(
